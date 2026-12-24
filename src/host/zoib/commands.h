@@ -1,7 +1,7 @@
 #ifndef ZOIB_CLI_COMMANDS_H
 #define ZOIB_CLI_COMMANDS_H
 
-enum group { PING, STATUS, INSTALL, SD, PATCH, PANEL, MIDI, NAM, LIVE };
+enum group { PING, STATUS, RESET, INSTALL, SD, PATCH, PANEL, MIDI, NAM, LIVE };
 struct command {
     enum group group;
     const char *verb, *args, *summary;

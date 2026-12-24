@@ -43,6 +43,7 @@ class Role(Enum):
     MONITOR = auto()
     BOOTSTRAP = auto()
     PATCH = auto()
+    PANEL = auto()
     SERVICE = auto()
 
 
@@ -66,7 +67,7 @@ class Target:
 
 
 MONITOR = Target('MONITOR', 'midi', Role.MONITOR)
-PANEL = Target('PANEL', 'panel', Role.SERVICE)
+PANEL = Target('PANEL', 'panel', Role.PANEL)
 SDMIDI = Target('SDMIDI', 'service', Role.SERVICE)
 BOOTSTRAP = Target('ZBASE', 'system', Role.BOOTSTRAP)
 PATCH = Target('PATCH', 'system', Role.PATCH)
@@ -134,6 +135,11 @@ def check_target(pkg: Package, target: Target) -> zmods.Module | None:
         sites = {base.FIRMWARE[name] for name in ('fw_inst_free', 'fw_graph_tick')}
         if any(not h.is_entry for h in pkg.hooks) or {h.site for h in pkg.hooks} != sites:
             raise ValueError('PATCH requires both guarded ENTRY hooks')
+    elif role is Role.PANEL:
+        if (len(pkg.hooks) != 1 or pkg.hooks[0].is_entry or
+                pkg.hooks[0].site != base.FIRMWARE['fw_hook_i2c_first'] or
+                pkg.hooks[0].expected != base.FIRMWARE['fw_i2c_start']):
+            raise ValueError('PANEL requires the guarded first I2C transfer CALL')
     elif pkg.hooks:
         raise ValueError(f'{target.filename}: unexpected hooks')
 

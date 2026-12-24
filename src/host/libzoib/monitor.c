@@ -13,6 +13,31 @@ static zoib_result monitor_request(zoib_session *s, unsigned op, const void *arg
     return request(s, ZMON_SERVICE, ZMON_PROTO, op, args, size, out);
 }
 
+zoib_result zoib_reset(zoib_session *s)
+{
+    /* The replay cache is lost on reboot. Never retransmit a lost ACK. */
+    uint8_t key[4];
+    put32(key, ZMON_RESET_KEY);
+    zoib_result rc = request_once(s, ZMON_SERVICE, ZMON_PROTO, ZMON_RESET, key, sizeof key);
+    if (rc != ZOIB_OK) return rc;
+
+    /* The ACK means scheduled, not restarted. A full boot can take over
+     * ten seconds. Repeat only the read-only check, never the reset. */
+    const unsigned boot_timeout_ms = 30000;
+    uint64_t start, now;
+    rc = session_now_ms(s, &start);
+    if (rc != ZOIB_OK) return rc;
+    do {
+        rc = session_delay_ms(s, 250);
+        if (rc != ZOIB_OK) return rc;
+        rc = request_once(s, ZMON_SERVICE, ZMON_PROTO, ZMON_RESET_STATE, NULL, 0);
+        if (rc != ZOIB_ETIMEDOUT) return rc;
+        rc = session_now_ms(s, &now);
+        if (rc != ZOIB_OK) return rc;
+    } while (now - start < boot_timeout_ms);
+    return ZOIB_ETIMEDOUT;
+}
+
 zoib_result zoib_ping(zoib_session *s)
 {
     struct reply r;

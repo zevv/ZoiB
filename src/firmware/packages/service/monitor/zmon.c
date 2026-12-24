@@ -3,6 +3,8 @@
 #include "zoia.h"
 #include "zpackage.h"
 #include "zinstall.h"
+#include "zsched.h"
+#include "zsd_busy.h"
 #include "ztransfer.h"
 #include "wire/zbytes.h"
 
@@ -12,7 +14,31 @@ ZOIB_ASSERT(ZOIB_INSTALL_REPLACED == ZMON_REPLACED, monitor_replaced);
 ZOIB_ASSERT(ZOIB_INSTALL_UNCHANGED == ZMON_UNCHANGED, monitor_unchanged);
 
 extern const zinfo_t zoib_info;
-const struct zoib_INSTALL_v4 *zmon_install ZOIB_IMPORTS;
+struct {
+    const struct zoib_INSTALL_v4 *install;
+    const struct zoib_SCHED_v1 *sched;
+} zmon ZOIB_IMPORTS;
+
+/* Only a new boot clears this result after an accepted request. */
+static zoib_result reset_result;
+
+/* The router still needs to enqueue its ACK. At MIDI line rate even a
+ * full 128-byte FIFO drains in 41 ms. Never reset during card activity. */
+static void reboot(struct zsched_work *work)
+{
+    (void)work;
+    if (!zsd_busy() && !fw_fs_dirty) {
+        bfrom_SysControl(6, 0, 0); /* BF51x SYSRESET | CORERESET */
+        reset_result = ZOIB_EIO; /* A successful ROM call never returns. */
+    }
+}
+
+static struct zsched_work reset_work = { .run = reboot };
+
+int zmon_reset_pending(void)
+{
+    return reset_work.link != 0;
+}
 
 /* The package loader zero-fills transfer state. MONITOR owns one encoded
  * chunk; INSTALL owns file geometry, the CRC and the next file offset. */
@@ -34,7 +60,7 @@ static void zmon_encode_active(uint8_t *out, const struct zoib_active *a)
 static zoib_result zmon_status(uint8_t *payload, unsigned *reply_length)
 {
     struct zoib_runtime_info info;
-    zoib_result rv = zmon_install->runtime_info(&info);
+    zoib_result rv = zmon.install->runtime_info(&info);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -63,8 +89,8 @@ static zoib_result zmon_inventory(uint8_t *payload, int by_name,
 
     while (used + ZMON_ACTIVE_BYTES <= ZL_MAX_PAYLOAD) {
         struct zoib_active a;
-        zoib_result rv = by_name ? zmon_install->find((const char *)arg, &a)
-                                 : zmon_install->active(index, &a);
+        zoib_result rv = by_name ? zmon.install->find((const char *)arg, &a)
+                                 : zmon.install->active(index, &a);
         if (rv == ZOIB_ENOENT) {
             break;
         }
@@ -129,7 +155,7 @@ static zoib_result zmon_chunk(uint8_t *payload, unsigned length,
     }
 
     struct zoib_delivery delivery;
-    zoib_result rv = zmon_install->write(offset, chunk, raw, zget_le(arg + 6, 4), &delivery);
+    zoib_result rv = zmon.install->write(offset, chunk, raw, zget_le(arg + 6, 4), &delivery);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -165,6 +191,21 @@ zoib_result zmon_command(uint8_t *payload, unsigned length, unsigned *reply_leng
         }
         *reply_length = args;
         return ZOIB_OK;
+    case ZMON_RESET_STATE:
+        *reply_length = 0;
+        return args ? ZOIB_EINVAL : reset_result;
+    case ZMON_RESET: {
+        if (args != 4 || zget_le(payload + 2, 4) != ZMON_RESET_KEY) {
+            return ZOIB_EINVAL;
+        }
+        if (zsd_busy() || fw_fs_dirty) {
+            return ZOIB_EBUSY;
+        }
+        *reply_length = 0;
+        zoib_result rc = zmon.sched->arm_at(&reset_work, zmon.sched->now() + zsched_ms(75));
+        if (rc == ZOIB_OK) reset_result = ZOIB_EBUSY;
+        return rc;
+    }
     case ZMON_STATUS:
         if (args) {
             return ZOIB_EINVAL;

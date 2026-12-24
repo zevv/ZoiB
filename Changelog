@@ -2,8 +2,9 @@
 # 2026-12-24: v2.4.0
 
 - new: First source code public release
-- new: added NAM A2 Lite model module
-- new: added experimental IR convolution module
+- new: added NAM A2 Lite model module.
+- new: added experimental IR convolution module. functional but high DSP.
+- new: PIC display buffer tracing, now renders display with `zoib panel`
 - chg: zoib tool libjack dep dropped
 
 # 2026-12-22: v2.3.0

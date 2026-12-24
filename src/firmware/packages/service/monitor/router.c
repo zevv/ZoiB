@@ -43,9 +43,14 @@ zoib_result zoib_init(const void *previous)
 
 /* Enqueue only if the whole frame fits, leaving seven bytes of the usable
  * ring for real-time bytes forwarded from the interrupt. */
+static int reply_fits(unsigned length)
+{
+    return ((fw_midi_tx_wr - fw_midi_tx_rd) & 127) + length <= 120;
+}
+
 static void router_send_reply(void)
 {
-    if (((fw_midi_tx_wr - fw_midi_tx_rd) & 127) + router_reply_length > 120) {
+    if (!reply_fits(router_reply_length)) {
         ++zmon_counts.drops;
         return;
     }
@@ -100,8 +105,16 @@ static void router_frame(void)
     zoib_midi_handler handler = router_handlers[service];
     unsigned reply_length = ZL_MAX_PAYLOAD + 1;   /* catch success without a length */
     uint8_t *payload = body + 2;
-    zoib_result result = handler ? handler(payload, length - 2, &reply_length)
-                                 : ZOIB_ENOSERVICE;
+    /* No fire-and-forget resets and no new work between ACK and reboot.
+     * Exact retries above can still replay the ACK without rearming. */
+    int reset = service == ZMON_SERVICE && length >= 4 && payload[1] == ZMON_RESET;
+    if (reset && !seq) return;
+    zoib_result result;
+    if (zmon_reset_pending() || (reset && !reply_fits(10))) { /* empty Z2 ACK */
+        result = ZOIB_EBUSY;
+    } else {
+        result = handler ? handler(payload, length - 2, &reply_length) : ZOIB_ENOSERVICE;
+    }
     if (!seq) {
         return;
     }

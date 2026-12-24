@@ -15,6 +15,7 @@ static const struct group_info {
 } groups[] = {
     [PING]   = { REGULAR, "ping", "monitor connectivity", NULL },
     [STATUS] = { REGULAR, "status", "firmware, counters and active packages", NULL },
+    [RESET]  = { REGULAR, "reset", "", NULL },
     [INSTALL] = { REGULAR, "install", "ZPK installation in RAM until reboot",
         "ZPKs execute native code. Providers precede consumers.\n"
         "Files are installed in order, with each success reported before reading the next. No batch rollback." },
@@ -37,6 +38,7 @@ static const struct group_info {
 static const struct command commands[] = {
     { PING,   "", "", "monitor request and reply", 0, 0, NULL },
     { STATUS, "", "", "firmware, counters and active packages", 0, 0, NULL },
+    { RESET,  "", "", "", 0, 0, NULL },
     { INSTALL, "", "<file>...", "ZPK installation in RAM until reboot", 1, INT_MAX, NULL },
     { NAM, "compile", "<capture.nam> <file.ZNA>", "prepare a new A2-Lite file for SD", 2, 2, NULL },
     { SD, "ls", "", "filenames and sizes", 0, 0, NULL },
@@ -46,6 +48,7 @@ static const struct command commands[] = {
     { PATCH, "get", "<file>", "live patch to local 32768-byte file; overwrites target", 1, 1, NULL },
     { PATCH, "put", "<file>", "trusted 32768-byte file to live patch; unsaved edits discarded, not saved", 1, 1, NULL },
     { PATCH, "", "", "stdin: commands; stdout: patch events", 0, 0, patch_help },
+    { PANEL, "", "", "", 0, 0, NULL },
     { PANEL, "state", "", "LEDs and handlers (requires panel.zpk)", 0, 0, NULL },
     { PANEL, "press", "<key>...", "chord press, reverse-order release", 1, 48, NULL },
     { PANEL, "down", "<key>", "key held until 'up'", 1, 1, NULL },
@@ -96,7 +99,7 @@ static void describe(enum group group, const struct command *c)
     } else {
         printf("usage: zoib %s <command> [<args>]\n\n%s:\n\n", g->name, g->summary);
         for (size_t i = 0; i < sizeof commands / sizeof *commands; ++i) {
-            if (commands[i].group == group) {
+            if (commands[i].group == group && *commands[i].verb) {
                 printf("   %-12s %s\n", commands[i].verb, commands[i].summary);
             }
         }
@@ -171,11 +174,14 @@ int resolve(int argc, char **argv, const struct command **out)
     const struct command *c = NULL;
     for (size_t i = 0; i < sizeof commands / sizeof *commands; ++i) {
         const struct command *item = &commands[i];
-        if (item->group == group && (!*item->verb ? group != PATCH || !argc :
-                                     argc && !strcmp(argv[0], item->verb))) {
-            c = item;
-            break;
+        if (item->group != group) continue;
+        if (*item->verb) {
+            if (!argc || strcmp(argv[0], item->verb)) continue;
+        } else if ((group == PATCH && argc) || (group == PANEL && (argc || help))) {
+            continue;
         }
+        c = item;
+        break;
     }
     if (!c) {
         if (group == PATCH && help && argc) {

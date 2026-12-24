@@ -1,6 +1,7 @@
 # ZOIA 5.41 build ABI: name, address, C declaration (@ = name).
 version 0541
 
+bfrom_SysControl               0xef000038  uint32_t @(uint32_t flags, void *values, void *reserved)
 fw_stack_limit                 0x010ce964  void *@
 fw_hook_main_poll              0x000009f4  const uint16_t @[2]
 fw_main_poll                   0x0000420c  void @(void)
@@ -146,6 +147,10 @@ fw_hook_grid_empty             0x00082874  const uint16_t @[2]
 fw_hook_lookup                 0x000424e4  const uint16_t @[2]
 fw_mock_site                   0x00079470  const uint16_t @[2]
 fw_display_txbuf               0x01030b30  const uint8_t @[114]
+fw_hook_i2c_first              0x000194f0  const uint16_t @[2]
+fw_i2c_start                   0x00019364  void @(void)
+fw_i2c_active                  0x01117504  const volatile struct fw_i2c_transfer @
+fw_display_packet              0x01030c5c  const volatile uint8_t @[300]
 fw_midi_rx_byte                0x0001b4f8  void @(unsigned b)
 fw_midi_tx                     0x0001b9d0  void @(unsigned len, const uint8_t *p)
 fw_hook_midi_message           0x0001b150  const uint16_t @[2]

@@ -36,7 +36,7 @@ Work in progress, might or might not work for you. Expect these to change or bre
 
 ### Services
 
-- [Panel](panel.md) — Reads the Zoia display and LED state over MIDI.
+- [Panel](panel.md) — Peek and poke the front panel through MIDI.
 - [PatchMid](patchmid.md) — Exposes Patch operations over MIDI to the `zoib` tool and SDK.
 - [SdMidi](sdmidi.md) — Lists, reads and writes files on the SD card over MIDI.
 

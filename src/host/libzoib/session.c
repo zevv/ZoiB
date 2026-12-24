@@ -120,8 +120,9 @@ static zoib_result wait_reply(zoib_session *s, unsigned service, struct reply *o
     return ZOIB_ETIMEDOUT;
 }
 
-zoib_result request_with_origin(zoib_session *s, unsigned service, unsigned version, unsigned op,
-                                const void *args, unsigned size, struct reply *out, bool *refused)
+static zoib_result exchange(zoib_session *s, unsigned service, unsigned version, unsigned op,
+                            const void *args, unsigned size, struct reply *out, bool *refused,
+                            unsigned attempts)
 {
     if (refused) {
         *refused = false;
@@ -140,7 +141,7 @@ zoib_result request_with_origin(zoib_session *s, unsigned service, unsigned vers
     if (rv != ZOIB_OK) {
         return rv;
     }
-    for (unsigned attempt = 0; attempt < s->attempts; ++attempt) {
+    for (unsigned attempt = 0; attempt < attempts; ++attempt) {
         rv = send_once(s, wire, length);
         if (rv != ZOIB_OK) {
             return rv;
@@ -152,4 +153,16 @@ zoib_result request_with_origin(zoib_session *s, unsigned service, unsigned vers
         }
     }
     return ZOIB_ETIMEDOUT;
+}
+
+zoib_result request_with_origin(zoib_session *s, unsigned service, unsigned version, unsigned op,
+                                const void *args, unsigned size, struct reply *out, bool *refused)
+{
+    return exchange(s, service, version, op, args, size, out, refused, s ? s->attempts : 0);
+}
+
+zoib_result request_once(zoib_session *s, unsigned service, unsigned version, unsigned op,
+                         const void *args, unsigned size)
+{
+    return exchange(s, service, version, op, args, size, NULL, NULL, 1);
 }

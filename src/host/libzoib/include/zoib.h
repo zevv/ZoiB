@@ -91,6 +91,7 @@ ZOIB_API const char *zoib_strerror(zoib_result error);
  * ZOIB_ENOSERVICE means a service isn't registered on the box;
  * ZOIB_EVERSION means the two ends disagree on its protocol. */
 ZOIB_API zoib_result zoib_ping(zoib_session *);
+ZOIB_API zoib_result zoib_reset(zoib_session *);
 
 /* name identifies the package, not its filename. kind is descriptive.
  * build_id must match the resident build. size is the file size, image_size

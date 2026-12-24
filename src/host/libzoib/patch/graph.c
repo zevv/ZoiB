@@ -139,6 +139,29 @@ static const struct zoib_jack *find_jack(const struct zoib_graph *g, struct zoib
     return NULL;
 }
 
+/* Stock can retain a saved audio cable to jack 0 when ZBASE substitutes
+ * its single CV input for a missing function. PATCHMID v3 has no missing
+ * flag. The jack label is fixed by the proxy; the node can be renamed. */
+static int missing_input(const struct zoib_graph *g, const struct zoib_jack *j)
+{
+    if (j->audio || j->port.jack || strcmp(j->name.text, ZMOD_UNKNOWN_NAME)) {
+        return 0;
+    }
+    for (size_t i = 0; i < g->jack_count; ++i) {
+        const struct zoib_jack *other = g->jacks + i;
+        if (other != j && other->port.page == j->port.page && other->port.key == j->port.key) {
+            return 0;
+        }
+    }
+    for (size_t i = 0; i < g->node_count; ++i) {
+        const struct zoib_node *m = g->nodes + i;
+        if (m->page == j->port.page && m->key == j->port.key) {
+            return m->code >= ZOIB_CUSTOM_TYPE;
+        }
+    }
+    return 0;
+}
+
 static zoib_result topology(struct reply r, struct zoib_graph *g, struct zoib_node *nodes,
                             struct zoib_jack *jacks, struct zoib_wire *wires)
 {
@@ -194,7 +217,8 @@ static zoib_result topology(struct reply r, struct zoib_graph *g, struct zoib_no
             struct zoib_wire wire = { .source = { p[0], p[1], p[2] }, .target = { p[3], p[4], p[5] },
                                       .strength = get16(p + 6) };
             const struct zoib_jack *a = find_jack(g, wire.source), *b = find_jack(g, wire.target);
-            if (!a || !b || a->input || !b->input || a->audio != b->audio || wire.strength > 11200) {
+            if (!a || !b || a->input || !b->input || wire.strength > 11200 ||
+                (a->audio != b->audio && !missing_input(g, b))) {
                 return ZOIB_EBADMSG;
             }
             for (size_t i = 0; i < g->wire_count; ++i) {

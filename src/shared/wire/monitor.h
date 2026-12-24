@@ -15,6 +15,9 @@
 #define ZMON_DATA           6   /* Encoded u16 offset, 1..80 bytes -> empty ACK. */
 #define ZMON_CHUNK          7   /* File offset:u32, raw length:u16, file CRC32:u32. */
 #define ZMON_FIND           9   /* Canonical padded name[8] -> one ACTIVE record or empty. */
+#define ZMON_RESET         10   /* Key:u32 -> empty ACK when scheduled. Never resend. */
+#define ZMON_RESET_STATE   11   /* No args -> empty ACK on fresh boot; error on abort. */
+#define ZMON_RESET_KEY     0x54455352u /* "RSET" LE, guards against accidental dispatch. */
 
 /* STATUS: ASCII firmware version[4] at 0, build ID[16] at 4, base SHA-256[32]
  * at 20, then six u32: runtime Adler-32 at 52, fixed half-open arena start

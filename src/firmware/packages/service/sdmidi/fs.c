@@ -9,8 +9,8 @@
 
 #include "fs.h"
 #include "zoia.h"
+#include "zsd_busy.h"
 
-#define DMA4_RUN        8u
 #define SECTOR          512u
 #define FAT_EOC         0x0ffffff8u
 #define CALLBACK_CYCLES 800000000u
@@ -101,15 +101,6 @@ static int present(void)
     return !(fw_portf & 0x100u) && fw_sd_present;
 }
 
-static int busy(void)
-{
-    const volatile unsigned *q = fw_sd_queue;
-
-    /* Stock leaves DMAEN latched after a completed single-sector read. */
-    return fw_fs_busy || fw_sd_request || fw_sd_watchdog || (fw_dma4_irq_status & DMA4_RUN) ||
-           (q && (q[0] || q[1] || q[2]));
-}
-
 static int mounted(void)
 {
     const struct fw_volume *v = fw_sd_volume;
@@ -143,7 +134,7 @@ static zoib_result check_ready(int needs_file)
     if (needs_file != (s.file != 0)) {
         return ZOIB_ESTALE;
     }
-    if (busy() || fw_fs_dirty) {
+    if (zsd_busy() || fw_fs_dirty) {
         return ZOIB_EBUSY;
     }
     if (!present() || !mounted() || (s.file && fw_sd_volume != s.volume)) {
@@ -729,11 +720,11 @@ static zoib_result poll_step(void)
     }
     if (phase == READ_NEXT || phase == WRITE_NEXT || phase == RELEASE ||
         phase == LIST_ENTRY) {
-        if (busy() || fw_fs_dirty || !mounted()) {
+        if (zsd_busy() || fw_fs_dirty || !mounted()) {
             return quarantine();
         }
     } else {
-        if (!s.done || busy()) {
+        if (!s.done || zsd_busy()) {
             return cycles() - s.started >= CALLBACK_CYCLES ? quarantine() : ZOIB_OK;
         }
 

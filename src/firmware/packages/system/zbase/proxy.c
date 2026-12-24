@@ -362,7 +362,7 @@ static const char *p_opt_value_name(int u, int o, int v)
 static const zdesc_t proxy_desc =
     PROXY_DESC("ZoiB", "Use Shift + an empty grid key to choose a module.", 0);
 static const zdesc_t unknown_desc = PROXY_DESC(
-    "unknown fn", "Module function not loaded. Do not save: cables may be lost.", 0);
+    ZMOD_UNKNOWN_NAME, "Module function not loaded. Do not save: cables may be lost.", 0);
 
 const zdesc_t *zmod_proxy_get(void);
 

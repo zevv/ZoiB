@@ -225,10 +225,10 @@ static zoib_result files(zoib_sd *sd, int n, char **args, const char **where)
     return rc;
 }
 
-static zoib_result patches(zoib_patch *patch, int n, char **args, const char **where)
+static zoib_result patches(zoib_session *session, zoib_patch *patch, int n, char **args, const char **where)
 {
     if (!n) {
-        return patch_session(patch);
+        return patch_session(patch, session);
     }
     if (n == 2 && !strcmp(args[0], "get")) {
         uint8_t bytes[ZOIB_PATCH_SIZE];
@@ -276,14 +276,28 @@ static int key(const char *text, uint8_t *out)
     return 1;
 }
 
+static zoib_result panel_frame(zoib_session *s)
+{
+    struct display_batch batch;
+    struct display_screen screen;
+    char frame[BRAILLE_BYTES];
+    zoib_result rc = display_read(s, &(struct display_cursor){0}, &batch);
+    if (rc == ZOIB_OK) rc = display_snapshot(&screen, &batch);
+    if (rc == ZOIB_OK) rc = display_render(&screen, frame);
+    if (rc != ZOIB_OK) return rc;
+    return fwrite(frame, 1, sizeof frame, stdout) == sizeof frame ? ZOIB_OK : ZOIB_EIO;
+}
+
 static zoib_result panel(zoib_session *s, unsigned channel, int n, char **a)
 {
+    if (!n) return panel_frame(s);
     if (n == 1 && !strcmp(a[0], "state")) {
         struct zoib_panel_state state;
+        struct display_batch batch;
         zoib_result rc = zoib_panel_snapshot(s, &state);
-        if (rc != ZOIB_OK) {
-            return rc;
-        }
+        if (rc != ZOIB_OK) return rc;
+        rc = display_read(s, &(struct display_cursor){0}, &batch);
+        if (rc != ZOIB_OK && batch.kind != DISPLAY_UNAVAILABLE) return rc;
         if (printf("firmware %s, LED mode %u, handlers", state.version.text, state.mode) < 0) {
             return ZOIB_EIO;
         }
@@ -297,7 +311,9 @@ static zoib_result panel(zoib_session *s, unsigned channel, int n, char **a)
                 return ZOIB_EIO;
             }
         }
-        return puts("") < 0 ? ZOIB_EIO : ZOIB_OK;
+        if (puts("") < 0) return ZOIB_EIO;
+        if (rc == ZOIB_OK) display_print(&(struct display_screen){0}, &batch);
+        return ZOIB_OK;
     }
     if (n == 2 && !strcmp(a[0], "stomp")) {
         char name[16];
@@ -352,6 +368,10 @@ static zoib_result run(zoib_session *s, unsigned channel, enum group group, int 
     if (group == STATUS) {
         return status(s);
     }
+    if (group == RESET) {
+        *where = "reset";
+        return zoib_reset(s);
+    }
     if (group == INSTALL) {
         return install(s, n - 1, a + 1, where);
     }
@@ -371,7 +391,7 @@ static zoib_result run(zoib_session *s, unsigned channel, enum group group, int 
         zoib_patch *patch = NULL;
         zoib_result rc = zoib_patch_create(s, &patch);
         if (rc == ZOIB_OK) {
-            rc = patches(patch, n - 1, a + 1, where);
+            rc = patches(s, patch, n - 1, a + 1, where);
         }
         zoib_patch_destroy(patch);
         return rc;

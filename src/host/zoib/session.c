@@ -366,6 +366,13 @@ static zoib_result refresh(struct editor *e, int force, int sync)
     } else {
         rc = report_dsp(e, initial || sync);
     }
+    /* The PIC keeps receiving commands while the patch graph is busy. */
+    if (rc == ZOIB_OK) {
+        zoib_result screen = display_poll(&e->display);
+        if (screen != ZOIB_OK) {
+            fprintf(stderr, "display: %s (%u)\n", zoib_strerror(screen), (unsigned)screen);
+        }
+    }
     return flush_output(rc);
 }
 
@@ -536,9 +543,9 @@ static zoib_result loop(struct editor *e)
     return rc;
 }
 
-zoib_result patch_session(zoib_patch *patch)
+zoib_result patch_session(zoib_patch *patch, zoib_session *session)
 {
-    struct editor e = { .patch = patch };
+    struct editor e = { .patch = patch, .display.session = session };
     zoib_result rc = zoib_patch_features(patch, &e.features);
     if (rc == ZOIB_OK) {
         rc = loop(&e);
