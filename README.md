@@ -5,6 +5,8 @@ over the box: custom modules, device control through MIDI, anything goes. DSP
 usage and memory is the only limit. It brings goodies like an alternative pitch
 shifter, NAM modeling, full device control over MIDI and more.
 
+[![Demo](doc/demo-2.4.0.jpg)](https://vimeo.com/1257819928)
+
 ## Disclaimer
 
 Use this at your own risk. None of this is in any way related to, endorsed by or
