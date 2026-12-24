@@ -366,9 +366,9 @@ static zoib_result refresh(struct editor *e, int force, int sync)
     } else {
         rc = report_dsp(e, initial || sync);
     }
-    /* The PIC keeps receiving commands while the patch graph is busy. */
+    /* Observe the display even while the patch graph is busy. */
     if (rc == ZOIB_OK) {
-        zoib_result screen = display_poll(&e->display);
+        zoib_result screen = display_poll(&e->watch);
         if (screen != ZOIB_OK) {
             fprintf(stderr, "display: %s (%u)\n", zoib_strerror(screen), (unsigned)screen);
         }
@@ -545,10 +545,14 @@ static zoib_result loop(struct editor *e)
 
 zoib_result patch_session(zoib_patch *patch, zoib_session *session)
 {
-    struct editor e = { .patch = patch, .display.session = session };
+    struct editor e = { .patch = patch };
     zoib_result rc = zoib_patch_features(patch, &e.features);
     if (rc == ZOIB_OK) {
+        zoib_result screen = zoib_display_create(session, &e.watch.display);
+        if (screen != ZOIB_OK)
+            fprintf(stderr, "display: %s (%u)\n", zoib_strerror(screen), (unsigned)screen);
         rc = loop(&e);
+        zoib_display_destroy(e.watch.display);
     }
     if (zoib_capture_stop(e.capture)) {
         perror("audio stop");

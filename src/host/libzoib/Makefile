@@ -1,4 +1,4 @@
-sources := cc.c error.c monitor.c panel.c sd.c session.c transfer.c \
+sources := cc.c display.c error.c monitor.c panel.c render.c sd.c session.c transfer.c \
            patch/graph.c patch/patch.c
 
 SDK_SRC := $(addprefix host/libzoib/,$(sources)) $(LINK_SRC) $(ZPK_SRC)

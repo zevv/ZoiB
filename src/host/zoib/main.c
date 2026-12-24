@@ -276,28 +276,36 @@ static int key(const char *text, uint8_t *out)
     return 1;
 }
 
-static zoib_result panel_frame(zoib_session *s)
+static zoib_result panel_display(zoib_session *s, int text)
 {
-    struct display_batch batch;
-    struct display_screen screen;
-    char frame[BRAILLE_BYTES];
-    zoib_result rc = display_read(s, &(struct display_cursor){0}, &batch);
-    if (rc == ZOIB_OK) rc = display_snapshot(&screen, &batch);
-    if (rc == ZOIB_OK) rc = display_render(&screen, frame);
+    zoib_display *d;
+    zoib_result rc = zoib_display_create(s, &d);
     if (rc != ZOIB_OK) return rc;
-    return fwrite(frame, 1, sizeof frame, stdout) == sizeof frame ? ZOIB_OK : ZOIB_EIO;
+    int changed;
+    rc = zoib_display_poll(d, &changed);
+    if (text) {
+        if (rc == ZOIB_ENOSERVICE || rc == ZOIB_ENOTSUP) rc = ZOIB_OK;
+        else if (rc == ZOIB_OK) rc = display_print(d);
+    } else if (rc == ZOIB_OK) {
+        struct zoib_frame frame;
+        rc = zoib_display_frame(d, &frame);
+        if (rc == ZOIB_OK) {
+            char out[BRAILLE_BYTES];
+            display_braille(&frame, out);
+            if (fwrite(out, 1, sizeof out, stdout) != sizeof out) rc = ZOIB_EIO;
+        }
+    }
+    zoib_display_destroy(d);
+    return rc;
 }
 
 static zoib_result panel(zoib_session *s, unsigned channel, int n, char **a)
 {
-    if (!n) return panel_frame(s);
+    if (!n) return panel_display(s, 0);
     if (n == 1 && !strcmp(a[0], "state")) {
         struct zoib_panel_state state;
-        struct display_batch batch;
         zoib_result rc = zoib_panel_snapshot(s, &state);
         if (rc != ZOIB_OK) return rc;
-        rc = display_read(s, &(struct display_cursor){0}, &batch);
-        if (rc != ZOIB_OK && batch.kind != DISPLAY_UNAVAILABLE) return rc;
         if (printf("firmware %s, LED mode %u, handlers", state.version.text, state.mode) < 0) {
             return ZOIB_EIO;
         }
@@ -312,8 +320,7 @@ static zoib_result panel(zoib_session *s, unsigned channel, int n, char **a)
             }
         }
         if (puts("") < 0) return ZOIB_EIO;
-        if (rc == ZOIB_OK) display_print(&(struct display_screen){0}, &batch);
-        return ZOIB_OK;
+        return panel_display(s, 1);
     }
     if (n == 2 && !strcmp(a[0], "stomp")) {
         char name[16];

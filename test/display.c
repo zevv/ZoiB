@@ -1,13 +1,15 @@
 /* Native loopback: stock dispatch -> PANEL -> SDK -> CLI.
  * cc -std=c11 -DZOIB_HOST -Isrc/shared -Isrc/firmware/include \
  *    -Isrc/host/libzoib -Isrc/host/libzoib/include test/display.c \
- *    src/host/libzoib/panel.c src/host/zoib/{display,render}.c -o /tmp/display-test && /tmp/display-test
+ *    src/host/libzoib/{panel,display,render}.c src/host/zoib/{display,render}.c \
+ *    -o /tmp/display-test && /tmp/display-test
  */
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <stdio.h>
 #include <unistd.h>
 #include "internal.h"
+#include "../src/host/libzoib/display.h"
 #include "../src/host/zoib/display.h"
 #include "../src/firmware/packages/service/panel/panel.c"
 
@@ -88,9 +90,16 @@ static void select_row(unsigned index)
     capture((const uint8_t[]){0x2d, 2, index, 0}, 4);
 }
 
+static zoib_display *observer(void)
+{
+    zoib_display *d;
+    assert(zoib_display_create((void *)&requests, &d) == ZOIB_OK);
+    return d;
+}
+
 static void scroll(void)
 {
-    struct display_watch w = { .session = (void *)&requests };
+    struct display_watch w = { .display = observer() };
     FILE *f = tmpfile();
     int saved = dup(STDOUT_FILENO);
     assert(f && saved >= 0 && !fflush(stdout) && dup2(fileno(f), STDOUT_FILENO) >= 0);
@@ -122,23 +131,18 @@ static void scroll(void)
     assert(display_poll(&w) == ZOIB_OK);
     select_row(4);
     assert(display_poll(&w) == ZOIB_OK);
-    struct display_batch snapshot;
-    assert(display_read(NULL, &(struct display_cursor){0}, &snapshot) == ZOIB_OK);
-    assert(display_snapshot(&w.screen, &snapshot) == ZOIB_OK);
-    assert(display_poll(&w) == ZOIB_OK); /* No pending events from replay. */
+    assert(display_poll(&w) == ZOIB_OK); /* Idle poll prints nothing. */
     assert(!fflush(stdout) && dup2(saved, STDOUT_FILENO) >= 0);
     close(saved);
     rewind(f);
     static const char expected[] =
-        "display list 20 \"L\"\n"
-        "display rows 2 \"c\" \"d\" \"e\" \"f\"\ndisplay cursor 3 \"d\"\n"
-        "display rows 3 \"d\" \"e\" \"f\" \"g\"\ndisplay cursor 4 \"e\"\n"
-        "display rows 4 \"e\" \"f\" \"g\" \"h\"\ndisplay cursor 5 \"f\"\n"
-        "display rows 16 \"q\" \"r\" \"s\" \"t\"\ndisplay cursor 17 \"r\"\n"
-        "display cursor 19 \"t\"\ndisplay cursor 1\n"
-        "display rows 0 \"a\" \"b\" \"c\" \"d\"\ndisplay cursor 1 \"b\"\n"
-        "display list 12 \"M\"\n"
-        "display rows 3 \"d\" \"e\" \"f\" \"g\"\ndisplay cursor 4 \"e\"\n";
+        "display title \"L\" item \"c\" selected \"d\" item \"e\" item \"f\"\n"
+        "display title \"L\" item \"e\" selected \"f\" item \"g\" item \"h\"\n"
+        "display title \"L\" item \"q\" item \"r\" item \"s\" selected \"t\"\n"
+        "display unsynced\n"
+        "display title \"L\" item \"a\" selected \"b\" item \"c\" item \"d\"\n"
+        "display unsynced\n"
+        "display title \"M\" item \"d\" selected \"e\" item \"f\" item \"g\"\n";
     char actual[sizeof expected];
     assert(fread(actual, 1, sizeof actual, f) == sizeof expected - 1);
     assert(!memcmp(expected, actual, sizeof expected - 1));
@@ -146,26 +150,52 @@ static void scroll(void)
 
     dispatch(0x07, 112);
     fault = OVERRUN;
-    assert(display_poll(&w) == ZOIB_OK && w.session && w.cursor.active);
+    assert(display_poll(&w) == ZOIB_OK && w.display && w.active);
     fault = CORRUPT;
-    assert(display_poll(&w) == ZOIB_EBADMSG && !w.session);
+    assert(display_poll(&w) == ZOIB_EBADMSG && !w.display);
     unsigned before = requests;
     assert(display_poll(&w) == ZOIB_OK && requests == before);
 }
 
-static struct display_screen screen;
 static char frame[BRAILLE_BYTES];
+static struct {
+    enum zoib_text_role role;
+    char text[256];
+} items[5];
+static unsigned count;
+
+static zoib_result collect(void *ctx, const struct zoib_text *item)
+{
+    assert(count < 5 && strlen(item->text) < sizeof items[0].text);
+    items[count].role = item->role;
+    strcpy(items[count++].text, item->text);
+    return ctx ? ZOIB_EBUSY : ZOIB_OK;
+}
 
 /* Fresh attachment, through the same bounded history as `panel`. */
 static zoib_result render(void)
 {
-    struct display_cursor cursor = {0};
-    struct display_batch batch;
-    zoib_result rc = display_read(NULL, &cursor, &batch);
-    if (rc == ZOIB_OK) rc = display_snapshot(&screen, &batch);
-    if (rc != ZOIB_OK) return rc;
-    rc = display_render(&screen, frame);
-    if (rc != ZOIB_OK) return rc;
+    zoib_display *d = observer();
+    int changed;
+    zoib_result rc = zoib_display_poll(d, &changed);
+    if (rc != ZOIB_OK) {
+        zoib_display_destroy(d);
+        return rc;
+    }
+    assert(changed);
+    unsigned before = requests;
+    struct zoib_frame pixels;
+    count = 0;
+    rc = zoib_display_frame(d, &pixels);
+    assert(zoib_display_text(d, collect, NULL) == rc && requests == before);
+    zoib_display_destroy(d);
+    if (rc != ZOIB_OK) {
+        assert(!count);
+        return rc;
+    }
+    for (unsigned y = 0; y < 64; ++y)
+        for (unsigned x = 0; x < 128; ++x) assert(pixels.pixels[y][x] <= 1);
+    display_braille(&pixels, frame);
     const unsigned char *p = (const unsigned char *)frame;
     for (unsigned y = 0; y < 16; ++y) {
         for (unsigned x = 0; x < 64; ++x, p += 3) {
@@ -185,16 +215,15 @@ static unsigned cell(unsigned x, unsigned y)
 
 static void braille(void)
 {
-    assert(display_snapshot(&screen, &(struct display_batch){.kind = DISPLAY_GAP}) == ZOIB_ESTALE);
     dispatch(0, 0);
-    assert(render() == ZOIB_OK);
+    assert(render() == ZOIB_OK && !count);
     for (unsigned i = 0; i < 16 * 64; ++i) assert(!cell(i % 64, i / 64));
     capture((const uint8_t[28]){0x2b, 26, 12, 0, 'M'}, 28);
     menu_block(0);
     select_row(4);
     assert(render() == ZOIB_ESTALE); /* No fabricated labels. */
     menu_block(4);
-    assert(render() == ZOIB_OK && display_top(&screen.menu) == 3);
+    assert(render() == ZOIB_OK && count == 5 && !strcmp(items[1].text, "d"));
     for (unsigned x = 0; x < 64; ++x) assert(cell(x, 2) == 9); /* title rule */
     assert(!cell(0, 4) && (cell(0, 7) & 2)); /* chevron at y=29 */
     char before[BRAILLE_BYTES];
@@ -207,22 +236,48 @@ static void braille(void)
     assert(render() == ZOIB_OK && !memcmp(frame, before, sizeof before));
     capture((const uint8_t[]){0x2c, 6, 4, 0, 'a', ':', 'b', 0}, 8);
     capture((const uint8_t[]){0x2e, 1, 1}, 3);
-    assert(render() == ZOIB_OK && cell(63, 8) == 255);
+    assert(render() == ZOIB_OK && cell(63, 8) == 255 && cell(63, 9) == 255);
+    capture((const uint8_t[]){0x2c, 8, 0, 0, '\n', 'x', '\n', '\n', 'y', 0}, 10);
+    capture((const uint8_t[]){0x2d, 2, 255, 255}, 4);
+    assert(render() == ZOIB_OK && items[1].role == ZOIB_TEXT_ROLE_SELECTED);
+    assert(!strcmp(items[1].text, "x") && !strcmp(items[2].text, "y"));
     capture((const uint8_t[18]){0x17, 16, 'Q'}, 18);
     assert(render() == ZOIB_ESTALE);
     capture((const uint8_t[19]){0x18, 17, 'A', [18] = 1}, 19);
-    assert(render() == ZOIB_OK && screen.kind == SCREEN_EDIT);
-    assert(!strcmp(screen.edit.prompt, "Q") && !strcmp(screen.edit.value, "A"));
+    assert(render() == ZOIB_OK && count == 2);
+    assert(!strcmp(items[0].text, "Q") && !strcmp(items[1].text, "A"));
+    assert(cell(32, 5) == 36 && cell(35, 5) == 36); /* underline x=64..71, y=22 */
     dispatch(1, 38);
-    assert(render() == ZOIB_OK && strlen(screen.grid.name) == 16 && strlen(screen.grid.title) == 16);
+    assert(render() == ZOIB_OK && strlen(items[1].text) == 16 && strlen(items[3].text) == 16);
+    capture((const uint8_t[40]){1, 38, 8, 'A', [19] = 'B', [35] = 255, 255, 255}, 40);
+    assert(render() == ZOIB_OK && count == 2);
+    for (unsigned x = 0; x < 64; ++x) assert(!cell(x, 0) && !cell(x, 14));
+    capture((const uint8_t[40]){1, 38, 8, 'A', [19] = 127, [35] = 3, 0, 0, 255, 255}, 40);
+    assert(render() == ZOIB_OK && cell(0, 0) && count == 4 && !strcmp(items[3].text, "undos:-01"));
     dispatch(7, 112);
-    assert(render() == ZOIB_OK && strlen(screen.cable.from) == 32);
+    assert(render() == ZOIB_OK && count == 5 && strlen(items[0].text) == 32);
+    uint8_t cable[114] = {7, 112};
+    memcpy(cable + 2, "audio input", 11);
+    memcpy(cable + 34, "pedal input L", 13);
+    memcpy(cable + 50, "audio output", 12);
+    memcpy(cable + 82, "pedal output R", 14);
+    capture(cable, sizeof cable);
+    assert(render() == ZOIB_OK);
+    memcpy(before, frame, sizeof before);
+    cable[34 + 12] = 'R';
+    capture(cable, sizeof cable);
+    assert(render() == ZOIB_OK && memcmp(frame, before, sizeof before));
+    memcpy(before, frame, sizeof before);
+    cable[82 + 13] = 'L';
+    capture(cable, sizeof cable);
+    assert(render() == ZOIB_OK && memcmp(frame, before, sizeof before));
     dispatch(0x0f, 255);
-    assert(render() == ZOIB_OK && screen.message[255] == 0);
+    assert(render() == ZOIB_OK && count == 1 && items[0].role == ZOIB_TEXT_ROLE_MESSAGE);
     capture((const uint8_t[54]){0x13, 52, 'V', [50] = 3, [51] = 255}, 54);
-    assert(render() == ZOIB_OK && cell(63, 11) == 11); /* triangle: dots 1, 2 and 4 */
+    assert(render() == ZOIB_OK && cell(62, 11) == 71 && !cell(63, 11)); /* knob x=124 */
+    assert(cell(32, 11) == 68 && cell(1, 11) == 178); /* center tick, CV ring and left tick */
     dispatch(0x15, 33);
-    assert(render() == ZOIB_OK && screen.kind == SCREEN_SCOPE && !cell(32, 12));
+    assert(render() == ZOIB_OK && count == 2 && !cell(32, 12));
     dispatch(0x77, 9);
     assert(render() == ZOIB_ENOTSUP);
 }
@@ -237,12 +292,12 @@ int main(void)
     /* The picture requires SCREEN. The editor probes once, and must not
      * mistake an identically numbered local failure for an old PANEL. */
     for (fault = ABSENT; fault <= LOCAL_ERROR; ++fault) {
-        struct display_watch w = { .session = (void *)&state };
+        struct display_watch w = { .display = observer() };
         assert(render() == (fault == ABSENT ? ZOIB_ENOSERVICE :
                             fault == LEGACY ? ZOIB_ENOTSUP : ZOIB_EINVAL));
         unsigned before = requests;
         assert(display_poll(&w) == (fault == LOCAL_ERROR ? ZOIB_EINVAL : ZOIB_OK));
-        assert(!w.session && !w.cursor.active);
+        assert(!w.display && !w.active);
         assert(display_poll(&w) == ZOIB_OK && requests == before + 1);
     }
     fault = NORMAL;
@@ -296,19 +351,50 @@ int main(void)
     panel_i2c_start();
     expect(&c, 1, "");
 
-    c = (struct display_cursor){0};
-    capture((const uint8_t[28]){0x2b, 26, 2, 0, 'A'}, 28);
-    capture((const uint8_t[]){0x2c, 6, 0, 0, 'a', '\n', 'b', 0}, 8);
-    capture((const uint8_t[]){0x2d, 2, 0, 0}, 4);
-    capture((const uint8_t[]){0x2d, 2, 1, 0}, 4);
-    assert(display_read(NULL, &c, &b) == ZOIB_OK && b.kind == DISPLAY_SNAPSHOT);
-    display_print(&screen, &b);
-    assert(screen.kind == SCREEN_LIST && screen.menu.selected && screen.menu.cursor == 1);
-    assert(!strcmp(display_label(&screen.menu, 1), "b"));
-    capture((const uint8_t[35]){0x15, 33, 'L', [18] = 'R', [34] = 1}, 35);
-    assert(display_read(NULL, &c, &b) == ZOIB_OK && b.kind == DISPLAY_CHANGES);
-    display_print(&screen, &b);
-    assert(screen.kind == SCREEN_SCOPE);
+    zoib_display *d = observer();
+    struct zoib_frame pixels;
+    int changed;
+    assert(zoib_display_create(NULL, &d) == ZOIB_EINVAL);
+    assert(zoib_display_create((void *)&requests, NULL) == ZOIB_EINVAL);
+    zoib_display_destroy(NULL);
+    assert(zoib_display_poll(d, NULL) == ZOIB_EINVAL);
+    assert(zoib_display_frame(d, NULL) == ZOIB_EINVAL);
+    assert(zoib_display_text(d, NULL, NULL) == ZOIB_EINVAL);
+    assert(zoib_display_frame(d, &pixels) == ZOIB_ESTALE);
+    assert(zoib_display_poll(d, &changed) == ZOIB_OK && changed);
+    assert(zoib_display_text(d, collect, NULL) == ZOIB_ESTALE);
+    capture((const uint8_t[54]){0x13, 52, 'V', [18] = 'L', [34] = '9'}, 54);
+    assert(zoib_display_poll(d, &changed) == ZOIB_OK && changed);
+    assert(zoib_display_text(d, collect, d) == ZOIB_EBUSY && count == 1);
+    count = 0;
+    assert(zoib_display_text(d, collect, NULL) == ZOIB_OK && count == 3);
+    assert(items[0].role == ZOIB_TEXT_ROLE_TITLE && !strcmp(items[0].text, "V"));
+    assert(items[1].role == ZOIB_TEXT_ROLE_LABEL && !strcmp(items[1].text, "L"));
+    assert(items[2].role == ZOIB_TEXT_ROLE_VALUE && !strcmp(items[2].text, "9"));
+    assert(zoib_display_poll(d, &changed) == ZOIB_OK && !changed);
+    assert(zoib_display_frame(d, &pixels) == ZOIB_OK);
+    struct zoib_frame copy;
+    dispatch(7, 112);
+    fault = CORRUPT;
+    assert(zoib_display_poll(d, &changed) == ZOIB_EBADMSG);
+    assert(zoib_display_frame(d, &copy) == ZOIB_OK && !memcmp(&pixels, &copy, sizeof copy));
+    assert(zoib_display_poll(d, &changed) == ZOIB_OK && changed);
+    assert(zoib_display_frame(d, &copy) == ZOIB_OK && memcmp(&pixels, &copy, sizeof copy));
+    /* Loss of the base invalidates both projections until a full redraw. */
+    for (unsigned i = 0; i < 100; ++i) dispatch(0x19, 52);
+    assert(zoib_display_poll(d, &changed) == ZOIB_OK && changed);
+    assert(zoib_display_frame(d, &pixels) == ZOIB_ESTALE);
+    assert(zoib_display_text(d, collect, NULL) == ZOIB_ESTALE);
+    dispatch(0x18, 17);
+    assert(zoib_display_poll(d, &changed) == ZOIB_OK && !changed);
+    assert(zoib_display_frame(d, &pixels) == ZOIB_ESTALE);
+    dispatch(0x15, 33);
+    assert(zoib_display_poll(d, &changed) == ZOIB_OK && changed);
+    assert(zoib_display_frame(d, &pixels) == ZOIB_OK);
+    struct display_watch w = { .display = d, .active = 1 };
+    fault = ABSENT;
+    assert(display_poll(&w) == ZOIB_ENOSERVICE && !w.display);
+    fault = NORMAL;
     scroll();
     braille();
     return 0;

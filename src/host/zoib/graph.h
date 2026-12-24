@@ -24,7 +24,7 @@ struct editor {
     struct zoib_capture *capture;
     struct zoib_observation observed;
     struct dsp_meter meter;
-    struct display_watch display;
+    struct display_watch watch;
     struct topology graph;
     struct parameters params;
     struct zoib_type *types;

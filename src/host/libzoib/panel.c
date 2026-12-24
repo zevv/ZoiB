@@ -18,10 +18,7 @@ zoib_result display_read(zoib_session *s, struct display_cursor *c, struct displ
                                              cursor, attach ? 0 : sizeof cursor, &r, &refused);
         /* Older PANEL rejects unknown two-byte requests as EINVAL. Do not
          * translate a local failure or a refusal halfway through a batch. */
-        if (attach && refused && (rc == ZOIB_ENOSERVICE || rc == ZOIB_ENOTSUP || rc == ZOIB_EINVAL)) {
-            out->kind = DISPLAY_UNAVAILABLE;
-            return rc == ZOIB_EINVAL ? ZOIB_ENOTSUP : rc;
-        }
+        if (attach && refused && rc == ZOIB_EINVAL) return ZOIB_ENOTSUP;
         if (rc != ZOIB_OK) return rc;
         if (r.size < ZPANEL_PAGE_HEADER) return ZOIB_EBADMSG;
         uint32_t start = get32(r.data);

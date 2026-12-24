@@ -399,6 +399,25 @@ struct zoib_panel_state {
 };
 ZOIB_API zoib_result zoib_panel_snapshot(zoib_session *, struct zoib_panel_state *);
 
+typedef struct zoib_display zoib_display;
+struct zoib_frame { uint8_t pixels[64][128]; };
+
+enum zoib_text_role {
+    ZOIB_TEXT_ROLE_TITLE, ZOIB_TEXT_ROLE_LABEL, ZOIB_TEXT_ROLE_VALUE,
+    ZOIB_TEXT_ROLE_ITEM, ZOIB_TEXT_ROLE_SELECTED, ZOIB_TEXT_ROLE_MESSAGE
+};
+struct zoib_text {
+    enum zoib_text_role role;
+    const char *text;
+};
+typedef zoib_result (*zoib_text_fn)(void *, const struct zoib_text *);
+
+ZOIB_API zoib_result zoib_display_create(zoib_session *, zoib_display **out);
+ZOIB_API void zoib_display_destroy(zoib_display *);
+ZOIB_API zoib_result zoib_display_poll(zoib_display *, int *changed);
+ZOIB_API zoib_result zoib_display_frame(const zoib_display *, struct zoib_frame *out);
+ZOIB_API zoib_result zoib_display_text(const zoib_display *, zoib_text_fn visit, void *context);
+
 
 /* Stock MIDI CCs: operate the front panel (no ZoiB service required)
  * ======================================================================== */
