@@ -1,8 +1,9 @@
 # ZoiB - Zoia plus a bit
 
-ZoiB is an unofficial firmware extention for the Zoia, allowing full control
+ZoiB is an unofficial firmware extension for the Zoia, allowing full control
 over the box: custom modules, device control through MIDI, anything goes. DSP
-usage and memory is the only limit.
+usage and memory is the only limit. It brings goodies like an alternative pitch
+shifter, NAM modeling, full device control over MIDI and more.
 
 ## Disclaimer
 
@@ -16,5 +17,15 @@ ready for public consumption, but first I want to make sure the base framework
 is stable enough: APIs and ABIs should be able to prove their worth for some
 time so updates do not break patches with every new version.
 
+## Another disclaimer
 
-[Quickstart and documentation](doc/README.md) · [Packages](doc/packages/README.md) · [Building](doc/BUILDING.md)
+I have been publishing and maintaining open source projects for ages, but like
+so many others I am no longer enjoying the process anymore these days. To avoid
+mass inrush of llm generated cruft, I have decided not to take pull requests on
+this repo for now. I'm happy to discuss the source and answer questions through
+GH issues though.
+
+
+[Quickstart and documentation](doc/README.md) -
+[Packages](doc/packages/README.md) -
+[Building](doc/BUILDING.md) 
