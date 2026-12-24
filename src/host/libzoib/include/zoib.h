@@ -10,9 +10,10 @@
  * except for the SD transfer counts. Sizes and capacities are in bytes.
  * Supply all pointers unless marked optional. Context pointers may be NULL.
  *
- * A visitor gets your context (the last argument) and a borrowed record.
- * Return ZOIB_OK to continue. Any other result stops the visit and is
- * returned unchanged. Copy what you want to keep before returning. */
+ * The current API is fully sync: call, midi goes over the wire, response.
+ * Future versions are likely to be extend or changed to support async messages
+ * from the zoia to the host as well.
+ */
 #ifndef ZOIB_CONTROL_H
 #define ZOIB_CONTROL_H
 #include <stddef.h>
