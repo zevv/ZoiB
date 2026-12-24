@@ -3,7 +3,6 @@
 #include "stream.h"
 #include "platform.h"
 #include <dirent.h>
-#include "host_clock.h"
 #include "input.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -17,6 +16,39 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+
+zoib_result monotonic_ms(void *ctx, uint64_t *out)
+{
+    (void)ctx;
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t) != 0) {
+        return ZOIB_EIO;
+    }
+    if (t.tv_nsec < 0 || t.tv_nsec >= 1000000000) {
+        errno = EOVERFLOW;
+        return ZOIB_EIO;
+    }
+    uint64_t fraction = t.tv_nsec / 1000000;
+    if ((uintmax_t)t.tv_sec > (UINT64_MAX - fraction) / 1000) {
+        errno = EOVERFLOW;
+        return ZOIB_EIO;
+    }
+    *out = (uint64_t)t.tv_sec * 1000 + fraction;
+    return ZOIB_OK;
+}
+
+zoib_result delay_ms(void *ctx, unsigned ms)
+{
+    (void)ctx;
+    struct timespec t = { ms / 1000, (ms % 1000) * 1000000 }, remaining;
+    while (nanosleep(&t, &remaining) != 0) {
+        if (errno != EINTR) {
+            return ZOIB_EIO;
+        }
+        t = remaining;
+    }
+    return ZOIB_OK;
+}
 
 struct fd_midi {
     int fd;
@@ -207,7 +239,7 @@ static zoib_result open_path(struct midi *m, const char *path)
         return ZOIB_ENOMEM;
     }
     *context = (struct fd_midi){ fd, is_socket };
-    *m = (struct midi){ { context, fd_send, fd_receive }, fd_close };
+    *m = (struct midi){ { .context = context, .send = fd_send, .receive = fd_receive }, fd_close };
     return ZOIB_OK;
 }
 

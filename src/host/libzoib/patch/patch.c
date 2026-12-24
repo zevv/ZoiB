@@ -350,17 +350,17 @@ static zoib_result activate(zoib_session *s, enum op op, const uint8_t *args, un
         }
         ticket = job;
         if (first) {
-            rc = now_ms(&start);
+            rc = session_now_ms(s, &start);
             if (rc != ZOIB_OK) {
                 return rc;
             }
         }
-        rc = delay_ms(2);
+        rc = session_delay_ms(s, 2);
         if (rc != ZOIB_OK) {
             return rc;
         }
         uint64_t now;
-        rc = now_ms(&now);
+        rc = session_now_ms(s, &now);
         if (rc != ZOIB_OK) {
             return rc;
         }

@@ -34,7 +34,7 @@ zoib_result zoib_panel_press(zoib_session *s, unsigned channel, const uint8_t *k
     zoib_result rv = ZOIB_OK;
     while (attempted < count && rv == ZOIB_OK) {
         if (attempted) {
-            rv = delay_ms(20);
+            rv = session_delay_ms(s, 20);
         }
         if (rv == ZOIB_OK) {
             rv = zoib_panel_key(s, channel, keys[attempted], 1);
@@ -42,7 +42,7 @@ zoib_result zoib_panel_press(zoib_session *s, unsigned channel, const uint8_t *k
         }
     }
     if (rv == ZOIB_OK) {
-        rv = delay_ms(110);
+        rv = session_delay_ms(s, 110);
     }
     /* Even a failed send may have reached the pedal. */
     while (attempted) {

@@ -9,6 +9,10 @@ struct midi {
     zoib_result (*close)(void *);
 };
 
+zoib_result monotonic_ms(void *, uint64_t *out);
+zoib_result delay_ms(void *, unsigned ms);
+static inline zoib_result now_ms(uint64_t *out) { return monotonic_ms(NULL, out); }
+
 zoib_result jack_midi_list(void);
 zoib_result jack_midi_open(struct midi *, const char *address);
 zoib_result midi_open(struct midi *, const char *path, int verbose);

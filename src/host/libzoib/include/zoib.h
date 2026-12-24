@@ -29,7 +29,7 @@ extern "C" {
 
 /* Check zoib_abi_version() == ZOIB_ABI_VERSION before passing records.
  * This is the host C ABI, independent of the firmware and MIDI protocol. */
-#define ZOIB_ABI_VERSION 4u
+#define ZOIB_ABI_VERSION 5u
 ZOIB_API unsigned zoib_abi_version(void);
 
 /* Record text is inline, NUL terminated, never truncated by the client.
@@ -58,6 +58,8 @@ struct zoib_io {
     zoib_result (*send)(void *, const uint8_t *, size_t);
     zoib_result (*receive)(void *, uint8_t *, size_t capacity, unsigned timeout_ms,
                            size_t *received);
+    zoib_result (*monotonic_ms)(void *, uint64_t *out);
+    zoib_result (*delay_ms)(void *, unsigned ms);
 };
 
 /* Both numbers must be nonzero. timeout_ms covers one reply, including

@@ -10,6 +10,16 @@ struct zoib_session {
 
 unsigned reply_timeout(const zoib_session *s) { return s->timeout_ms; }
 
+zoib_result session_now_ms(const zoib_session *s, uint64_t *out)
+{
+    return s->io.monotonic_ms(s->io.context, out);
+}
+
+zoib_result session_delay_ms(const zoib_session *s, unsigned ms)
+{
+    return s->io.delay_ms(s->io.context, ms);
+}
+
 zoib_result send_once(zoib_session *s, const uint8_t *data, size_t size)
 {
     return s->io.send(s->io.context, data, size);
@@ -18,11 +28,12 @@ zoib_result send_once(zoib_session *s, const uint8_t *data, size_t size)
 zoib_result zoib_create(const struct zoib_io *io, unsigned timeout_ms, unsigned attempts,
                         zoib_session **out)
 {
-    if (!out || !io || !io->send || !io->receive || !timeout_ms || !attempts) {
+    if (!out || !io || !io->send || !io->receive || !io->monotonic_ms || !io->delay_ms ||
+        !timeout_ms || !attempts) {
         return ZOIB_EINVAL;
     }
     uint64_t now;
-    zoib_result rv = now_ms(&now);
+    zoib_result rv = io->monotonic_ms(io->context, &now);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -47,13 +58,13 @@ static zoib_result wait_reply(zoib_session *s, unsigned service, struct reply *o
                               bool *local_timeout, bool *refused)
 {
     uint64_t start;
-    zoib_result rv = now_ms(&start);
+    zoib_result rv = session_now_ms(s, &start);
     if (rv != ZOIB_OK) {
         return rv;
     }
     for (;;) {
         uint64_t now;
-        rv = now_ms(&now);
+        rv = session_now_ms(s, &now);
         if (rv != ZOIB_OK) {
             return rv;
         }

@@ -1,13 +1,14 @@
 #ifndef ZOIB_CONTROL_INTERNAL_H
 #define ZOIB_CONTROL_INTERNAL_H
 #include "zoib.h"
-#include "host_clock.h"
 #include "wire/zlink.h"
 #include "wire/zbytes.h"
 #include <stdbool.h>
 #include <string.h>
 
 unsigned reply_timeout(const zoib_session *);
+zoib_result session_now_ms(const zoib_session *, uint64_t *out);
+zoib_result session_delay_ms(const zoib_session *, unsigned ms);
 zoib_result send_once(zoib_session *, const uint8_t *, size_t);
 
 /* A reply borrows the session's decoded frame until the next request.

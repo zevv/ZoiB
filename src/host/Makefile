@@ -8,7 +8,7 @@ HOSTCC ?= cc
 HOSTCFLAGS ?= -O2 -Wall -Wextra -Werror
 HOST_FLAGS := $(HOSTCPPFLAGS) $(HOSTCFLAGS) -Ishared
 CLI_LIBS := -lz -lm -ldl
-SDK_FLAGS := $(HOST_FLAGS) -std=c11 -Ihost/libzoib/include -Ihost/clock
+SDK_FLAGS := $(HOST_FLAGS) -std=c11 -Ihost/libzoib/include
 DSP_FLAGS := $(HOST_FLAGS) -DZOIB_HOST -Ifirmware/include -Ifirmware/native
 
 include host/libzoib/Makefile

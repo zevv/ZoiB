@@ -43,7 +43,10 @@ zoib_result stream_open(struct stream *s, const char *path, struct zoib_io *io)
     if (rv != ZOIB_OK) {
         return rv;
     }
-    *io = s->verbose ? (struct zoib_io){ s, transmit, receive } : s->midi.io;
+    *io = s->verbose ? (struct zoib_io){ .context = s, .send = transmit, .receive = receive }
+                     : s->midi.io;
+    io->monotonic_ms = monotonic_ms;
+    io->delay_ms = delay_ms;
     return ZOIB_OK;
 }
 

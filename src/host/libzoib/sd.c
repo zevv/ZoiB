@@ -26,7 +26,7 @@ static zoib_result run_async(zoib_session *s, enum zsd_op op, const uint8_t *arg
                              unsigned n, struct reply *out)
 {
     uint64_t start;
-    zoib_result rv = now_ms(&start);
+    zoib_result rv = session_now_ms(s, &start);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -43,15 +43,15 @@ static zoib_result run_async(zoib_session *s, enum zsd_op op, const uint8_t *arg
             break;
         }
         if (first) {
-            rv = now_ms(&busy_since);
+            rv = session_now_ms(s, &busy_since);
             if (rv != ZOIB_OK) {
                 return rv;
             }
         }
         uint64_t now;
-        rv = delay_ms(10);
+        rv = session_delay_ms(s, 10);
         if (rv == ZOIB_OK) {
-            rv = now_ms(&now);
+            rv = session_now_ms(s, &now);
         }
         if (rv != ZOIB_OK) {
             return rv;
@@ -86,12 +86,12 @@ static zoib_result run_async(zoib_session *s, enum zsd_op op, const uint8_t *arg
             return ZOIB_ETIMEDOUT;
         }
         ticket = job;
-        rv = delay_ms(2);
+        rv = session_delay_ms(s, 2);
         if (rv != ZOIB_OK) {
             return rv;
         }
         uint64_t now;
-        rv = now_ms(&now);
+        rv = session_now_ms(s, &now);
         if (rv != ZOIB_OK) {
             return rv;
         }

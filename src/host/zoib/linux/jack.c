@@ -3,7 +3,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "stream.h"
 #include "platform.h"
-#include "host_clock.h"
 #include <errno.h>
 #include "jack_api.h"
 #include <stdatomic.h>
@@ -352,7 +351,7 @@ zoib_result jack_midi_open(struct midi *stream, const char *address)
     while (rv == ZOIB_OK) {
         rv = failed(m);
         if (rv == ZOIB_OK && connected(m)) {
-            *stream = (struct midi){ { m, send_event, receive }, close_midi };
+            *stream = (struct midi){ { .context = m, .send = send_event, .receive = receive }, close_midi };
             return ZOIB_OK;
         }
         if (rv == ZOIB_OK) {

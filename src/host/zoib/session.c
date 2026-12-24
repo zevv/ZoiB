@@ -1,6 +1,6 @@
 /* One owner for stdin, the MIDI session and the published patch view. */
 #include "graph.h"
-#include "host_clock.h"
+#include "stream.h"
 #include "capture/capture.h"
 #include "input.h"
 #include <stdio.h>
