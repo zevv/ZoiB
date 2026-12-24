@@ -9,15 +9,9 @@ struct midi {
     zoib_result (*close)(void *);
 };
 
-struct midi_backend {
-    const char *name;
-    zoib_result (*list)(void);
-    zoib_result (*open)(struct midi *, const char *address);
-};
-
-extern const struct midi_backend default_midi;
-zoib_result midi_open(struct midi *, const char *path);
-zoib_result midi_open_backend(struct midi *, const char *path, size_t scheme);
+zoib_result jack_midi_list(void);
+zoib_result jack_midi_open(struct midi *, const char *address);
+zoib_result midi_open(struct midi *, const char *path, int verbose);
 
 struct stream {
     struct midi midi;

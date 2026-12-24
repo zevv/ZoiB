@@ -14,7 +14,7 @@ import zmods
 MAGIC = b'ZOIBFW1\0'
 CONFIG = base.layout.CONFIG
 STOCK_TITLE = base.layout.STOCK_TITLE
-TITLE = f'{base.DISPLAY_VERSION} ZoiB R2\0'.encode('ascii').ljust(len(STOCK_TITLE), b'\0')
+TITLE = f'{base.DISPLAY_VERSION} ZoiB R{base.layout.RESIDENT_REVISION}\0'.encode('ascii').ljust(len(STOCK_TITLE), b'\0')
 
 
 def write(blocks, mem, addr, data):

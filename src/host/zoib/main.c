@@ -428,7 +428,7 @@ int main(int argc, char **argv)
     struct stream stream = {0};
     int n = argc - 1;
     char **a = argv + 1;
-    while (n && a[0][0] == '-' && strcmp(a[0], "-h") && strcmp(a[0], "--help")) {
+    while (n && a[0][0] == '-' && strcmp(a[0], "-h") && strcmp(a[0], "--help") && strcmp(a[0], "--help-all")) {
         char *opt = *a++;
         --n;
         if (!strcmp(opt, "--")) {
@@ -487,7 +487,7 @@ int main(int argc, char **argv)
         return exit_code(output);
     }
     if (cmd->group == LIVE) {
-        return live(a);
+        return live(n - 1, a + 1);
     }
     if (cmd->group == NAM) {
         struct zoib_blob src;
@@ -517,14 +517,11 @@ int main(int argc, char **argv)
         }
         return exit_code(rc);
     }
-    if (!device || !*device) {
-        fputs("error: no MIDI device specified (--dev or ZOIB_DEV)\n", stderr);
-        return 2;
-    }
+    const char *port = device && *device ? device : "MIDI";
     struct zoib_io io;
     zoib_result rc = stream_open(&stream, device, &io);
     if (rc != ZOIB_OK) {
-        diagnose(device, rc);
+        diagnose(port, rc);
         return 1;
     }
     zoib_session *s = NULL;
@@ -545,7 +542,7 @@ int main(int argc, char **argv)
     if (stream.midi.close) {
         zoib_result closed = stream_close(&stream);
         if (closed != ZOIB_OK) {
-            diagnose(device, closed);
+            diagnose(port, closed);
             if (rc == ZOIB_OK) {
                 rc = closed;
             }

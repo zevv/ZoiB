@@ -10,6 +10,8 @@ import base
 import image
 import ldr
 import package_docs
+import release
+from zhost import HostError
 import zoib
 import zpk
 import zmods
@@ -92,8 +94,10 @@ def publish(a):
     providers = zrelease.check_linked_bindings(packages, links, builtins)
     zrelease.check_sd_arena(selected, tuple(b.interface for b in builtins), zoib.load_base(linked), zoib.BASE)
 
-    if a.docs:
-        publish_guides(package_docs.render(artifacts, providers, set(a.pedal_only)))
+    if a.docs or a.release:
+        pages = package_docs.render(artifacts, providers, set(a.pedal_only))
+        if a.docs:
+            publish_guides(pages)
     if not a.pedal:
         return
 
@@ -112,7 +116,12 @@ def publish(a):
             for path in directory.glob('*.zpk'):
                 if path not in files:
                     path.unlink()
-    print(f'publish: {len(selected)} SD packages, {len(packages) - len(selected)} extras')
+    if a.release:
+        portable = {pkg.module.fid for name, pkg in artifacts.items() if pkg.module and name not in a.pedal_only}
+        archive = release.archive(files, pages, portable, *a.release, a.sdk)
+        print(f'  ZIP      {archive.relative_to(base.ROOT.parent)}')
+    else:
+        print(f'publish: {len(selected)} SD packages, {len(packages) - len(selected)} extras')
 
 
 if __name__ == '__main__':
@@ -122,12 +131,16 @@ if __name__ == '__main__':
     parser.add_argument('--modules', nargs='+', required=True)
     parser.add_argument('--pedal', action='store_true')
     parser.add_argument('--docs', action='store_true')
+    parser.add_argument('--release', nargs=2, type=Path, metavar=('NATIVE', 'CLI'))
+    parser.add_argument('--sdk', nargs='+', type=Path, metavar='SOURCE')
     parser.add_argument('--pedal-only', nargs='*', default=[])
     args = parser.parse_args()
+    if args.release and (not args.pedal or not args.sdk):
+        parser.error('--release requires --pedal and --sdk sources')
     if not args.pedal and not args.docs:
         parser.error('specify --pedal and/or --docs')
     try:
         publish(args)
     except (OSError, ValueError, KeyError, IndexError, struct.error, ldr.LdrError,
-            zmods.ZmodError, subprocess.SubprocessError) as exc:
+            HostError, zmods.ZmodError, subprocess.SubprocessError) as exc:
         parser.exit(1, f'publish: {exc}\n')

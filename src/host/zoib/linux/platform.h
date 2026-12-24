@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define MIDI_DEFAULT "jack"
+#define MIDI_DEFAULT "raw"
 #define MIDI_EXAMPLE "'jack:SOURCE|DESTINATION'"
 #define MIDI_FORMAT "Raw MIDI path, unix:PATH or " MIDI_EXAMPLE
 
@@ -40,6 +40,6 @@ static inline const char *local_name(const char *path)
     return slash ? slash + 1 : path;
 }
 
-int live(char **args);
+int live(int argc, char **argv);
 
 #endif

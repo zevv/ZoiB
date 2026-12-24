@@ -3,7 +3,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <jack/jack.h>
+#include "jack_api.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -119,7 +119,7 @@ static void refresh_route(struct zoib_capture *a, bool changed)
     for (unsigned i = 0; i < ATTEMPTS; ++i) {
         word old = atomic_load(&a->state);
         if (fault(old)) return;
-        word route = jack_port_connected(a->in) > 0 ? CONNECTED : 0;
+        word route = jack.port_connected(a->in) > 0 ? CONNECTED : 0;
         if (!changed && (old & CONNECTED) == route) return;
         word next = ((old & ~(word)CONNECTED) | route) + GENERATION;
         if (atomic_compare_exchange_strong(&a->state, &old, next)) return;
@@ -133,8 +133,8 @@ static void graph_cb(jack_port_id_t left, jack_port_id_t right, int connect, voi
 {
     struct zoib_capture *a = ctx;
     (void)connect;
-    if (jack_port_by_id(a->client, left) == a->in ||
-        jack_port_by_id(a->client, right) == a->in)
+    if (jack.port_by_id(a->client, left) == a->in ||
+        jack.port_by_id(a->client, right) == a->in)
         refresh_route(a, true);
 }
 
@@ -163,9 +163,9 @@ static int process_cb(jack_nframes_t frames, void *ctx)
     struct zoib_capture *a = ctx;
     word state = atomic_load_explicit(&a->state, memory_order_acquire);
     if (!capturing(state)) return 0;
-    const float *in = jack_port_get_buffer(a->in, frames);
+    const float *in = jack.port_get_buffer(a->in, frames);
     if (!in || !frames) return xrun_cb(a);
-    jack_nframes_t time = jack_last_frame_time(a->client);
+    jack_nframes_t time = jack.last_frame_time(a->client);
     if (state == a->writer.state && (time != a->next_time || frames != a->last_period)) {
         /* Also catch a frame-clock gap or period change before JACK's
          * asynchronous notification reaches us. */
@@ -212,7 +212,7 @@ zoib_result zoib_capture_stop(struct zoib_capture *a)
     if (!a) {
         return ZOIB_OK;
     }
-    if (a->client && jack_client_close(a->client)) {
+    if (a->client && jack.client_close(a->client)) {
         /* JACK may still call us; retain all callback state. */
         return fail(EIO);
     }
@@ -226,6 +226,9 @@ zoib_result zoib_capture_start(struct zoib_capture **out)
         return fail(EINVAL);
     }
     *out = NULL;
+    if (!jack_load()) {
+        return fail(ENOTSUP);
+    }
     struct zoib_capture *a = calloc(1, sizeof *a);
     if (!a) {
         return fail(errno);
@@ -238,7 +241,7 @@ zoib_result zoib_capture_start(struct zoib_capture **out)
 
     int error = EIO;
     jack_status_t status = 0;
-    jack_client_t *c = a->client = jack_client_open(CLIENT_NAME, JackNoStartServer | JackUseExactName, &status);
+    jack_client_t *c = a->client = jack.client_open(CLIENT_NAME, JackNoStartServer | JackUseExactName, &status);
     if (!c) {
         if (status & JackNameNotUnique) {
             error = EADDRINUSE;
@@ -247,8 +250,8 @@ zoib_result zoib_capture_start(struct zoib_capture **out)
         }
         goto done;
     }
-    jack_on_shutdown(c, shutdown_cb, a);
-    const char *name = jack_get_client_name(c);
+    jack.on_shutdown(c, shutdown_cb, a);
+    const char *name = jack.get_client_name(c);
     if (!name) {
         goto done;
     }
@@ -256,11 +259,11 @@ zoib_result zoib_capture_start(struct zoib_capture **out)
         error = EADDRINUSE;
         goto done;
     }
-    a->in = jack_port_register(c, "in", JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput, 0);
+    a->in = jack.port_register(c, "in", JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput, 0);
     if (!a->in) {
         goto done;
     }
-    const char *port = jack_port_name(a->in);
+    const char *port = jack.port_name(a->in);
     if (!port) {
         goto done;
     }
@@ -270,7 +273,7 @@ zoib_result zoib_capture_start(struct zoib_capture **out)
         error = ENOMEM;
         goto done;
     }
-    a->rate = jack_get_sample_rate(c);
+    a->rate = jack.get_sample_rate(c);
     if (!a->rate) {
         goto done;
     }
@@ -290,12 +293,12 @@ zoib_result zoib_capture_start(struct zoib_capture **out)
         atomic_init(&a->samples[i], 0);
     }
 
-    if (jack_set_sample_rate_callback(c, rate_cb, a) ||
-        jack_set_buffer_size_callback(c, period_cb, a) ||
-        jack_set_port_connect_callback(c, graph_cb, a) ||
-        jack_set_freewheel_callback(c, freewheel_cb, a) ||
-        jack_set_xrun_callback(c, xrun_cb, a) ||
-        jack_set_process_callback(c, process_cb, a) || jack_activate(c)) {
+    if (jack.set_sample_rate_callback(c, rate_cb, a) ||
+        jack.set_buffer_size_callback(c, period_cb, a) ||
+        jack.set_port_connect_callback(c, graph_cb, a) ||
+        jack.set_freewheel_callback(c, freewheel_cb, a) ||
+        jack.set_xrun_callback(c, xrun_cb, a) ||
+        jack.set_process_callback(c, process_cb, a) || jack.activate(c)) {
         goto done;
     }
     refresh_route(a, false);

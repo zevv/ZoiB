@@ -5,9 +5,7 @@
 #include "platform.h"
 #include "host_clock.h"
 #include <errno.h>
-#include <jack/jack.h>
-#include <jack/midiport.h>
-#include <jack/ringbuffer.h>
+#include "jack_api.h"
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -42,9 +40,9 @@ static void shutdown_cb(void *ctx)
 static int process(jack_nframes_t frames, void *ctx)
 {
     struct jack_midi *m = ctx;
-    void *in = jack_port_get_buffer(m->in, frames);
-    void *out = jack_port_get_buffer(m->out, frames);
-    jack_midi_clear_buffer(out);
+    void *in = jack.port_get_buffer(m->in, frames);
+    void *out = jack.port_get_buffer(m->out, frames);
+    jack.midi_clear_buffer(out);
     if (atomic_load(&m->fault)) {
         return 0;
     }
@@ -56,7 +54,7 @@ static int process(jack_nframes_t frames, void *ctx)
         atomic_store(&m->state, IDLE);
         break;
     case QUEUED:
-        if (jack_midi_event_write(out, 0, m->message, m->size)) {
+        if (jack.midi_event_write(out, 0, m->message, m->size)) {
             set_fault(m, EMSGSIZE);
             return 0;
         }
@@ -66,19 +64,19 @@ static int process(jack_nframes_t frames, void *ctx)
 
     /* JACK can split a SysEx across events or cycles. The session owns
      * framing, including interleaved realtime bytes. Never truncate. */
-    uint32_t count = jack_midi_get_event_count(in);
-    if (jack_midi_get_lost_event_count(in)) {
+    uint32_t count = jack.midi_get_event_count(in);
+    if (jack.midi_get_lost_event_count(in)) {
         set_fault(m, ENOBUFS);
         return 0;
     }
     for (uint32_t i = 0; i < count; ++i) {
         jack_midi_event_t event;
-        if (jack_midi_event_get(&event, in, i)) {
+        if (jack.midi_event_get(&event, in, i)) {
             set_fault(m, EIO);
             break;
         }
-        if (jack_ringbuffer_write_space(m->rx) < event.size ||
-            jack_ringbuffer_write(m->rx, (const char *)event.buffer, event.size) != event.size) {
+        if (jack.ringbuffer_write_space(m->rx) < event.size ||
+            jack.ringbuffer_write(m->rx, (const char *)event.buffer, event.size) != event.size) {
             set_fault(m, ENOBUFS);
             break;
         }
@@ -115,8 +113,8 @@ static zoib_result failed(struct jack_midi *m)
 
 static int connected(struct jack_midi *m)
 {
-    return jack_port_connected_to(m->in, m->source) &&
-           jack_port_connected_to(m->out, m->destination);
+    return jack.port_connected_to(m->in, m->source) &&
+           jack.port_connected_to(m->out, m->destination);
 }
 
 static zoib_result ready(struct jack_midi *m)
@@ -202,7 +200,7 @@ static zoib_result receive(void *ctx, uint8_t *p, size_t size, unsigned timeout,
         if (rv != ZOIB_OK) {
             return rv;
         }
-        size_t n = jack_ringbuffer_read(m->rx, (char *)p, size);
+        size_t n = jack.ringbuffer_read(m->rx, (char *)p, size);
         if (n) {
             *received = n;
             return ZOIB_OK;
@@ -220,7 +218,7 @@ static zoib_result receive(void *ctx, uint8_t *p, size_t size, unsigned timeout,
 
 static zoib_result close_client(jack_client_t *c)
 {
-    int error = jack_client_close(c);
+    int error = jack.client_close(c);
     if (error) {
         fprintf(stderr, "could not close JACK client (%d)\n", error);
         return ZOIB_EIO;
@@ -237,7 +235,7 @@ static zoib_result close_midi(void *ctx)
         return rv;
     }
     if (m->rx) {
-        jack_ringbuffer_free(m->rx);
+        jack.ringbuffer_free(m->rx);
     }
     free(m->source);
     free(m);
@@ -247,7 +245,7 @@ static zoib_result close_midi(void *ctx)
 static zoib_result open_client(jack_client_t **out)
 {
     jack_status_t status = 0;
-    jack_client_t *c = jack_client_open("zoib", JackNoStartServer, &status);
+    jack_client_t *c = jack.client_open("zoib", JackNoStartServer, &status);
     if (!c) {
         fprintf(stderr, "error: cannot open JACK client (status %#x)\n", (unsigned)status);
         return ZOIB_EIO;
@@ -256,26 +254,29 @@ static zoib_result open_client(jack_client_t **out)
     return ZOIB_OK;
 }
 
-static zoib_result list(void)
+zoib_result jack_midi_list(void)
 {
+    if (!jack_load()) {
+        return ZOIB_ENOTSUP;
+    }
     jack_client_t *c;
     zoib_result rv = open_client(&c);
     if (rv != ZOIB_OK) {
         return rv;
     }
-    const char **ports = jack_get_ports(c, NULL, JACK_DEFAULT_MIDI_TYPE, 0);
+    const char **ports = jack.get_ports(c, NULL, JACK_DEFAULT_MIDI_TYPE, 0);
     if (ports) {
         for (size_t i = 0; ports[i]; ++i) {
-            jack_port_t *p = jack_port_by_name(c, ports[i]);
+            jack_port_t *p = jack.port_by_name(c, ports[i]);
             if (p) {
-                const char *role = jack_port_flags(p) & JackPortIsOutput ? "source" : "destination";
+                const char *role = jack.port_flags(p) & JackPortIsOutput ? "source" : "destination";
                 if (printf("%s\t%s\n", role, ports[i]) < 0) {
                     rv = ZOIB_EIO;
                     break;
                 }
             }
         }
-        jack_free(ports);
+        jack.free(ports);
     }
     if (rv == ZOIB_OK && fflush(stdout) == EOF) {
         rv = ZOIB_EIO;
@@ -287,12 +288,15 @@ static zoib_result list(void)
     return rv == ZOIB_OK ? cleanup : rv;
 }
 
-static zoib_result open_midi(struct midi *stream, const char *address)
+zoib_result jack_midi_open(struct midi *stream, const char *address)
 {
     const char *split = strchr(address, '|');
     if (!split || split == address || !split[1] || strchr(split + 1, '|')) {
         fputs("error: expected --dev " MIDI_EXAMPLE "\n", stderr);
         return ZOIB_EINVAL;
+    }
+    if (!jack_load()) {
+        return ZOIB_ENOTSUP;
     }
     struct jack_midi *m = calloc(1, sizeof *m);
     if (!m) {
@@ -302,7 +306,7 @@ static zoib_result open_midi(struct midi *stream, const char *address)
     atomic_init(&m->fault, 0);
     atomic_init(&m->state, IDLE);
     m->source = strdup(address);
-    m->rx = jack_ringbuffer_create(16384);
+    m->rx = jack.ringbuffer_create(16384);
     zoib_result rv = ZOIB_ENOMEM;
     if (!m->source || !m->rx) {
         fputs("could not allocate JACK MIDI buffers\n", stderr);
@@ -316,26 +320,26 @@ static zoib_result open_midi(struct midi *stream, const char *address)
         goto fail;
     }
     jack_client_t *c = m->client;
-    jack_on_shutdown(c, shutdown_cb, m);
-    m->in = jack_port_register(c, "in", JACK_DEFAULT_MIDI_TYPE, JackPortIsInput, 0);
-    m->out = jack_port_register(c, "out", JACK_DEFAULT_MIDI_TYPE, JackPortIsOutput, 0);
+    jack.on_shutdown(c, shutdown_cb, m);
+    m->in = jack.port_register(c, "in", JACK_DEFAULT_MIDI_TYPE, JackPortIsInput, 0);
+    m->out = jack.port_register(c, "out", JACK_DEFAULT_MIDI_TYPE, JackPortIsOutput, 0);
     if (!m->in || !m->out) {
         fputs("could not register JACK MIDI ports\n", stderr);
         rv = ZOIB_EIO;
         goto fail;
     }
-    int error = jack_set_process_callback(c, process, m);
+    int error = jack.set_process_callback(c, process, m);
     if (!error) {
-        error = jack_activate(c);
+        error = jack.activate(c);
     }
     if (error) {
         fprintf(stderr, "could not activate JACK MIDI ports (%d)\n", error);
         rv = ZOIB_EIO;
         goto fail;
     }
-    error = jack_connect(c, m->source, jack_port_name(m->in));
+    error = jack.connect(c, m->source, jack.port_name(m->in));
     if (!error) {
-        error = jack_connect(c, jack_port_name(m->out), m->destination);
+        error = jack.connect(c, jack.port_name(m->out), m->destination);
     }
     if (error) {
         fprintf(stderr, "cannot connect JACK MIDI ports (%d): %s\n", error, address);
@@ -362,5 +366,3 @@ fail:
     (void)close_midi(m);
     return rv;
 }
-
-const struct midi_backend default_midi = { MIDI_DEFAULT, list, open_midi };

@@ -7,8 +7,9 @@ static const struct {
     const char *name, *summary, *text;
 } topics[] = {
     { "session", "MIDI setup, packages, backups and saving",
-      "From out/, run ./zoib midi list (" MIDI_DEFAULT "). For port pairs, choose\n"
-      "the source FROM the pedal, then the destination TO it.\n"
+      "From out/, run ./zoib midi list. The first raw MIDI port is the default.\n"
+      "For JACK, run ./zoib midi list jack. Choose the source FROM the pedal,\n"
+      "then the destination TO it.\n"
       "DEVICE: " MIDI_FORMAT ".\n"
       "Set ZOIB_DEV or put --dev DEVICE before each command. Run zoib status.\n"
       "Use matching ZoiB packages: MONITOR for installation, ZBASE, PATCH\n"
@@ -189,6 +190,9 @@ const struct patch_verb *patch_verb(const char *name)
 void patch_commands(int details)
 {
     for (size_t i = 0; i < sizeof verbs / sizeof *verbs; ++i) {
+        if (!details && !strcmp(verbs[i].name, "audio")) {
+            continue;
+        }
         printf("  %s%s\n", verbs[i].name, verbs[i].args);
         if (details) {
             puts(verbs[i].text);
@@ -218,7 +222,9 @@ void patch_help(void)
          "For file transfers: zoib help patch get | zoib help patch put\n"
          "  commands     full reference for all session commands");
     for (size_t i = 0; i < sizeof topics / sizeof *topics; ++i) {
-        printf("  %-12s %s\n", topics[i].name, topics[i].summary);
+        if (strcmp(topics[i].name, "live")) {
+            printf("  %-12s %s\n", topics[i].name, topics[i].summary);
+        }
     }
     puts("  modules      built-in type list; use types for pedal availability\n"
          "  TYPE [OPTION=VALUE ...]   e.g. help oscillator fm-in=on or help 259\n\n"

@@ -38,7 +38,7 @@ include host/Makefile
 # Never follow an output directory link into the source tree or an SD card.
 check-dirs:
 	for path in .obj ../out ../out/sdcard ../out/sdcard/zoib ../out/extras \
-	            $(SDK) $(SDK)/include $(SDK)/lib $(HOST_TOOLS); do \
+	            $(SDK) $(SDK)/include $(SDK)/lib $(SDK_FILES) $(CLI); do \
 	    test ! -L "$$path" || { echo "Unsafe output link: $$path" >&2; exit 1; }; \
 	done
 
@@ -49,12 +49,13 @@ endif
 endif
 clean: check-dirs
 	$(call step,CLEAN,.obj/ ../out/) rm -rf .obj $(SDK) ../out/sdcard ../out/extras
-	rm -f $(HOST_TOOLS)
+	rm -f $(CLI) ../out/zmod-live
 
 help:
 	@printf '%s\n' \
-	    'make [verbose=1] [all|pedal|linux|libzoib|zoib|native|doc|clean]' \
+	    'make [verbose=1] [all|pedal|linux|libzoib|zoib|native|doc|release|clean]' \
 	    '  pedal    SD tree and extras (bfin-elf-* on PATH, ../$(FW_IMAGE))' \
-	    '  linux    Linux CLI, JACK runner and SDK (system zlib)' \
+	    '  linux    Linux CLI and SDK (zlib, JACK headers; JACK optional at runtime)' \
+	    '  release  Build and verify the distribution ZIP under ../release/' \
 	    '  doc      Refresh tracked ../doc/packages/ guides (requires pedal inputs)' \
 	    '  clean    Remove .obj/ and built deliverables under ../out/'

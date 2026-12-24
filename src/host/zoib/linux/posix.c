@@ -1,6 +1,8 @@
 /* POSIX raw MIDI, Unix socket and timed patch input. */
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "stream.h"
+#include "platform.h"
+#include <dirent.h>
 #include "host_clock.h"
 #include "input.h"
 #include <errno.h>
@@ -175,12 +177,8 @@ static zoib_result fd_close(void *ctx)
     return close(fd) == 0 ? ZOIB_OK : posix_error("MIDI close", ZOIB_EIO);
 }
 
-zoib_result midi_open(struct midi *m, const char *path)
+static zoib_result open_path(struct midi *m, const char *path)
 {
-    size_t scheme = strcspn(path, ":/");
-    if (path[scheme] == ':' && strncmp(path, "unix:", 5)) {
-        return midi_open_backend(m, path, scheme);
-    }
     bool is_socket = !strncmp(path, "unix:", 5);
     int fd;
     if (is_socket) {
@@ -211,4 +209,79 @@ zoib_result midi_open(struct midi *m, const char *path)
     *context = (struct fd_midi){ fd, is_socket };
     *m = (struct midi){ { context, fd_send, fd_receive }, fd_close };
     return ZOIB_OK;
+}
+
+static int raw_device(const struct dirent *entry)
+{
+    const char *name = entry->d_name;
+    if (strncmp(name, "midiC", 5) || (entry->d_type != DT_CHR && entry->d_type != DT_UNKNOWN)) {
+        return 0;
+    }
+    const char *card = name + 5;
+    const char *end = card + strspn(card, "0123456789");
+    if (end == card || *end != 'D') {
+        return 0;
+    }
+    const char *device = end + 1;
+    return *device && !device[strspn(device, "0123456789")];
+}
+
+/* List without opening any ports, or open exactly the first listed port.
+ * Never send probes or silently switch targets when a device is busy. */
+static zoib_result raw_devices(struct midi *m, int verbose)
+{
+    struct dirent **entries = NULL;
+    int count = scandir("/dev/snd", &entries, raw_device, versionsort);
+    if (count < 0 && errno != ENOENT) {
+        return posix_error("/dev/snd", ZOIB_EIO);
+    }
+    zoib_result rv = ZOIB_OK;
+    if (count <= 0) {
+        fputs("No raw MIDI devices in /dev/snd. Use --dev or ZOIB_DEV to select a device.\n", stderr);
+        if (m) {
+            rv = ZOIB_ENOENT;
+        }
+    } else if (m) {
+        char path[sizeof "/dev/snd/" + NAME_MAX];
+        snprintf(path, sizeof path, "/dev/snd/%s", entries[0]->d_name);
+        if (verbose) {
+            fprintf(stderr, "MIDI: %s (auto)\n", path);
+        }
+        rv = open_path(m, path);
+    }
+    for (int i = 0; i < count; ++i) {
+        if (!m && printf("/dev/snd/%s\n", entries[i]->d_name) < 0) {
+            rv = ZOIB_EIO;
+        }
+        free(entries[i]);
+    }
+    free(entries);
+    return rv;
+}
+
+zoib_result midi_list(const char *backend)
+{
+    if (!strcmp(backend, MIDI_DEFAULT)) {
+        return raw_devices(NULL, 0);
+    }
+    if (!strcmp(backend, "jack")) {
+        return jack_midi_list();
+    }
+    fprintf(stderr, "error: unknown MIDI backend '%s'\n", backend);
+    return ZOIB_ENOTSUP;
+}
+
+zoib_result midi_open(struct midi *m, const char *path, int verbose)
+{
+    if (!path || !*path) {
+        return raw_devices(m, verbose);
+    }
+    if (!strncmp(path, "jack:", 5)) {
+        return jack_midi_open(m, path + 5);
+    }
+    if (path[strcspn(path, ":/")] == ':' && strncmp(path, "unix:", 5)) {
+        fprintf(stderr, "error: unknown MIDI backend in '%s'\n", path);
+        return ZOIB_ENOTSUP;
+    }
+    return open_path(m, path);
 }

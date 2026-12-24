@@ -7,26 +7,30 @@
 #include <stdio.h>
 #include <string.h>
 
+enum audience { REGULAR, DEVELOPER };
+
 static const struct group_info {
+    enum audience audience;
     const char *name, *summary, *notes;
 } groups[] = {
-    [PING]   = { "ping", "monitor connectivity", NULL },
-    [STATUS] = { "status", "firmware, counters and active packages", NULL },
-    [INSTALL] = { "install", "ZPK installation in RAM until reboot",
+    [PING]   = { REGULAR, "ping", "monitor connectivity", NULL },
+    [STATUS] = { REGULAR, "status", "firmware, counters and active packages", NULL },
+    [INSTALL] = { REGULAR, "install", "ZPK installation in RAM until reboot",
         "ZPKs execute native code. Providers precede consumers.\n"
         "Files are installed in order, with each success reported before reading the next. No batch rollback." },
-    [NAM]    = { "nam", "compile A2-Lite captures locally (no MIDI)",
+    [NAM]    = { REGULAR, "nam", "compile A2-Lite captures locally (no MIDI)",
         "48 kHz A2-Lite or a container with one Lite model. Output: 1-8 letters, digits, _ or - plus .ZNA.\n"
         "Copy the result to /ZOIB/ or use zoib sd put. No automatic gain adjustment." },
-    [SD]     = { "sd", "SD files in /zoib",
+    [SD]     = { REGULAR, "sd", "SD files in /zoib",
         "8.3 filenames; reply timeout <= 0.5 s" },
-    [PATCH]  = { "patch", "live editing and transfer; see zoib help patch for the editor and modules", NULL },
-    [PANEL]  = { "panel", "front panel",
+    [PATCH]  = { REGULAR, "patch", "live editing and transfer; see zoib help patch for the editor and modules", NULL },
+    [PANEL]  = { REGULAR, "panel", "front panel",
         "keys: 0..39, shift, back, page-left, page-right, encoder-push, stomp-left, stomp-middle, stomp-right\n"
         "gestures: unacknowledged MIDI CC; shift precedes other keys" },
-    [MIDI]   = { "midi", "MIDI ports",
-        "device order: pedal output, pedal input" },
-    [LIVE]   = { "live", "native DSP modules (requires zmod-live from a local build)", NULL },
+    [MIDI]   = { REGULAR, "midi", "MIDI ports",
+        "Raw MIDI uses the first listed device unless --dev or ZOIB_DEV is set.\n"
+        "JACK device order: pedal output, pedal input" },
+    [LIVE]   = { DEVELOPER, "live", "native DSP modules", NULL },
 };
 
 /* Counts exclude the command path. */
@@ -49,7 +53,7 @@ static const struct command commands[] = {
     { PANEL, "turn", "<detents>", "encoder rotation (-64..63)", 1, 1, NULL },
     { PANEL, "stomp", "left|middle|right", "footswitch press and release", 1, 1, NULL },
     { PANEL, "bypass", "engage|bypass|toggle", "bypass state change", 1, 1, NULL },
-    { MIDI, "list", "[<backend>]", "MIDI sources and destinations (default: " MIDI_DEFAULT ")", 0, 1, NULL },
+    { MIDI, "list", "[raw|jack]", "MIDI sources and destinations (default: " MIDI_DEFAULT ")", 0, 1, NULL },
     { LIVE, "list", "", "function IDs, options and jacks", 0, 0, NULL },
     { LIVE, "run", "[<options>] <fid>", "single module at 48 kHz", 1, INT_MAX, NULL },
 };
@@ -59,10 +63,12 @@ static void overview(void)
     puts("usage: zoib [<options>] <command> [<args>]\n"
          "   or: zoib help [--all | <command> [<subcommand>]]\n");
     for (size_t i = 0; i < sizeof groups / sizeof *groups; ++i) {
-        printf("   %-10s %s\n", groups[i].name, groups[i].summary);
+        if (groups[i].audience == REGULAR) {
+            printf("   %-10s %s\n", groups[i].name, groups[i].summary);
+        }
     }
     puts("\nGlobal options (before the command)\n"
-         "    --dev <device>       " MIDI_FORMAT " (ZOIB_DEV)\n"
+         "    --dev <device>       " MIDI_FORMAT " (ZOIB_DEV; default: first raw port)\n"
          "    --channel <n>        Panel MIDI channel, 1..16 (default: 1)\n"
          "    --tries <n>          Total attempts, 1..1000 (default: 5)\n"
          "    --timeout <seconds>  Reply timeout, 0.001..60 (default: 0.5)\n"
@@ -127,10 +133,17 @@ int resolve(int argc, char **argv, const struct command **out)
         overview();
         return 0;
     }
-    if (help && argc == 1 && (!strcmp(argv[0], "--all") || !strcmp(argv[0], "-a"))) {
-        for (size_t i = 0; i < sizeof commands / sizeof *commands; ++i) {
-            usage(stdout, &commands[i]);
+    if (argc == 1 && (!strcmp(argv[0], "--help-all") ||
+                      (help && (!strcmp(argv[0], "--all") || !strcmp(argv[0], "-a"))))) {
+        for (enum audience section = REGULAR; section <= DEVELOPER; ++section) {
+            puts(section == DEVELOPER ? "\nDeveloper commands:" : "Commands:");
+            for (size_t i = 0; i < sizeof commands / sizeof *commands; ++i) {
+                if (groups[commands[i].group].audience == section) {
+                    usage(stdout, &commands[i]);
+                }
+            }
         }
+        puts("\nPatch session audio: zoib help patch audio");
         return 0;
     }
     enum group group = PING;

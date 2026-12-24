@@ -1,6 +1,6 @@
 /* JACK owns the ports and buffers. The runner owns DSP and the command loop. */
 #include <ctype.h>
-#include <jack/jack.h>
+#include "jack_api.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +31,7 @@ static int process_cb(jack_nframes_t frames, void *ctx)
     struct runner *r = a->runner;
     for (int i = 0; i < r->bridge.count; ++i) {
         if (a->ports[i]) {
-            r->bridge.jacks[i].buffer = jack_port_get_buffer(a->ports[i], frames);
+            r->bridge.jacks[i].buffer = jack.port_get_buffer(a->ports[i], frames);
         }
     }
     live_process(&r->bridge, frames);
@@ -41,7 +41,7 @@ static int process_cb(jack_nframes_t frames, void *ctx)
 static zoib_result register_ports(struct audio *a)
 {
     jack_client_t *client = a->client;
-    int room = jack_port_name_size() - (int)strlen(jack_get_client_name(client)) - 1;
+    int room = jack.port_name_size() - (int)strlen(jack.get_client_name(client)) - 1;
     const struct live_bridge *b = &a->runner->bridge;
     for (int i = 0; i < b->count; ++i) {
         const struct live_jack *j = &b->jacks[i];
@@ -66,7 +66,7 @@ static zoib_result register_ports(struct audio *a)
             }
             name[n] = '\0';
         }
-        a->ports[i] = jack_port_register(client, name, JACK_DEFAULT_AUDIO_TYPE,
+        a->ports[i] = jack.port_register(client, name, JACK_DEFAULT_AUDIO_TYPE,
                                          in ? JackPortIsInput : JackPortIsOutput, 0);
         if (!a->ports[i]) {
             fprintf(stderr, "could not register JACK port %s\n", name);
@@ -79,7 +79,7 @@ static zoib_result register_ports(struct audio *a)
 static zoib_result close_audio(struct runner *r)
 {
     struct audio *a = r->audio;
-    if (jack_client_close(a->client)) {
+    if (jack.client_close(a->client)) {
         fputs("could not close JACK client\n", stderr);
         return ZOIB_EIO;
     }
@@ -90,6 +90,9 @@ static zoib_result close_audio(struct runner *r)
 
 static zoib_result open_audio(struct runner *r, const char *name)
 {
+    if (!jack_load()) {
+        return ZOIB_ENOTSUP;
+    }
     struct audio *a = calloc(1, sizeof *a + r->bridge.count * sizeof *a->ports);
     if (!a) {
         perror("allocating JACK ports");
@@ -97,31 +100,31 @@ static zoib_result open_audio(struct runner *r, const char *name)
     }
     a->runner = r;
     jack_status_t status;
-    jack_client_t *client = a->client = jack_client_open(name, JackNoStartServer, &status);
+    jack_client_t *client = a->client = jack.client_open(name, JackNoStartServer, &status);
     if (!client) {
         fprintf(stderr, "error: cannot open JACK client (status %#x)\n", (unsigned)status);
         free(a);
         return ZOIB_EIO;
     }
     r->audio = a;
-    jack_on_shutdown(client, shutdown_cb, a);
-    if (jack_set_sample_rate_callback(client, rate_cb, a) ||
-        jack_set_process_callback(client, process_cb, a)) {
+    jack.on_shutdown(client, shutdown_cb, a);
+    if (jack.set_sample_rate_callback(client, rate_cb, a) ||
+        jack.set_process_callback(client, process_cb, a)) {
         fputs("could not register JACK callbacks\n", stderr);
         return ZOIB_EIO;
     }
-    rate_cb(jack_get_sample_rate(client), a);
+    rate_cb(jack.get_sample_rate(client), a);
     /* The runner reports unsupported rates and disconnects via the monitor. */
     if (!atomic_load(&r->bridge.bad_rate) && !atomic_load(&r->disconnected)) {
         zoib_result result = register_ports(a);
         if (result != ZOIB_OK) {
             return result;
         }
-        if (jack_activate(client)) {
+        if (jack.activate(client)) {
             fputs("could not activate JACK client\n", stderr);
             return ZOIB_EIO;
         }
-        fprintf(stderr, "%s active\n", jack_get_client_name(client));
+        fprintf(stderr, "%s active\n", jack.get_client_name(client));
     }
     return ZOIB_OK;
 }

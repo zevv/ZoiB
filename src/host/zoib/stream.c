@@ -1,7 +1,6 @@
 /* Trace the synchronous boundary, never a MIDI callback. */
 #include "stream.h"
 #include <stdio.h>
-#include <string.h>
 
 static void trace(char direction, const uint8_t *p, size_t size)
 {
@@ -38,30 +37,9 @@ static zoib_result receive(void *ctx, uint8_t *p, size_t capacity, unsigned time
     return ZOIB_OK;
 }
 
-static const struct midi_backend *backend(const char *name, size_t length)
-{
-    if (strlen(default_midi.name) == length && !strncmp(name, default_midi.name, length)) {
-        return &default_midi;
-    }
-    fprintf(stderr, "error: MIDI backend '%.*s' not built in\n", (int)length, name);
-    return NULL;
-}
-
-zoib_result midi_list(const char *name)
-{
-    const struct midi_backend *ops = backend(name, strlen(name));
-    return ops ? ops->list() : ZOIB_ENOTSUP;
-}
-
-zoib_result midi_open_backend(struct midi *m, const char *path, size_t scheme)
-{
-    const struct midi_backend *ops = backend(path, scheme);
-    return ops ? ops->open(m, path + scheme + 1) : ZOIB_ENOTSUP;
-}
-
 zoib_result stream_open(struct stream *s, const char *path, struct zoib_io *io)
 {
-    zoib_result rv = midi_open(&s->midi, path);
+    zoib_result rv = midi_open(&s->midi, path, s->verbose);
     if (rv != ZOIB_OK) {
         return rv;
     }

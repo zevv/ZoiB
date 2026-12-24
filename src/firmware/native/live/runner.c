@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "audio.h"
+#include "platform.h"
 
 static atomic_int interrupted;
 
@@ -307,23 +308,9 @@ static int run(struct runner *r, const char *name, const char *backend)
 
 /* Command line */
 
-static void usage(FILE *out, const char *prog)
-{
-    if (strcmp(prog, "zoib live run")) {
-        prog = "zmod-live";
-        fputs("usage: zmod-live --list\n", out);
-    } else {
-        fputs("usage: zoib live list\n", out);
-    }
-    fprintf(out, "   or: %s [--backend jack] [--name <name>] [--option <i>=<n>] [--knob <i>=<n>] <fid>\n"
-                 "stdin: knob <index>=<value> (0..65535), quit\n", prog);
-}
-
-int main(int argc, char **argv)
+int live(int argc, char **argv)
 {
     static const struct option flags[] = {
-        { "list",   no_argument,       NULL, 'l' },
-        { "help",   no_argument,       NULL, 'h' },
         { "backend", required_argument, NULL, 'b' },
         { "name",   required_argument, NULL, 'n' },
         { "option", required_argument, NULL, 'o' },
@@ -331,7 +318,7 @@ int main(int argc, char **argv)
         { NULL, 0, NULL, 0 },
     };
 
-    if (argc == 2 && !strcmp(argv[1], "--list")) {
+    if (!strcmp(argv[0], "list")) {
         return list_modules();
     }
 
@@ -357,10 +344,6 @@ int main(int argc, char **argv)
     while ((c = getopt_long(argc, argv, "", flags, NULL)) != -1) {
         switch (c) {
         case '?':  /* getopt_long already reported the error. */
-            goto done;
-        case 'h':
-            usage(stdout, argv[0]);
-            result = 0;
             goto done;
         case 'b':
             backend = optarg;
@@ -438,7 +421,7 @@ destroy:
     goto done;
 
 syntax:
-    usage(stderr, argv[0]);
+    fputs("usage: zoib live run [<options>] <fid> (see zoib help live run)\n", stderr);
 
 done:
     free(knobs);

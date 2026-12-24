@@ -2,6 +2,9 @@
 VERSION = '0541'
 SIZE = 1214544
 SHA256 = '2100bd0278cae2bfe9d099bd066290f28aa35c64508dffdaee052d9f19f14593'
+# A release within this major must not require reflashing the pedal.
+RESIDENT_REVISION = 2
+RESIDENT_SHA256 = '7b350bc75b8ce476b847ef878f499c3d8f7077b1a60a494dc64c187efa2cced5'
 CONFIG = 0x0106c6a0
 STOCK_TITLE = b'Config (%d.%02d)\0\0\0\0'
 
