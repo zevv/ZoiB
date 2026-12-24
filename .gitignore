@@ -1,0 +1,6 @@
+/out/
+/src/.obj/
+*.bin
+*.zpk
+*.zbx
+__pycache__/

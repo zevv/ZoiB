@@ -1,0 +1,19 @@
+/* Private glue between the MIDI router and the MONITOR service. */
+#ifndef ZMON_BOX_MONITOR_H
+#define ZMON_BOX_MONITOR_H
+
+#include "zmon.h"
+#include "wire/monitor.h"
+
+struct zmon_counts {
+    uint32_t frames; /* Valid requests, including retries and one-way requests. */
+    uint32_t errors; /* Complete malformed frames. */
+    uint32_t drops;  /* Replies that did not fit in the transmit ring. */
+};
+
+extern struct zmon_counts zmon_counts;
+
+zoib_result zmon_command(uint8_t *payload, unsigned length,
+                         unsigned *reply_length);
+
+#endif

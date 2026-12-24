@@ -1,0 +1,2 @@
+sources := main.c commands.c stream.c graph.c session.c meter.c catalog.c help.c nam.c nam_json.c \
+           linux/posix.c linux/jack.c linux/audio.c linux/capture/capture.c linux/live.c

@@ -1,0 +1,525 @@
+/*
+ * Transport — quarter notes and bars on the same clock.
+ *
+ * At 750 blocks per second, CV mode adds BPM ticks per block. Tap and
+ * MIDI track phase on the same 45,000-tick quarter. A meter
+ * change can start on a downbeat without moving the quarter-note grid.
+ * Readers see the previous block, regardless of module order.
+ */
+
+#include "zmod_io.h"
+#include "zgate.h"
+#include "ztime_panel.h"
+#include "ztempo.h"
+#include "zdiv.h"
+
+
+/* Controls and position */
+
+enum { TEMPO, RUN, RESET };
+enum { METER_BEATS, METER_NOTE, TRANSPORT_ID, CLOCK };
+enum { RATE_CV, TAP, MIDI_SLAVE, MIDI_MASTER };
+
+enum { TAP_WINDOW = 16 };
+
+struct taps {
+    struct ztime_block last;
+    int32_t previous;
+    uint32_t span;          /* fitted period = span / weight blocks */
+    uint32_t remainder, fraction;
+    uint16_t intervals[TAP_WINDOW]; /* newest first */
+    uint16_t bpm;           /* rounded readout, not the playback rate */
+    uint16_t period;        /* nearest block for phase correction */
+    uint16_t weight, step, left;
+    uint8_t count;          /* taps in gesture: first two steer phase only */
+    uint8_t rising;
+};
+
+static unsigned tap_bpm(const struct taps *t)
+{
+    return t->bpm ? t->bpm : ZTEMPO_DEFAULT;
+}
+
+struct transport {
+    struct ztime_cursor cursor;
+    struct ztime_position position;
+    struct ztime_publisher publisher;
+    uint32_t owner;
+    zoib_result result;
+    enum ztime_status status;
+
+    uint16_t level;         /* tempo jack brightness */
+    struct zgate_trigger reset;
+    uint8_t exhausted;      /* a quarter or bar counter wrapped */
+    uint8_t id;
+    uint8_t panel;          /* tempo view and encoder click latch */
+    uint8_t previous_turn;  /* stock rate-slider acceleration */
+    uint8_t following;
+    uint32_t epoch;         /* last observed port relocation */
+    zoib_result output;     /* independent of named timeline validity */
+    struct taps taps;
+};
+
+
+/* Panel — metronome and tempo display */
+
+enum { TEMPO_BPM, TEMPO_HZ, TEMPO_MS, TEMPO_ARMED = 4 };
+enum { TEMPO_DIM = 0x0800, TEMPO_BEAT = 0x5999, TEMPO_ACCENT = 0xffff };
+
+static unsigned metronome(const struct ztime_position *p)
+{
+    if (!p->running)
+        return TEMPO_DIM;
+
+    unsigned width = ztime_bar_width(1, p->denom_shift);
+    unsigned tick = p->bar_tick;
+    int downbeat = tick < width;
+
+    /* At most eight meter notes per bar. Recover the offset from the
+     * actual position, including overshoot and reset, without division. */
+    if (tick >= (width << 2))
+        tick -= width << 2;
+    if (tick >= (width << 1))
+        tick -= width << 1;
+    if (tick >= width)
+        tick -= width;
+
+    /* Flash for 60 ms (45 blocks), but never more than half a note. */
+    unsigned flash = 45u * p->bpm;
+    if (flash > (width >> 1))
+        flash = width >> 1;
+
+    return tick >= flash ? TEMPO_DIM : downbeat ? TEMPO_ACCENT : TEMPO_BEAT;
+}
+
+static uint32_t tempo_level(zjack_t *jack)
+{
+    const struct transport *s = jack->inst ? jack->inst->state : 0;
+    return s && s->level ? s->level : TEMPO_DIM;
+}
+
+static void tempo_fmt(zjack_t *jack, int32_t value, char *buf)
+{
+    const zinst_t *inst = jack->inst;
+    const struct transport *s = inst ? inst->state : 0;
+    unsigned id = inst ? ZTIME_ID(inst->opt[TRANSPORT_ID]) : 0;
+
+    buf = ztime_label(buf, id);
+    if (!s || s->result != ZOIB_OK) {
+        ztime_text(buf, "unavailable");
+    } else if (s->id == id && s->status == ZTIME_CONFLICT) {
+        ztime_text(buf, "conflict");
+    } else if (inst->opt[CLOCK] == MIDI_MASTER && s->output != ZOIB_OK) {
+        ztime_text(buf, s->output == ZOIB_ECONFLICT ? "MIDI conflict" :
+                        s->output == ZOIB_ELIMIT ? "SPP range" : "MIDI TX busy");
+    } else {
+        /* Stock passes unsigned Q0.32 bits: effective value or knob-only. */
+        unsigned bpm = inst->opt[CLOCK] == MIDI_SLAVE ? s->position.bpm :
+                       inst->opt[CLOCK] == TAP ? tap_bpm(&s->taps) : ztempo_bpm((uint32_t)value >> 1);
+        if (!bpm) {
+            ztime_text(buf, "waiting");
+            return;
+        }
+
+        switch (s->panel & ~TEMPO_ARMED) {
+        case TEMPO_HZ:
+            ztime_hz(buf, bpm);
+            break;
+        case TEMPO_MS:
+            ztime_ms(buf, bpm);
+            break;
+        default:
+            ztime_bpm(buf, bpm);
+            break;
+        }
+    }
+}
+
+static inline int tempo_turn(zjack_t *jack, int detents, int push_fine)
+{
+    struct transport *s = jack->inst ? jack->inst->state : 0;
+
+    if (s) {
+        /* A turn between push and release cancels the click. */
+        if (detents)
+            s->panel &= ~TEMPO_ARMED;
+        else if (push_fine)
+            s->panel |= TEMPO_ARMED;
+        else if (s->panel & TEMPO_ARMED) {
+            unsigned view = s->panel & ~TEMPO_ARMED;
+            s->panel = view == TEMPO_MS ? TEMPO_BPM : view + 1;
+            return 1;
+        }
+    }
+
+    if (jack->inst->opt[CLOCK] == MIDI_SLAVE || jack->inst->opt[CLOCK] == TAP)
+        return 1;
+    /* Only the period text is reciprocal. Both views edit rate. */
+    if (s && detents && s->panel != TEMPO_BPM)
+        return ztempo_rate_turn(&jack->knob, &s->previous_turn, detents, push_fine, zmod_shift_down());
+    return ztempo_turn(&jack->knob, detents, push_fine);
+}
+
+static void run_fmt(zjack_t *jack, int32_t value, char *buf)
+{
+    ztime_text(buf, jack->inst->opt[CLOCK] == MIDI_SLAVE ? "midi in" :
+                    zgate_display_high(value) ? "running" : "stopped");
+}
+
+static int run_turn(zjack_t *jack, int detents, int push)
+{
+    return jack->inst->opt[CLOCK] == MIDI_SLAVE || zgate_toggle_turn(jack, detents, push);
+}
+
+static void reset_fmt(zjack_t *jack, int32_t value, char *buf)
+{
+    ztime_text(buf, jack->inst->opt[CLOCK] == MIDI_SLAVE ? "midi in" :
+                    zgate_display_high(value) ? "gate high" : "press to reset");
+}
+
+static int reset_turn(zjack_t *jack, int detents, int push)
+{
+    struct transport *s = jack->inst->state;
+    return !s || jack->inst->opt[CLOCK] == MIDI_SLAVE || zgate_trigger_turn(&s->reset, detents, push);
+}
+
+
+/* Transport ownership */
+
+static void transport_init(zinst_t *inst, const uint8_t *opts)
+{
+    struct transport *s = zmod_alloc_state(inst, ZALLOC_SDRAM, sizeof *s);
+    zjack_t *tempo = zmod_jack_at(inst, TEMPO);
+
+    tempo->knob = ztempo_knob[ZTEMPO_DEFAULT - ZTEMPO_MIN];
+    tempo->fmt = tempo_fmt;
+    tempo->level = tempo_level;
+    tempo->turn = tempo_turn;
+
+    zjack_t *run = zmod_jack_at(inst, RUN);
+    run->knob = 65535;
+    run->fmt = run_fmt;
+    run->turn = run_turn;
+
+    zjack_t *reset = zmod_jack_at(inst, RESET);
+    reset->fmt = reset_fmt;
+    reset->turn = reset_turn;
+
+    if (s) {
+        s->panel = TEMPO_BPM;
+        s->position.numerator = (opts[METER_BEATS] & 7u) + 1u;
+        s->position.denom_shift = (opts[METER_NOTE] & 3u) + 1u;
+        s->result = zmod_time_acquire(&s->publisher, &s->owner);
+    }
+}
+
+static void transport_free(zinst_t *inst)
+{
+    struct transport *s = inst->state;
+
+    if (s && s->owner) {
+        /* The instance still owns this exact occupation at destruction. */
+        (void)zmod_time_release(&s->publisher, s->owner);
+    }
+}
+
+
+/* Advance and publish one block */
+
+/* Reconstruct the bar grid on a seek or late join. Divide in groups of
+ * 4*n quarters before scaling, so even long-running ports need no u64. */
+static void locate(struct transport *s, const struct zclock_sample *c)
+{
+    struct ztime_position *p = &s->position;
+    unsigned group = 4 * p->numerator;
+    unsigned groups = zudiv(c->quarter, group);
+    unsigned rest = (c->quarter - groups * group) * ZTIME_QUARTER + c->tick;
+    unsigned width = ztime_bar_width(p->numerator, p->denom_shift);
+    unsigned bars = zudiv(rest, width);
+    if (groups > (0xffffffffu >> p->denom_shift))
+        s->exhausted = 1;
+    p->bar = (groups << p->denom_shift) + bars;
+    p->bar_tick = rest - bars * width;
+    p->quarter = c->quarter;
+    p->quarter_tick = c->tick;
+    ++p->reset;
+}
+
+/* Both sources cross the same local meter boundaries. */
+static void advance_position(struct transport *s, unsigned ticks, unsigned numerator, unsigned shift)
+{
+    struct ztime_position *p = &s->position;
+    unsigned width = ztime_bar_width(p->numerator, p->denom_shift);
+    p->quarter_tick += ticks;
+    p->bar_tick += ticks;
+    if (p->quarter_tick >= ZTIME_QUARTER) {
+        p->quarter_tick -= ZTIME_QUARTER;
+        if (++p->quarter == 0)
+            s->exhausted = 1;
+    }
+    if (p->bar_tick >= width) {
+        p->bar_tick -= width;
+        if (++p->bar == 0)
+            s->exhausted = 1;
+        p->numerator = numerator;
+        p->denom_shift = shift;
+    }
+}
+
+static zoib_result follow_midi(struct transport *s, unsigned numerator, unsigned shift)
+{
+    struct ztime_position *p = &s->position;
+    struct zclock_sample c;
+    zoib_result rv = zmod_clock_read(&c);
+    if (rv != ZOIB_OK) {
+        s->following = 0;
+        return rv;
+    }
+    unsigned quarters = c.quarter - p->quarter;
+    unsigned delta = quarters * ZTIME_QUARTER + c.tick - p->quarter_tick;
+    if (!s->following || c.epoch != s->epoch || quarters > 1 || delta > ZTIME_MAX_STEP) {
+        if (!s->following || !(c.quarter | c.tick)) {
+            p->numerator = numerator;
+            p->denom_shift = shift;
+        }
+        locate(s, &c);
+    } else {
+        advance_position(s, delta, numerator, shift);
+    }
+    s->following = 1;
+    s->epoch = c.epoch;
+    p->running = c.running;
+    p->bpm = c.bpm;
+    return ZOIB_OK;
+}
+
+/* Fit a straight line to tap times versus beat number. Written in terms
+ * of intervals, its least-squares slope is a weighted mean: 1,1 for two
+ * intervals (up to scale), 3,4,3 for three, etc. A single mistimed tap
+ * lengthens one interval and shortens the next; use both, not just the
+ * endpoints. At 16 intervals the weights sum to 816, so u32 suffices. */
+static void tap_fit(struct taps *t, unsigned dt)
+{
+    unsigned n = t->count > TAP_WINDOW ? TAP_WINDOW : t->count;
+    for (unsigned i = n - 1; i; --i)
+        t->intervals[i] = t->intervals[i - 1];
+    t->intervals[0] = dt;
+    t->count = n + 1;
+    if (n < 2)
+        return; /* Keep the first interval, but wait for the third tap. */
+
+    unsigned span = 0, weight = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned w = (i + 1) * (n - i);
+        span += w * t->intervals[i];
+        weight += w;
+    }
+    t->span = span;
+    t->weight = weight;
+    t->period = zudiv(span + (weight >> 1), weight);
+    t->bpm = zudiv(ZTIME_QUARTER * weight + (span >> 1), span);
+}
+
+/* Treat the nearest quarter as the tap's reference (ties slow down).
+ * Reach the following quarter one measured period from now, without
+ * relocating the playhead. If the fastest safe step can't cover the
+ * distance, re-evaluate on the predicted beat even without another tap. */
+static void tap_plan(struct taps *t, unsigned phase)
+{
+    unsigned distance = ZTIME_QUARTER * t->weight, blocks = t->span;
+    t->left = 0;
+    if (phase) {
+        /* Land on the nearest DSP block, then resume the exact fit. */
+        blocks = t->left = t->period;
+        distance = ZTIME_QUARTER - phase;
+        if (phase > ZTIME_QUARTER / 2)
+            distance += ZTIME_QUARTER;
+        unsigned limit = ZTIME_MAX_STEP * blocks;
+        if (distance > limit)
+            distance = limit;
+    }
+    t->step = zudiv(distance, blocks);
+    t->remainder = distance - t->step * blocks;
+    t->fraction = 0;
+}
+
+/* Free-running retains sub-block precision, not the rounded period. */
+static unsigned tap_step(struct taps *t)
+{
+    if (!t->period)
+        return ZTEMPO_DEFAULT;
+    unsigned blocks = t->left ? t->period : t->span;
+    t->fraction += t->remainder;
+    if (t->fraction < blocks)
+        return t->step;
+    t->fraction -= blocks;
+    return t->step + 1u;
+}
+
+/* Measure at the current block's position, after applying the previous
+ * step. A new measurement replaces rather than compounds any correction. */
+static void tap_update(struct taps *t, struct ztime_block now, int32_t cv,
+                       unsigned phase, int running, int reset)
+{
+    /* Stock LFO (5.41 0xffa04d0a -> 0x2d830) tests the raw cable sum.
+     * First increase fires, first decrease rearms, plateaus do neither.
+     * A 100% cable need not reproduce the source's exact high word. */
+    int tap = cv > t->previous && !t->rising;
+    if (cv != t->previous)
+        t->rising = cv > t->previous;
+    t->previous = cv;
+    if (tap) {
+        /* Even a single tap can align the initial 66 BPM clock. */
+        if (!t->period) {
+            t->span = ZTIME_QUARTER;
+            t->weight = ZTEMPO_DEFAULT;
+            t->period = (ZTIME_QUARTER + ZTEMPO_DEFAULT / 2) / ZTEMPO_DEFAULT;
+        }
+        /* A gap starts a fresh gesture, never a new rate. Test on the
+         * edge so silence needs neither a timer nor a state transition. */
+        unsigned dt = ztime_interval(now, t->last);
+        t->last = now;
+        if (t->count && dt >= ZTIME_QUARTER / ZTEMPO_MAX && dt <= ZTIME_QUARTER / ZTEMPO_MIN)
+            tap_fit(t, dt);
+        else
+            t->count = 1;
+        tap_plan(t, running ? phase : 0);
+        return;
+    }
+    /* A stopped transport learns rate only. Never pay back phase error
+     * from before Stop or Reset when playback continues. */
+    if (reset || !running) {
+        if (t->left || (reset && t->period))
+            tap_plan(t, 0);
+    } else if (t->left && !--t->left) {
+        tap_plan(t, phase);
+    }
+}
+
+static void transport_process(zinst_t *inst)
+{
+    struct transport *s = inst->state;
+
+    if (!s || !s->owner || s->exhausted) {
+        return;
+    }
+
+    enum ztime_dispatch dispatch;
+    zoib_result rv = zmod_time_enter(&s->cursor, &dispatch);
+    if (rv == ZOIB_OK && dispatch == ZTIME_SKIP) {
+        return;
+    }
+    if (rv != ZOIB_OK) {
+        s->result = rv;
+        s->level = TEMPO_DIM;
+        return;
+    }
+
+    struct ztime_position *p = &s->position;
+    unsigned numerator = (inst->opt[METER_BEATS] & 7u) + 1u;
+    unsigned shift = (inst->opt[METER_NOTE] & 3u) + 1u;
+    unsigned id = ZTIME_ID(inst->opt[TRANSPORT_ID]);
+
+    if (inst->opt[CLOCK] != TAP) {
+        s->taps.previous = s->taps.bpm = s->taps.rising = s->taps.count = 0;
+        s->taps.period = s->taps.left = 0;
+    }
+
+    if (inst->opt[CLOCK] == MIDI_SLAVE) {
+        (void)zgate_trigger_read(&s->reset, 0); /* discard pending local presses */
+        rv = follow_midi(s, numerator, shift);
+    } else {
+        int tap = inst->opt[CLOCK] == TAP;
+        unsigned running = zgate_high(inst, RUN);
+        int reset = zgate_trigger_read(&s->reset, zgate_high(inst, RESET));
+        if (!tap) {
+            int32_t tempo = zmod_control(inst, TEMPO);
+            p->bpm = ztempo_bpm(tempo > 0 ? (uint32_t)tempo : 0);
+        }
+        if (reset) {
+            ++p->reset;
+            p->quarter = p->quarter_tick = p->bar = p->bar_tick = 0;
+            p->numerator = numerator;
+            p->denom_shift = shift;
+        } else if (running && p->running) {
+            advance_position(s, tap ? tap_step(&s->taps) : p->bpm, numerator, shift);
+        }
+        if (tap) {
+            tap_update(&s->taps, s->cursor.stamp, zmod_cv_in(inst, TEMPO), p->quarter_tick, running, reset);
+            p->bpm = tap_bpm(&s->taps);
+        }
+        s->following = 0;
+        p->running = running;
+    }
+
+    s->id = id;
+    if (s->exhausted) {
+        rv = ZOIB_EIO;
+    }
+    if (rv == ZOIB_OK) {
+        rv = zmod_time_read(id, &s->status, 0);
+    }
+    if (rv == ZOIB_OK) {
+        rv = zmod_time_publish(&s->publisher, s->owner, id, p);
+    }
+    s->output = rv == ZOIB_OK && inst->opt[CLOCK] == MIDI_MASTER ? zmod_clock_master(id, s->owner) : ZOIB_OK;
+    s->result = rv;
+    s->level = rv != ZOIB_OK || s->status == ZTIME_CONFLICT ? TEMPO_DIM : metronome(p);
+}
+
+static const struct zmod_spec transport = {
+    .fid = ZTIME_TRANSPORT_FID,
+    .quality = ZOIB_GOOD,
+    .name = "Transport",
+    .category = ZMOD_CV,
+    .help = "Time transport master",
+
+    .options = ZMOD_OPTIONS(
+        [METER_BEATS] = {
+            .name = "meter beats",
+            .help = "Top of meter. Latest requested meter takes effect on the next old downbeat, or reset.",
+            .values = ZMOD_VALUES("1", "2", "3", "4", "5", "6", "7", "8"),
+            .def = 3,
+        },
+
+        [METER_NOTE] = {
+            .name = "meter note",
+            .help = "Bottom of meter. A stopped Transport keeps its old meter until reset or the next downbeat.",
+            .values = ZMOD_VALUES("2", "4", "8", "16"),
+            .def = 1,
+        },
+
+        [TRANSPORT_ID] = ZTIME_TRANSPORT_OPTION,
+        [CLOCK] = {
+            .name = "clock",
+            .help = "CV sets rate. Tap aligns each quarter pulse; three taps set tempo. MIDI in follows transport. MIDI out sends clock while running.",
+            .values = ZMOD_VALUES("CV", "tap", "midi in", "midi out"),
+            .def = RATE_CV,
+        },
+    ),
+
+    .jacks = ZMOD_JACKS(
+        [TEMPO] = ZMOD_CV_IN(
+            .name = "tempo",
+            .help = "Stock exponential rate CV. 20 to 300 BPM, default 66. Click for BPM, Hz or ms. Turn left again at minimum for zero bias.",
+        ),
+
+        [RUN] = ZMOD_CV_IN(
+            .name = "run",
+            .help = "Press to toggle. Right runs, left stops. Defaults running. Set stopped for an external gate. Threshold 0.5.",
+        ),
+
+        [RESET] = ZMOD_CV_IN(
+            .name = "reset",
+            .help = "Press the encoder or send a rising gate at 0.5 to return to zero and apply the requested meter.",
+        ),
+    ),
+
+    .callbacks = {
+        .init = transport_init,
+        .process = transport_process,
+        .free = transport_free,
+    },
+};
+
+ZMOD_REGISTER(transport);

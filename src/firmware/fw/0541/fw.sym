@@ -1,0 +1,156 @@
+# ZOIA 5.41 build ABI: name, address, C declaration (@ = name).
+version 0541
+
+fw_stack_limit                 0x010ce964  void *@
+fw_hook_main_poll              0x000009f4  const uint16_t @[2]
+fw_main_poll                   0x0000420c  void @(void)
+memcpy                         0xffa06608  void *@(void *dst, const void *src, unsigned n)
+memset                         0x000866f0  void *@(void *dst, int c, unsigned n)
+fw_alloc                       0xffa031f4  void *@(int kind, unsigned size)
+fw_free                        0xffa032bc  void @(void *p)
+fw_snprintf                    0x00085008  int @(char *buf, unsigned size, const char *fmt, ...)
+fw_hook_sd_ready               0x00000bac  const uint16_t @[2]
+fw_sd_ready                    0x0001195c  int @(void)
+fw_sd_volume                   0x01002eb0  const struct fw_volume *volatile @
+fw_sd_queue                    0x01002ea8  const unsigned *volatile @
+fw_sd_cache                    0x01002eb4  const unsigned char *volatile @
+fw_sd_cache_lba                0x01002ef8  volatile unsigned @
+fw_fs_ready                    0x01002eec  volatile unsigned @
+fw_fs_busy                     0x01002ef0  volatile unsigned @
+fw_fs_dirty                    0x01002ef4  volatile unsigned @
+fw_sd_present                  0x01030e68  volatile unsigned @
+fw_sd_state                    0x01030e24  volatile unsigned @
+fw_sd_request                  0x01030e74  volatile unsigned @
+fw_sd_watchdog                 0x01030e6c  volatile unsigned @
+fw_dma4_curr_addr              0xffc00d24  const volatile unsigned @
+fw_dma4_irq_status             0xffc00d28  volatile unsigned short @
+fw_portf                       0xffc00700  volatile unsigned short @
+fw_sd_sector                   0x0001fbf8  void @(unsigned, void *, void (*)(void))
+fw_sd_abort                    0x0001ee20  void @(unsigned)
+fw_cluster_lba                 0x00011814  unsigned @(unsigned)
+fw_next_cluster                0x0001185c  unsigned @(unsigned)
+fw_root_dir                    0x00011eec  struct fw_dir *@(void)
+fw_release_dir                 0x00011fc0  void @(struct fw_dir *)
+fw_release_file                0x000120b8  void @(struct fw_file *)
+fw_fs_resolve                  0x00016330  int @(struct fw_dir *, const char *, fw_dir_cb)
+fw_fs_list                     0x00015e30  int @(struct fw_dir *, fw_list_cb)
+fw_fs_open                     0x0001673c  int @(struct fw_dir *, const char *, fw_file_cb)
+fw_fs_create                   0x00015000  int @(struct fw_dir *, const char *, fw_file_cb)
+fw_fs_truncate                 0x000137c0  int @(struct fw_file *, fw_status_cb)
+fw_fs_short                    0x00018808  int @(const char *)
+fw_fs_read                     0x00016ab4  int @(struct fw_file *, unsigned, unsigned, void *, unsigned, int, int, fw_status_cb)
+fw_fs_write                    0x00018100  int @(struct fw_file *, unsigned, unsigned, const void *, unsigned, int, int, fw_status_cb)
+fw_cache_read                  0x00011a1c  void @(unsigned, void (*)(void))
+mz_inflate_init                0x000258f4  int @(struct ztransfer_stream *)
+mz_inflate                     0x00027858  int @(struct ztransfer_stream *, int)
+mz_inflate_end                 0x000253c0  int @(struct ztransfer_stream *)
+fw_list_append                 0x0001a2b0  zlist_t *@(zlist_t **head, void *item)
+fw_list_count                  0x0001a268  int @(const zlist_t *head)
+fw_list_index                  0x0001a20c  int @(const zlist_t *head, const void *item)
+fw_jack_new                    0x0003d9d8  zjack_t *@(zinst_t *inst, int dir, int type, const char *name, zjack_fmt_fn fmt, zjack_level_fn level, int arg6)
+fw_jack_free                   0x0003d80c  void @(zjack_t *jack)
+fw_jack_delete                 0x0002c944  void @(zjack_t *jack)
+fw_str_option_err              0x0109d890  const char *const @
+fw_str_audio_in                0x0109d91c  const char *const @
+fw_str_audio_out               0x0109d930  const char *const @
+fw_template_by_index           0x000423ec  const zdesc_t *@(unsigned index)
+fw_template_listed             0x00082ac4  int @(const zdesc_t *tmpl)
+fw_template_by_id              0x00042454  const zdesc_t *@(unsigned id)
+fw_display_send                0x0001eb7c  void @(unsigned cmd, unsigned size, const void *payload, unsigned arg)
+fw_delay_seconds               0x0001d0b4  void @(float seconds)
+fw_screen_turn                 0x010cd94c  void (*@)(void)
+fw_jack_turn                   0x0003772c  void @(void)
+fw_selected_jack               0x0111af9c  zjack_t *@
+fw_ui_handlers                 0x010cd954  void (*@[4])(void)
+fw_ui_event                    0x00081178  void @(unsigned button, int down)
+fw_ui_key_press                0x0003900c  void @(unsigned key, int down)
+fw_ui_grid_press               0x000827b0  void @(unsigned key)
+fw_button_down                 0x00081fd8  int @(unsigned button)
+fw_ui_blocked                  0x0008099c  int @(void)
+fw_ui_page                     0x00081da0  int @(void)
+fw_ui_notice                   0x00030b50  void @(void (*dismiss)(int), const char *message)
+fw_wav_browser                 0x0003ce34  void @(const char *path, unsigned channels, void (*done)(int, const char *, unsigned))
+fw_wav_turn                    0x0003c520  void @(int delta)
+fw_wav_push                    0x0003cbc4  void @(int arg)
+fw_wav_button                  0x0003cd00  void @(unsigned button, int down)
+fw_wav_path                    0x0003c07c  void @(const char *name)
+fw_wav_confirm                 0x0003c830  void @(int accepted)
+fw_wav_rows                    0x0106d93c  const uint16_t @
+fw_wav_cursor                  0x0106d93e  const uint16_t @
+fw_wav_entries                 0x0106d950  const struct fw_entry *const *@
+fw_ui_color_get                0x00080880  int @(void)
+fw_ui_mark_clear               0x00080bb8  void @(int unused)
+fw_browser_open                0x00034010  void @(unsigned key, int arg)
+fw_browser_shift               0x00033e88  void @(unsigned key)
+fw_browser_leds                0x00033e48  void @(void)
+fw_screen_set                  0x00080a84  void @(void *turn, void *push, void *button, void *shift, void *leds, void *x)
+fw_list_draw_p                 0x0106dd14  void (*@)(int count, const char *(*name)(int), const char *title, int cursor)
+fw_list_cursor_p               0x0106dd18  void (*@)(int index)
+fw_module_edit                 0x00035590  void @(zinst_t *inst, const zdesc_t *tmpl, unsigned key, const uint8_t *opts)
+fw_inst_new                    0x0003fca4  zinst_t *@(const zdesc_t *tmpl, const uint8_t *opts, int page, int color, unsigned key, int flag)
+fw_inst_free                   0x0003fe20  void @(zinst_t *inst)
+fw_inst_preview                0x00080c34  void @(uint8_t *opts, const zdesc_t *tmpl, int arg)
+fw_edit_commit                 0x00040c3c  void @(void)
+fw_edit_draw                   0x00035370  void @(void)
+fw_patch_load_module           0x000402e4  unsigned @(zinst_t **, unsigned *, uint8_t *)
+fw_graph_tick                  0x0002d510  void @(void)
+fw_load_state                  0x01128938  volatile unsigned @
+fw_current_slot                0x00080b14  unsigned @(void)
+fw_patch_name                  0x0007c6b8  const char *@(unsigned slot, int live)
+fw_patch_set_name              0x0007c770  void @(unsigned slot, int live, const char *name)
+fw_graph_busy                  0x0002c79c  int @(void)
+fw_clear_graph                 0x0002c580  void @(void (*done)(void))
+fw_modules                     0x0002c074  zlist_t *@(void)
+fw_connections                 0x0002d3d4  zlist_t *@(void)
+fw_sorted                      0x0001a4f8  zlist_t *@(zlist_t *, int (*)(const void *, const void *))
+fw_free_nodes                  0x0001a55c  void @(zlist_t **)
+fw_module_before               0x0003fba8  int @(const void *, const void *)
+fw_connection_before           0x0007c7f0  int @(const void *, const void *)
+fw_sort_index                  0x0109df28  zlist_t *@
+fw_legacy_color                0x000404e0  void @(zinst_t *)
+fw_encode_module               0x0003ff60  unsigned @(zinst_t *, unsigned *, unsigned)
+fw_encode_wires                0x0002bbc8  unsigned @(unsigned *, zlist_t *, zlist_t *)
+fw_decode_wire                 0x0002bc48  unsigned @(void **, unsigned *, zlist_t *)
+fw_jack_index                  0x0002b120  int @(const zdesc_t *, unsigned)
+fw_file_jack                   0x0002bac0  int @(const zdesc_t *, unsigned)
+fw_find_wire                   0x0002cacc  void *@(zjack_t *source, zjack_t *target)
+fw_set_strength                0x0002b264  void @(void *wire, unsigned strength)
+fw_find_module                 0x0002c520  zinst_t *@(unsigned page, unsigned key)
+fw_move_module                 0x0008110c  void @(zinst_t *, unsigned key, unsigned page)
+fw_remove_module               0x0002cc28  void @(zinst_t *)
+fw_wire_new                    0x0002b334  void *@(zjack_t *source, zjack_t *target)
+fw_disconnect                  0x0002cbec  void @(void *wire)
+fw_clear_undo                  0x0007f988  void @(void)
+fw_decode_opts                 0x000422fc  void @(const uint8_t *, uint8_t *, const zdesc_t *)
+fw_insert_module               0x0002c80c  void @(zinst_t *)
+fw_insert_wire                 0x0002ca3c  void @(void *)
+fw_page_count                  0x00079f24  unsigned @(void)
+fw_page_name                   0x0007a178  const char *@(unsigned)
+fw_set_page_name               0x0007a044  void @(unsigned, const char *)
+fw_star_count                  0x0007e968  unsigned @(void)
+fw_encode_stars                0x0007ef60  unsigned @(unsigned *, zlist_t *, zlist_t *)
+fw_decode_stars                0x0007f0c4  unsigned @(unsigned *, zlist_t *, zlist_t *)
+fw_set_page                    0x00081e10  void @(unsigned)
+fw_show_patch                  0x00038d8c  void @(unsigned slot, unsigned mode)
+mz_compress                    0x0002a488  int @(uint8_t *, unsigned *, const uint8_t *, unsigned)
+fw_dsp_meter                   0x0111b0ea  volatile const uint16_t @
+fw_dsp_cycles                  0x0106b8a0  volatile const uint32_t @
+fw_dsp_block_stamp             0x0111a058  volatile uint32_t @[2]
+fw_dsp_dma_half                0x01001fe4  volatile uint32_t @
+fw_ipend                       0xffe02108  volatile uint32_t @
+fw_browser_state               0x0111ae04  unsigned @[8]
+fw_browser_level               0x0106c8c0  int @
+fw_edit_state                  0x0106caa4  zedit_t @
+fw_led_txbuf                   0x0111bdd4  const uint8_t @[90]
+fw_hook_grid_empty             0x00082874  const uint16_t @[2]
+fw_hook_lookup                 0x000424e4  const uint16_t @[2]
+fw_mock_site                   0x00079470  const uint16_t @[2]
+fw_display_txbuf               0x01030b30  const uint8_t @[114]
+fw_midi_rx_byte                0x0001b4f8  void @(unsigned b)
+fw_midi_tx                     0x0001b9d0  void @(unsigned len, const uint8_t *p)
+fw_hook_midi_message           0x0001b150  const uint16_t @[2]
+fw_midi_thru_filter            0x0001acd4  int @(unsigned b)
+fw_midi_tx_rd                  0x01003dd8  volatile uint32_t @
+fw_midi_tx_wr                  0x01003ddc  volatile uint32_t @
+mz_adler32                     0x00025600  uint32_t @(uint32_t adler, const uint8_t *p, unsigned n)
+fw_sine_table                  0x010d72fc  const int32_t @[65536]

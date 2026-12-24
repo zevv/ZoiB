@@ -1,0 +1,67 @@
+# Services and system packages are explicit; only DSP modules are discovered.
+service := firmware/packages/service
+system := firmware/packages/system
+module := firmware/packages/module
+
+include $(service)/monitor/Makefile
+MONITOR := $(call objects,$(PACKAGE),$(addprefix $(service)/monitor/,$(sources)) $(LINK_SRC))
+include $(service)/panel/Makefile
+PANEL := $(call objects,$(PACKAGE),$(addprefix $(service)/panel/,$(sources)))
+include $(service)/sdmidi/Makefile
+SDMIDI := $(call objects,$(PACKAGE),$(addprefix $(service)/sdmidi/,$(sources)))
+include $(service)/patchmid/Makefile
+PATCHMID := $(call objects,$(PACKAGE),$(addprefix $(service)/patchmid/,$(sources)))
+include $(system)/patch/Makefile
+PATCH := $(call objects,$(PACKAGE),$(addprefix $(system)/patch/,$(sources)))
+include $(system)/zbase/Makefile
+PROXY_SRC := $(addprefix $(system)/zbase/,$(proxy))
+PROXY_OBJS := $(call objects,$(PACKAGE),$(PROXY_SRC))
+BASE_OBJS := $(call objects,$(PACKAGE),$(addprefix $(system)/zbase/,$(sources)))
+BOOTSTRAP := $(call objects,$(PACKAGE),$(addprefix $(system)/zbase/,$(bootstrap)))
+
+# Common module bindings. Each asset user links its own reader, not the SDMIDI service.
+MODULE_ADAPTER := $(PACKAGE)/$(module)/sd_module.o
+TIME_ADAPTER := $(PACKAGE)/$(module)/sd_time.o $(PACKAGE)/$(module)/sd_clock.o
+MODULE_TIME := $(PACKAGE)/$(module)/libztime.a
+ASSET := $(PACKAGE)/$(module)/sd_asset.o
+FS := $(PACKAGE)/$(service)/sdmidi/fs.o
+include firmware/packages/module/Makefile
+
+PACKAGE_CODE := $(MONITOR) $(PANEL) $(SDMIDI) $(PATCHMID) $(PATCH) $(BASE_OBJS) \
+                $(MODULE_OBJS) $(ADAPTER_OBJS) $(ASSET)
+PACKAGE_OBJS := $(PACKAGE_CODE) $(BOOTSTRAP) $(MODULE_ADAPTER) $(TIME_ADAPTER)
+$(ASSET): private BFIN_CFLAGS += -Ifirmware/packages/service/sdmidi
+$(BOOTSTRAP) $(MODULE_ADAPTER): private BFIN_CFLAGS += -Ifirmware/boot
+# Only ZPK inputs have their writable tail zeroed by the loader. Retain the
+# interface types and prevent jump tables from introducing ABS32 in TEXT.
+$(PACKAGE_OBJS): private BFIN_CFLAGS += -fzero-initialized-in-bss -gdwarf-4
+$(PACKAGE_CODE): private BFIN_CFLAGS += -fno-jump-tables
+
+SERVICE_ELFS := $(addprefix $(PACKAGE)/,monitor.elf panel.elf sdmidi.elf patch.elf patchmid.elf)
+$(PACKAGE)/monitor.elf: $(MONITOR) $(service)/monitor/Makefile
+$(PACKAGE)/panel.elf: $(PANEL) $(service)/panel/Makefile
+$(PACKAGE)/sdmidi.elf: $(SDMIDI) $(service)/sdmidi/Makefile
+$(PACKAGE)/patchmid.elf: $(PATCHMID) $(service)/patchmid/Makefile
+$(PACKAGE)/patch.elf: $(PATCH) $(system)/patch/Makefile
+$(PACKAGE)/zbase.elf: $(BOOTSTRAP) $(BASE_OBJS) $(system)/zbase/Makefile
+$(MODULE_ELFS) $(PACKAGE)/zbase.elf: firmware/boot/zpk-module.ld
+$(SERVICE_ELFS): firmware/boot/zpk.ld
+
+# Host link anchor only. The loader chooses the runtime placement.
+PACKAGE_ELFS := $(SERVICE_ELFS) $(PACKAGE)/zbase.elf $(MODULE_ELFS)
+$(PACKAGE_ELFS): $(SYMBOLS) firmware/packages/Makefile
+	mkdir -p $(@D)
+	$(call step,LD) bfin-elf-ld $(INTERMEDIATE_LDFLAGS) -nostdlib --no-relax --emit-relocs --orphan-handling=error -L $(B) \
+	    --defsym ZPK_BASE=0xff8000 -T $(filter firmware/boot/%.ld,$^) -o $@ $(filter %.o %.a,$^)
+
+# Validate each linked descriptor once, even when both outputs are requested.
+.PHONY: doc docs
+docs: doc
+card := $(filter all pedal,$(or $(MAKECMDGOALS),all))
+guides := $(filter doc docs,$(MAKECMDGOALS))
+destinations := $(if $(card),../out/sdcard/ ../out/extras/) $(if $(guides),../doc/packages/)
+pedal doc &: $(IMAGE) $(HOOKMAP) $(STAGE)/stage1.elf $(PACKAGE_ELFS)
+	$(call step,PUBLISH,$(strip $(destinations))) $(PYTHON) build/publish.py \
+	    --image $(IMAGE) --hookmap $(HOOKMAP) --vendor $(VENDOR) --stage1 $(STAGE)/stage1.elf \
+	    --packages $(PACKAGE) --modules $(MODULES) $(if $(card),--pedal) \
+	    $(if $(guides),--docs --pedal-only $(PEDAL_ONLY)) $(quiet)
