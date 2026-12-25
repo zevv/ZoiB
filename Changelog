@@ -1,4 +1,8 @@
 
+- new: restored win32 zoib.exe build
+- chg: improved display rendering, more output formats
+- chg: cli docs and help restructuring
+
 # 2026-12-24: v2.4.0
 
 - new: First source code public release
