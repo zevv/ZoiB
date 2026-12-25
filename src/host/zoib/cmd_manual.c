@@ -8,8 +8,9 @@ static int run(const struct invocation *cmd)
         return 1;
     }
     printf("## SYNOPSIS\n\n    %s\n    %s\n", root_usage, help_usage);
+    option_help(stdout, &(struct path){ NULL, &cmd_help }, MARKDOWN);
     section(global_title);
-    option_help(stdout, &cmd_zoib, MARKDOWN);
+    option_help(stdout, &(struct path){ NULL, &cmd_zoib }, MARKDOWN);
     all_commands(MARKDOWN);
     return 0;
 }

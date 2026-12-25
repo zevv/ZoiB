@@ -81,7 +81,47 @@ class Commands(unittest.TestCase):
             self.assertNotIn(b'keys:', self.help('panel', verb, '-h'))
         for verb in ('press', 'up', 'down'):
             self.assertIn(b'keys:', self.help('panel', verb, '-h'))
-        self.assertEqual(self.help('reset', '-h'), b'usage: zoib reset\n')
+        self.assertTrue(self.help('reset', '-h').startswith(b'usage: zoib reset [options]\n'))
+
+    def test_option_layout(self):
+        listing = self.help('help', '--all')
+        for line in listing.splitlines():
+            if line.startswith(b'usage:'):
+                self.assertIn(b' [options]', line)
+                self.assertNotIn(b'--', line)
+        display = self.help('panel', 'display', '-h')
+        self.assertEqual(display.splitlines()[0], b'usage: zoib panel display [options]')
+        self.assertIn(b"Options for the command 'panel display':", display)
+        self.assertLess(display.index(b'--format'), display.index(b'Global options:'))
+        self.assertEqual(display.count(b'--format'), 1)
+        live = self.help('help', 'live', 'run')
+        self.assertEqual(live.splitlines()[0], b'usage: zoib live run [options] <fid>')
+        for output in (display, live, listing, self.help('help')):
+            self.assertEqual(output.count(b'Global options:'), 1)
+            self.assertEqual(output.count(b'--channel='), 1)
+            self.assertIn(b'--help', output)
+        for flag in (b'--format=', b'--backend=', b'--name=', b'--option=', b'--knob=', b'--all '):
+            self.assertEqual(listing.count(flag), 1)
+        self.assertNotIn(b'--format', live)
+        self.assertNotIn(b'--backend', display)
+
+    def test_short_options(self):
+        self.assertEqual(self.help('panel', 'display', '-f', 'y4m', '-h'),
+                         self.help('panel', 'display', '--format=y4m', '--help'))
+        self.assertEqual(self.help('live', 'run', '-b', 'jack', '-n', 'test', '-o', '0=1',
+                                   '--option=0=2', '2', '-k', '1=2', '--knob=1=3', '-h'),
+                         self.help('live', 'run', '-h'))
+        for line in ('panel -f y4m display', 'panel display -f', 'panel display -f bogus',
+                     'panel display -fy4m', 'panel display -f y4m --format braille',
+                     'live run -b jack --backend jack 2', 'live run -k 1=65536 2',
+                     'live run -n a --name=b 2', 'panel turn -c 1 --channel 2 3',
+                     'sd ls -t 1', 'ping -d a --dev b'):
+            with self.subTest(line=line):
+                self.assertIn(b'usage: zoib', self.cli(*line.split(), status=2).stderr)
+        capture = self.device.with_name('short')
+        capture.touch()
+        self.cli('-d', capture, 'panel', '-c', '2', 'turn', '-3', '-t', '0.5')
+        self.assertEqual(capture.read_bytes(), bytes([0xb1, 63, 61]))
 
     def test_manual(self):
         manual = self.help('manual')
@@ -91,7 +131,7 @@ class Commands(unittest.TestCase):
             if line.startswith(b'usage: '):
                 self.assertEqual(manual.count(b'`' + line[7:] + b'`'), 1, line)
         shell = self.help('patch', '--help')
-        for verb in (b'get <file>', b'put <file>'):
+        for verb in (b'get [options] <file>', b'put [options] <file>'):
             self.assertIn(verb.split()[0], shell)
             self.assertIn(b'`zoib patch ' + verb + b'`', manual)
         self.assertIn(b'zoib help patch commands', shell)
@@ -104,9 +144,9 @@ class Commands(unittest.TestCase):
             self.assertNotIn(b'--if-revision', text)
             self.assertNotIn(b'connect SOURCE TARGET', text)
             self.assertNotIn(b'audio start', text)
-        self.assertIn(b'`--format y4m`: stream, 10 fps', manual)
-        self.assertIn(b'`--channel <n>`: Panel MIDI channel, 1..16 (default: 1)', manual)
-        self.assertIn(b'`--option <index>=<n>`: Module option (repeatable)', manual)
+        self.assertIn(b'`-f, --format y4m`: stream, 10 fps', manual)
+        self.assertIn(b'`-c, --channel <n>`: Panel MIDI channel, 1..16 (default: 1)', manual)
+        self.assertIn(b'`-o, --option <index>=<n>`: Module option (repeatable)', manual)
 
     def test_manual_refresh(self):
         page = self.device.with_name('zoib.md')

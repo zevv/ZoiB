@@ -1,4 +1,4 @@
-# Build from src/. Binaries go in ../out/; package guides in ../doc/packages/.
+# Build from src/. Binaries go in ../out/; tracked documentation in ../doc/.
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
 .PHONY: all clean help FORCE check-dirs
@@ -38,7 +38,7 @@ include host/Makefile
 # Never follow an output directory link into the source tree or an SD card.
 check-dirs:
 	for path in .obj ../out ../out/sdcard ../out/sdcard/zoib ../out/extras \
-	            $(SDK) $(SDK)/include $(SDK)/lib $(SDK_FILES) $(CLI); do \
+	            $(SDK) $(SDK)/include $(SDK)/lib $(SDK_FILES) $(CLI) $(CLI).1 $(CLI).1.html; do \
 	    test ! -L "$$path" || { echo "Unsafe output link: $$path" >&2; exit 1; }; \
 	done
 
@@ -49,13 +49,15 @@ endif
 endif
 clean: check-dirs
 	$(call step,CLEAN,.obj/ ../out/) rm -rf .obj $(SDK) ../out/sdcard ../out/extras
-	rm -f $(CLI) ../out/zmod-live
+	rm -f $(CLI) $(CLI).1 $(CLI).1.html ../out/zmod-live
 
 help:
 	@printf '%s\n' \
-	    'make [verbose=1] [all|pedal|linux|libzoib|zoib|native|doc|release|clean]' \
+	    'make [verbose=1] [all|pedal|linux|libzoib|zoib|native|manual|man|doc|release|clean]' \
 	    '  pedal    SD tree and extras (bfin-elf-* on PATH, ../$(FW_IMAGE))' \
 	    '  linux    Linux CLI and SDK (zlib, JACK headers; JACK optional at runtime)' \
 	    '  release  Build and verify the distribution ZIP under ../release/' \
-	    '  doc      Refresh tracked ../doc/packages/ guides (requires pedal inputs)' \
+	    '  manual   ../doc/zoib.md' \
+	    '  man      ../out/zoib.1 ../out/zoib.1.html (ronn)' \
+	    '  doc      Refresh tracked ../doc/zoib.md and ../doc/packages/ guides (requires pedal inputs)' \
 	    '  clean    Remove .obj/ and built deliverables under ../out/'

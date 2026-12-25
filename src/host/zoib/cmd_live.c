@@ -24,10 +24,11 @@ enum { BACKEND, NAME, OPTION, KNOB };
 static int parse(struct invocation *, const struct option *, const char *);
 
 static const struct option options[] = {
-    [BACKEND] = { "--backend", "<name>", "Audio backend", "jack", .parse = parse },
-    [NAME] = { "--name", "<name>", "Audio client name", .parse = parse },
-    [OPTION] = { "--option", "<index>=<n>", "Module option", .repeat = 1, .parse = parse },
-    [KNOB] = { "--knob", "<index>=<n>", "Initial knob value, 0..65535", .repeat = 1, .parse = parse },
+    [BACKEND] = { "--backend", "<name>", "Audio backend", "jack", .alias = "-b", .parse = parse },
+    [NAME] = { "--name", "<name>", "Audio client name", .alias = "-n", .parse = parse },
+    [OPTION] = { "--option", "<index>=<n>", "Module option", .alias = "-o", .repeat = 1, .parse = parse },
+    [KNOB] = { "--knob", "<index>=<n>", "Initial knob value, 0..65535",
+               .alias = "-k", .repeat = 1, .parse = parse },
     {0}
 };
 

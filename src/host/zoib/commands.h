@@ -7,9 +7,12 @@
 struct invocation;
 struct device;
 
+/* --help-all selects the listing without enabling the help command's flags. */
+enum help_mode { EXECUTE = 0, HELP = 1, HELP_ALL = 2 };
 struct option {
     const char *name, *arg, *summary, *fallback, *alias, *env;
     int repeat;
+    enum help_mode help;
     int lo, hi, scale;
     /* The first choice is the default. */
     const char *(*choice)(size_t index);
@@ -51,8 +54,6 @@ struct path {
     const struct command *command;
 };
 
-/* --help-all selects the listing without enabling the help command's flags. */
-enum help_mode { EXECUTE = 0, HELP = 1, HELP_ALL = 2 };
 struct invocation {
     struct path path;
     enum help_mode help;

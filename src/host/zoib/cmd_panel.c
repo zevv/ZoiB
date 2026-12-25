@@ -32,7 +32,7 @@ static int format(struct invocation *cmd, const struct option *o, const char *va
 }
 
 static const struct option display_options[] = {
-    { "--format", "<fmt>", .choice = choice, .explain = explain, .parse = format },
+    { "--format", "<fmt>", .alias = "-f", .choice = choice, .explain = explain, .parse = format },
     {0}
 };
 

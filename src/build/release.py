@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import base
+import manual
 from zhost import Host
 
 ROOT = base.ROOT.parent
@@ -68,6 +69,8 @@ def archive(pedal: dict[Path, bytes], pages: dict[str, bytes], portable: set[int
 
     for path in ('README.md', 'doc/README.md', 'doc/BUILDING.md'):
         files[Path(path)] = read(ROOT / path)
+    guide = Path('doc/zoib.md')
+    files[guide] = manual.render(cli, read(ROOT / guide))
     for name, data in pages.items():
         files[Path('doc/packages') / name] = data
 

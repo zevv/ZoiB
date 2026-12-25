@@ -47,6 +47,14 @@ static const struct option *lookup(const struct command *scope, const char *word
     return NULL;
 }
 
+static const struct option *find_option(const struct invocation *cmd, const char *word)
+{
+    const struct option *o = lookup(&cmd_zoib, word);
+    if (o) return o;
+    if (cmd->path.command != &cmd_zoib) return lookup(cmd->path.command, word);
+    return cmd->help & HELP ? lookup(&cmd_help, word) : NULL;
+}
+
 struct parser {
     struct invocation cmd;
     size_t count;
@@ -76,12 +84,10 @@ static int defaults(struct parser *p, const struct command *c)
 }
 
 /* Return the number of tokens consumed, or zero for a usage error. */
-static int option(struct parser *p, int argc, char **argv)
+static int option(struct parser *p, const struct option *o, int argc, char **argv)
 {
     const char *word = argv[0];
-    const struct option *o = lookup(&cmd_zoib, word);
-    if (!o) o = lookup(p->cmd.path.command, word);
-    if (!o) {
+    if (!o || o->help) {
         fprintf(stderr, "error: unknown or misplaced option: %s\n", word);
         return 0;
     }
@@ -142,14 +148,15 @@ static int storage(struct invocation *cmd, const struct command *group, size_t t
  * invocation. Resolve names with the same lookup rules used by the parser. */
 static int valid_options(const struct command *c, struct invocation *cmd)
 {
-    const struct invocation help = { .path.command = &cmd_zoib, .help = HELP };
     for (const struct option *o = c->options; o && o->name; ++o) {
-        if (!o->parse || (!o->summary && !o->choice) || (o->choice && !o->explain)) return 0;
+        if (o->help ? (o->arg || o->parse) : !o->parse) return 0;
+        if ((!o->summary && !o->choice) || (o->choice && !o->explain)) return 0;
         const char *names[] = { o->name, o->alias, NULL };
         for (size_t i = 0; names[i]; ++i) {
             const char *word = names[i];
-            if (!option_word(word) || !strcmp(word, "--") || help_token(&help, word) ||
-                lookup(c, word) != o || (c != &cmd_zoib && lookup(&cmd_zoib, word))) return 0;
+            if (!option_word(word) || !strcmp(word, "--") || help_token(cmd, word) ||
+                lookup(c, word) != o || (c != &cmd_zoib && lookup(&cmd_zoib, word)) ||
+                (c != &cmd_help && lookup(&cmd_help, word))) return 0;
         }
         const char *value = fallback(o);
         if (value && (!o->arg || !*value || !o->parse(cmd, o, value))) return 0;
@@ -202,14 +209,16 @@ static int parse(struct parser *p, int argc, char **argv)
             continue;
         }
         if (!literal) {
-            enum help_mode mode = help_token(cmd, word);
+            int flag = option_word(word);
+            const struct option *o = flag ? find_option(cmd, word) : NULL;
+            enum help_mode mode = o && !strchr(word, '=') ? o->help : help_token(cmd, word);
             if (mode != EXECUTE) {
                 if (mode == HELP && !(cmd->help & HELP)) help_at = cmd->argc;
                 cmd->help |= mode;
                 continue;
             }
-            if (option_word(word)) {
-                int n = option(p, argc - i, argv + i);
+            if (flag) {
+                int n = option(p, o, argc - i, argv + i);
                 if (!n) goto invalid;
                 i += n - 1;
                 continue;

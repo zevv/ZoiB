@@ -80,3 +80,15 @@ linux: libzoib zoib
 libzoib: $(SDK_FILES)
 zoib: $(CLI)
 native: $(NATIVE)/libzhost.so
+
+# The tracked Markdown and release build need no external formatter.
+.PHONY: manual man
+manual: $(CLI)
+	$(call step,MANUAL,../doc/zoib.md) $(PYTHON) build/manual.py $(CLI) ../doc/zoib.md
+
+man: manual
+	$(call step,RONN,../out/zoib.1 ../out/zoib.1.html) set -e; \
+	    tmp=$$(mktemp -d ../out/.man.XXXXXXXX); trap 'rm -rf "$$tmp"' EXIT; \
+	    cp ../doc/zoib.md "$$tmp/zoib.1.ronn"; \
+	    ronn --roff --html "$$tmp/zoib.1.ronn"; \
+	    for file in zoib.1 zoib.1.html; do mv -fT "$$tmp/$$file" "../out/$$file"; done

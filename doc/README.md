@@ -131,7 +131,7 @@ Things you can do with these packages:
   connect, etc
 - (limited) SD card read/write over MIDI
 
-For controlling the box, use the supplied `zoib` command line tool, or if you
+For controlling the box, use the supplied [`zoib`](zoib.md) command line tool, or if you
 want to write your own tooling, the lib/headers from the release. Documentation
 of this is mostly incomplete at this time.
 

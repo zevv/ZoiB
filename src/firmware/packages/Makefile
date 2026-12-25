@@ -61,7 +61,7 @@ bundle := $(filter release,$(MAKECMDGOALS))
 card := $(filter all pedal release,$(or $(MAKECMDGOALS),all))
 guides := $(filter doc docs,$(MAKECMDGOALS))
 destinations := $(if $(card),../out/sdcard/ ../out/extras/) $(if $(guides),../doc/packages/) $(if $(bundle),../release/)
-pedal doc release &: $(IMAGE) $(HOOKMAP) $(STAGE)/stage1.elf $(PACKAGE_ELFS) $(if $(bundle),zoib)
+pedal doc release &: $(IMAGE) $(HOOKMAP) $(STAGE)/stage1.elf $(PACKAGE_ELFS) $(if $(bundle),zoib) $(if $(guides),manual)
 	$(call step,PUBLISH,$(strip $(destinations))) $(PYTHON) build/publish.py \
 	    --image $(IMAGE) --hookmap $(HOOKMAP) --vendor $(VENDOR) --stage1 $(STAGE)/stage1.elf \
 	    --packages $(PACKAGE) --modules $(MODULES) $(if $(card),--pedal) \

@@ -4,7 +4,7 @@
 #include "platform.h"
 #include <stdlib.h>
 
-const char root_usage[] = "zoib [<options>] <command> [<args>]";
+const char root_usage[] = "zoib <command> [options] [args]";
 const char global_title[] = "Global options";
 
 static int device(struct invocation *cmd, const struct option *o, const char *value)
@@ -48,10 +48,13 @@ static int timeout(struct invocation *cmd, const struct option *o, const char *v
 }
 
 static const struct option options[] = {
-    { "--dev", "<device>", MIDI_FORMAT " (ZOIB_DEV; default: first raw port)", .env = "ZOIB_DEV", .parse = device },
-    { "--channel", "<n>", "Panel MIDI channel", "1", .lo = 1, .hi = 16, .parse = channel },
+    { "--dev", "<device>", MIDI_FORMAT " (ZOIB_DEV; default: first raw port)",
+      .alias = "-d", .env = "ZOIB_DEV", .parse = device },
+    { "--channel", "<n>", "Panel MIDI channel", "1", .alias = "-c", .lo = 1, .hi = 16, .parse = channel },
     { "--tries", "<n>", "Total attempts", "5", .lo = 1, .hi = 1000, .parse = tries },
-    { "--timeout", "<seconds>", "Reply timeout", "0.5", .lo = 1, .hi = 60000, .scale = 1000, .parse = timeout },
+    { "--timeout", "<seconds>", "Reply timeout", "0.5", .alias = "-t",
+      .lo = 1, .hi = 60000, .scale = 1000, .parse = timeout },
+    { "--help", NULL, "show help", .alias = "-h", .help = HELP },
     { "--verbose", NULL, "MIDI byte trace on stderr", .alias = "-v", .parse = verbose },
     {0}
 };
