@@ -602,9 +602,11 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
     if (!strcmp(cmd, "help")) {
         return patch_guide(e, n - 1, args + 1, problem);
     }
+#ifdef ZOIB_JACK
     if (!strcmp(cmd, "audio")) {
         return audio_command(e, n, args, problem);
     }
+#endif
     if (!strcmp(cmd, "sync")) {
         uint32_t token;
         if (n != 2 || !patch_number(args[1], UINT32_MAX, &token)) {

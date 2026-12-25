@@ -1,4 +1,4 @@
-# The SDK and CLI share control objects. Both use the system zlib.
+# Linux SDK and CLI share control objects. Both use the system zlib.
 .PHONY: linux libzoib zoib native
 # Fixed paths: clean removes these outputs.
 override CLI := ../out/zoib
@@ -14,7 +14,7 @@ DSP_FLAGS := $(HOST_FLAGS) -DZOIB_HOST -Ifirmware/include -Ifirmware/native
 include host/libzoib/Makefile
 SDK_DIST := host/libzoib/Makefile shared/Makefile $(SDK_SRC) $(SDK_HEADERS)
 include host/zoib/Makefile
-CLI_SRC := $(addprefix host/zoib/,$(sources))
+CLI_INCLUDES := -Ihost/zoib -I$(FW_DIR) -DZOIB_FW_VERSION=0x$(FW_VERSION) -I$(NATIVE)
 include firmware/native/Makefile
 NATIVE_CORE := $(addprefix firmware/native/,$(sources)) $(PROXY_SRC)
 DSP_SRC := $(NATIVE_CORE) $(NATIVE_SRCS)
@@ -39,9 +39,10 @@ $$($(1)_objs): .obj/host/$(1)/%.o: %.c .obj/host/$(1)/config Makefile host/Makef
 endef
 $(eval $(call host-group,sdk,$(SDK_SRC),$(SDK_FLAGS) -Ihost/libzoib -fvisibility=hidden -ffunction-sections -fPIC))
 $(eval $(call host-group,native,$(DSP_SRC),$(DSP_FLAGS) -std=c99 -Ifirmware/lib -fPIC -fvisibility=hidden))
-$(eval $(call host-group,cli,$(CLI_SRC),$(SDK_FLAGS) -Ihost/zoib -Ihost/zoib/linux -I$(FW_DIR) -DZOIB_FW_VERSION=0x$(FW_VERSION) -I$(NATIVE) $$(JACK_CFLAGS),$(CLI_LIBS)))
+$(eval $(call host-group,cli,$(CLI_SRC),$(SDK_FLAGS) $(CLI_INCLUDES) -Ihost/zoib/linux -DZOIB_JACK $$(JACK_CFLAGS),$(CLI_LIBS)))
 $(eval $(call host-group,live,$(LIVE_SRC),$(DSP_FLAGS) -std=c11 -Ihost/zoib/linux $$(JACK_CFLAGS)))
 -include $(sdk_objs:.o=.d) $(native_objs:.o=.d) $(cli_objs:.o=.d) $(live_objs:.o=.d)
+include host/windows.mk
 
 $(SDK)/lib/libzoib.so: $(sdk_objs)
 	mkdir -p $(@D)

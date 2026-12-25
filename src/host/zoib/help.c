@@ -7,9 +7,14 @@ static const struct {
     const char *name, *summary, *text;
 } topics[] = {
     { "session", "MIDI setup, packages, backups and saving",
+#ifdef ZOIB_JACK
       "From out/, run ./zoib midi list. The first raw MIDI port is the default.\n"
       "For JACK, run ./zoib midi list jack. Choose the source FROM the pedal,\n"
       "then the destination TO it.\n"
+#else
+      "Run zoib midi list (" MIDI_DEFAULT "). For port pairs, choose\n"
+      "the source FROM the pedal, then the destination TO it.\n"
+#endif
       "DEVICE: " MIDI_FORMAT ".\n"
       "Set ZOIB_DEV or put --dev DEVICE before each command. Run zoib status.\n"
       "Use matching ZoiB packages: MONITOR for installation, ZBASE, PATCH\n"
@@ -51,9 +56,11 @@ static const struct {
       "with begin help, begin types, begin flow REV or begin grid PAGE REV. Outside\n"
       "groups expect value (read), cv, dsp, busy, error and sync lines.\n"
       "Use show for a fresh snapshot after lost output. See help errors for recovery." },
+#ifdef ZOIB_JACK
     { "live", "local DSP runner (separate from patch editing)",
       "live is not a patch command. Run zoib help live for the local DSP runner.\n"
       "For the pedal use zoib patch; for local JACK capture see help audio." },
+#endif
     { "addressing", "type codes, IDs, options, placement and jacks",
       "TYPE is a complete name or decimal type code. For ZoiB use 256 + FID,\n"
       "not the FID (Transport = 259). Check types before inserting. Names ignore\n"
@@ -163,11 +170,13 @@ static const struct patch_verb verbs[] = {
     { "disconnect", " SOURCE TARGET [--if-revision N]",
       "Remove a directed cable, e.g. disconnect @7:0 @9:0. Check flow for the\n"
       "source and target. Setting zero gain does not disconnect. Clears Undo." },
+#ifdef ZOIB_JACK
     { "audio", " start | audio status | audio save MS PATH | audio stop",
       "Local capture is off by default. Only with consent, start on an existing\n"
       "JACK server. Route one source manually to the input shown by audio status.\n"
       "audio save 2500 take.wav writes the last 2.5 seconds as a new mono PCM16\n"
       "WAV (1..10000 ms). Route changes and xruns reset history. quit closes it." },
+#endif
     { "sync", " NUMBER",
       "Poll and echo a decimal uint32 marker after preceding commands. Wait for\n"
       "the exact line (e.g. sync 42) AND check errors before dependent edits.\n"

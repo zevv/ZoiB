@@ -61,9 +61,9 @@ bundle := $(filter release,$(MAKECMDGOALS))
 card := $(filter all pedal release,$(or $(MAKECMDGOALS),all))
 guides := $(filter doc docs,$(MAKECMDGOALS))
 destinations := $(if $(card),../out/sdcard/ ../out/extras/) $(if $(guides),../doc/packages/) $(if $(bundle),../release/)
-pedal doc release &: $(IMAGE) $(HOOKMAP) $(STAGE)/stage1.elf $(PACKAGE_ELFS) $(if $(bundle),zoib) $(if $(guides),manual)
+pedal doc release &: $(IMAGE) $(HOOKMAP) $(STAGE)/stage1.elf $(PACKAGE_ELFS) $(if $(bundle),zoib windows) $(if $(guides),manual)
 	$(call step,PUBLISH,$(strip $(destinations))) $(PYTHON) build/publish.py \
 	    --image $(IMAGE) --hookmap $(HOOKMAP) --vendor $(VENDOR) --stage1 $(STAGE)/stage1.elf \
 	    --packages $(PACKAGE) --modules $(MODULES) $(if $(card),--pedal) \
 	    $(if $(guides),--docs) $(if $(or $(guides),$(bundle)),--pedal-only $(PEDAL_ONLY)) \
-	    $(if $(bundle),--release $(NATIVE)/libzhost.so $(CLI) --sdk $(SDK_DIST)) $(if $(and $(bundle),$(step)),,$(quiet))
+	    $(if $(bundle),--release $(NATIVE)/libzhost.so $(CLI) $(WIN_CLI) --sdk $(SDK_DIST)) $(if $(and $(bundle),$(step)),,$(quiet))

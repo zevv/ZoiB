@@ -131,7 +131,7 @@ if __name__ == '__main__':
     parser.add_argument('--modules', nargs='+', required=True)
     parser.add_argument('--pedal', action='store_true')
     parser.add_argument('--docs', action='store_true')
-    parser.add_argument('--release', nargs=2, type=Path, metavar=('NATIVE', 'CLI'))
+    parser.add_argument('--release', nargs=3, type=Path, metavar=('NATIVE', 'CLI', 'WINDOWS'))
     parser.add_argument('--sdk', nargs='+', type=Path, metavar='SOURCE')
     parser.add_argument('--pedal-only', nargs='*', default=[])
     args = parser.parse_args()

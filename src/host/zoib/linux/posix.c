@@ -292,10 +292,14 @@ static zoib_result raw_devices(struct midi *m, int verbose)
     return rv;
 }
 
-zoib_result raw_midi_list(void)
+static zoib_result raw_midi_list(void)
 {
     return raw_devices(NULL, 0);
 }
+
+const struct midi_backend midi_backends[] = {
+    { MIDI_DEFAULT, raw_midi_list }, { "jack", jack_midi_list }, {0}
+};
 
 zoib_result midi_open(struct midi *m, const char *path, int verbose)
 {

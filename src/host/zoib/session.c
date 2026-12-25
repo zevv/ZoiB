@@ -1,7 +1,9 @@
 /* One owner for stdin, the MIDI session and the published patch view. */
 #include "graph.h"
 #include "stream.h"
+#ifdef ZOIB_JACK
 #include "capture/capture.h"
+#endif
 #include "input.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -554,12 +556,14 @@ zoib_result patch_session(zoib_patch *patch, zoib_session *session)
         rc = loop(&e);
         zoib_display_destroy(e.watch.display);
     }
+#ifdef ZOIB_JACK
     if (zoib_capture_stop(e.capture)) {
         perror("audio stop");
         if (rc == ZOIB_OK) {
             rc = ZOIB_EIO;
         }
     }
+#endif
     release(&e.graph);
     free(e.params.items);
     free(e.types);

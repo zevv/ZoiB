@@ -38,7 +38,7 @@ def read(path: Path) -> bytes:
 
 
 def archive(pedal: dict[Path, bytes], pages: dict[str, bytes], portable: set[int],
-            native: Path, cli: Path, sources: list[Path]) -> Path:
+            native: Path, cli: Path, windows: Path, sources: list[Path]) -> Path:
     files = {path.relative_to(OUT): data for path, data in pedal.items()}
     if base.sha256(files[Path('sdcard') / base.FILENAME]) != base.layout.RESIDENT_SHA256:
         raise ValueError('release flash SHA-256 differs from the pinned resident image')
@@ -46,6 +46,7 @@ def archive(pedal: dict[Path, bytes], pages: dict[str, bytes], portable: set[int
         if read(path) != data:
             raise ValueError(f'{path}: changed since admission')
     files[Path('zoib')] = read(cli)
+    files[Path('zoib.exe')] = read(windows)
     files[Path('sdk/Makefile')] = read(base.ROOT / 'host/libzoib/sdk.mk')
     files[Path('sdk/include/zoib.h')] = read(base.ROOT / 'host/libzoib/include/zoib.h')
     files[Path('sdk/include/zoib_result.h')] = read(base.ROOT / 'shared/zoib_result.h')

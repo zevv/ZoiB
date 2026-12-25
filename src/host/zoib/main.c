@@ -48,8 +48,7 @@ static int timeout(struct invocation *cmd, const struct option *o, const char *v
 }
 
 static const struct option options[] = {
-    { "--dev", "<device>", MIDI_FORMAT " (ZOIB_DEV; default: first raw port)",
-      .alias = "-d", .env = "ZOIB_DEV", .parse = device },
+    { "--dev", "<device>", MIDI_DEVICE, .alias = "-d", .env = "ZOIB_DEV", .parse = device },
     { "--channel", "<n>", "Panel MIDI channel", "1", .alias = "-c", .lo = 1, .hi = 16, .parse = channel },
     { "--tries", "<n>", "Total attempts", "5", .lo = 1, .hi = 1000, .parse = tries },
     { "--timeout", "<seconds>", "Reply timeout", "0.5", .alias = "-t",
@@ -66,12 +65,18 @@ const struct command cmd_zoib = { .name = "zoib", .options = options };
 const struct command *const commands[] = {
     &cmd_ping, &cmd_status, &cmd_reset, &cmd_install,
     &cmd_midi, &cmd_sd, &cmd_panel, &cmd_patch, &cmd_nam,
-    &cmd_live, &cmd_help, &cmd_manual, NULL
+#ifdef ZOIB_JACK
+    &cmd_live,
+#endif
+    &cmd_help, &cmd_manual, NULL
 };
 
 int main(int argc, char **argv)
 {
-    platform_init();
+    if (!platform_init()) {
+        perror("platform_init");
+        return 1;
+    }
     int result = dispatch(argc - 1, argv + 1);
     if (flush_output() != ZOIB_OK && !result) {
         diagnose("stdout", ZOIB_EIO);

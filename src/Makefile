@@ -38,7 +38,7 @@ include host/Makefile
 # Never follow an output directory link into the source tree or an SD card.
 check-dirs:
 	for path in .obj ../out ../out/sdcard ../out/sdcard/zoib ../out/extras \
-	            $(SDK) $(SDK)/include $(SDK)/lib $(SDK_FILES) $(CLI) $(CLI).1 $(CLI).1.html; do \
+	            $(SDK) $(SDK)/include $(SDK)/lib $(SDK_FILES) $(CLI) $(WIN_CLI) $(CLI).1 $(CLI).1.html; do \
 	    test ! -L "$$path" || { echo "Unsafe output link: $$path" >&2; exit 1; }; \
 	done
 
@@ -49,13 +49,15 @@ endif
 endif
 clean: check-dirs
 	$(call step,CLEAN,.obj/ ../out/) rm -rf .obj $(SDK) ../out/sdcard ../out/extras
-	rm -f $(CLI) $(CLI).1 $(CLI).1.html ../out/zmod-live
+	rm -f $(CLI) $(WIN_CLI) $(CLI).1 $(CLI).1.html ../out/zmod-live
 
 help:
 	@printf '%s\n' \
-	    'make [verbose=1] [all|pedal|linux|libzoib|zoib|native|manual|man|doc|release|clean]' \
+	    'make [verbose=1] [all|pedal|linux|windows|test-windows|libzoib|zoib|native|manual|man|doc|release|clean]' \
 	    '  pedal    SD tree and extras (bfin-elf-* on PATH, ../$(FW_IMAGE))' \
 	    '  linux    Linux CLI and SDK (zlib, JACK headers; JACK optional at runtime)' \
+	    '  windows  $(WIN_CLI) ($(WIN_CC))' \
+	    '  test-windows  wine64, ../test/windows.py' \
 	    '  release  Build and verify the distribution ZIP under ../release/' \
 	    '  manual   ../doc/zoib.md' \
 	    '  man      ../out/zoib.1 ../out/zoib.1.html (ronn)' \
