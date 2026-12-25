@@ -13,5 +13,7 @@ file, out comes a `.ZNA` file you can put on SD and load on the pedal. Also
 remember that the Zoia is limited to old fashioned `8.3` style file names so
 make sure to keep your output names max 8 chars.
 
+The NAM model compiler is available online as well at https://zoib.zevv.nl/
+
 `zoib nam compile <input.nam> <output.zna>`
 
