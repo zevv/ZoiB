@@ -1,14 +1,74 @@
 #ifndef ZOIB_CLI_COMMANDS_H
 #define ZOIB_CLI_COMMANDS_H
+#include "zoib_result.h"
+#include <stddef.h>
+#include <stdio.h>
 
-enum group { PING, STATUS, RESET, INSTALL, SD, PATCH, PANEL, MIDI, NAM, LIVE };
-struct command {
-    enum group group;
-    const char *verb, *args, *summary;
-    int min, max;
-    void (*help)(void);
+struct invocation;
+struct device;
+
+struct option {
+    const char *name, *arg, *summary, *fallback, *alias, *env;
+    int repeat;
+    int lo, hi, scale;
+    /* The first choice is the default. */
+    const char *(*choice)(size_t index);
+    void (*explain)(FILE *, size_t index);
+    int (*parse)(struct invocation *, const struct option *, const char *value);
 };
 
-/* Resolve the command or handle help before opening any transport. */
-int resolve(int argc, char **argv, const struct command **out);
+/* One required operand unless optional or repeated. A repeated operand is
+ * last; repeat is the maximum count. NULL parse accepts nonempty text.
+ * Omitted optional operands call parse with index == argc for defaulting. */
+struct operand {
+    const char *name;
+    int optional, repeat;
+    int (*parse)(struct invocation *, int index);
+};
+
+enum audience { REGULAR, DEVELOPER, HIDDEN };
+enum service { SESSION, SD_CARD, LIVE_PATCH };
+struct command {
+    const char *name, *summary, *brief;
+    const char *notes, *detail, *todo;
+    enum audience audience;
+    const struct option *options;
+    const struct operand *operands;
+    const struct command *children; /* Local tables terminate with a NULL name. */
+    int (*topic)(int argc, char **argv);
+    /* The top-level command owns invocation-local storage and service policy.
+     * Reserve extra space per input token for variable-length typed arrays. */
+    size_t size, per_token;
+    enum service service;
+    int (*check)(const struct invocation *);
+    /* Neither callback for a namespace. Only connected opens a transport. */
+    int (*run)(const struct invocation *);
+    zoib_result (*connected)(struct device *, const struct invocation *);
+};
+
+struct path {
+    const struct command *parent; /* NULL except for a subcommand. */
+    const struct command *command;
+};
+
+/* --help-all selects the listing without enabling the help command's flags. */
+enum help_mode { EXECUTE = 0, HELP = 1, HELP_ALL = 2 };
+struct invocation {
+    struct path path;
+    enum help_mode help;
+    const char *device;
+    unsigned channel, attempts, timeout;
+    int verbose;
+    int argc;
+    char **argv; /* Operands only, in command-line order. */
+    void *local; /* Zeroed, private to the selected command family. */
+};
+
+extern const struct command cmd_zoib, cmd_help;
+extern const struct command *const commands[];
+const struct command *child_at(const struct command *, size_t index);
+static inline int executable(const struct command *c) { return c->run || c->connected; }
+int dispatch(int argc, char **argv);
+int number(const char *text, int lo, int hi, int *out);
+int check_commands(void);
 #endif

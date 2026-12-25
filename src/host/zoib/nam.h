@@ -10,7 +10,8 @@ struct nam_output {
     unsigned clips;
 };
 /* Return NULL on success, otherwise a diagnostic. Input is a bounded file. */
-const char *nam_compile(const uint8_t *input, size_t size, const char *name, struct nam_output *out);
+const char *nam_filename(const char *name);
+const char *nam_compile(const uint8_t *input, size_t size, struct nam_output *out);
 struct model;
 const char *nam_decode(const uint8_t *input, size_t size, const struct model *shape, double weights[NAM_PARAMS]);
 #endif

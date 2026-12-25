@@ -15,8 +15,10 @@ static zoib_result transmit(void *ctx, const uint8_t *p, size_t size)
 {
     struct stream *s = ctx;
     const struct zoib_io *io = &s->midi.io;
-    trace('>', p, size);
-    return io->send(io->context, p, size);
+    if (s->verbose) trace('>', p, size);
+    zoib_result rv = io->send(io->context, p, size);
+    s->reported = rv == ZOIB_EINVAL ? ZOIB_OK : rv;
+    return rv;
 }
 
 static zoib_result receive(void *ctx, uint8_t *p, size_t capacity, unsigned timeout,
@@ -26,13 +28,13 @@ static zoib_result receive(void *ctx, uint8_t *p, size_t capacity, unsigned time
     const struct zoib_io *io = &s->midi.io;
     size_t count = 0;
     zoib_result rv = io->receive(io->context, p, capacity, timeout, &count);
-    if (rv != ZOIB_OK) {
-        return rv;
-    }
+    /* Receive timeouts are normal while the SDK waits or retries. */
+    s->reported = rv == ZOIB_EIO ? rv : ZOIB_OK;
+    if (rv != ZOIB_OK) return rv;
     if (count == 0 || count > capacity) {
         return ZOIB_EIO;
     }
-    trace('<', p, count);
+    if (s->verbose) trace('<', p, count);
     *received = count;
     return ZOIB_OK;
 }
@@ -43,8 +45,7 @@ zoib_result stream_open(struct stream *s, const char *path, struct zoib_io *io)
     if (rv != ZOIB_OK) {
         return rv;
     }
-    *io = s->verbose ? (struct zoib_io){ .context = s, .send = transmit, .receive = receive }
-                     : s->midi.io;
+    *io = (struct zoib_io){ .context = s, .send = transmit, .receive = receive };
     io->monotonic_ms = monotonic_ms;
     io->delay_ms = delay_ms;
     return ZOIB_OK;

@@ -197,13 +197,18 @@ static void verify(const struct signals *s, const struct model *m, struct nam_ou
     out->clips = clips;
 }
 
-const char *nam_compile(const uint8_t *input, size_t size, const char *name, struct nam_output *out)
+const char *nam_filename(const char *name)
 {
     const char *p = name;
     while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
            *p == '-' || *p == '_') ++p;
     if (p == name || p-name > 8 || strlen(p) != 4 || p[0] != '.' || (p[1] | 32) != 'z' ||
         (p[2] | 32) != 'n' || (p[3] | 32) != 'a') return "expected a short filename such as MODEL.ZNA";
+    return NULL;
+}
+
+const char *nam_compile(const uint8_t *input, size_t size, struct nam_output *out)
+{
     struct model model;
     struct nam_file file = { .magic = 0x31414e5a };
     double weights[NAM_PARAMS];

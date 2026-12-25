@@ -150,7 +150,8 @@ static zoib_result fd_send(void *ctx, const uint8_t *p, size_t size)
         short events;
         rv = ready(m->fd, POLLOUT, start, 10000, &events);
         if (rv != ZOIB_OK) {
-            return rv == ZOIB_ETIMEDOUT ? rv : posix_error("MIDI write", rv);
+            if (rv == ZOIB_ETIMEDOUT) errno = ETIMEDOUT;
+            return posix_error("MIDI write", rv);
         }
         ssize_t n = m->is_socket ? send(m->fd, p, size, MSG_NOSIGNAL) : write(m->fd, p, size);
         if (n < 0 && retry_io(events)) {
@@ -282,8 +283,8 @@ static zoib_result raw_devices(struct midi *m, int verbose)
         rv = open_path(m, path);
     }
     for (int i = 0; i < count; ++i) {
-        if (!m && printf("/dev/snd/%s\n", entries[i]->d_name) < 0) {
-            rv = ZOIB_EIO;
+        if (!m && rv == ZOIB_OK && printf("/dev/snd/%s\n", entries[i]->d_name) < 0) {
+            rv = posix_error("stdout", ZOIB_EIO);
         }
         free(entries[i]);
     }
@@ -291,16 +292,9 @@ static zoib_result raw_devices(struct midi *m, int verbose)
     return rv;
 }
 
-zoib_result midi_list(const char *backend)
+zoib_result raw_midi_list(void)
 {
-    if (!strcmp(backend, MIDI_DEFAULT)) {
-        return raw_devices(NULL, 0);
-    }
-    if (!strcmp(backend, "jack")) {
-        return jack_midi_list();
-    }
-    fprintf(stderr, "error: unknown MIDI backend '%s'\n", backend);
-    return ZOIB_ENOTSUP;
+    return raw_devices(NULL, 0);
 }
 
 zoib_result midi_open(struct midi *m, const char *path, int verbose)
@@ -313,7 +307,7 @@ zoib_result midi_open(struct midi *m, const char *path, int verbose)
     }
     if (path[strcspn(path, ":/")] == ':' && strncmp(path, "unix:", 5)) {
         fprintf(stderr, "error: unknown MIDI backend in '%s'\n", path);
-        return ZOIB_ENOTSUP;
+        return ZOIB_EINVAL;
     }
     return open_path(m, path);
 }

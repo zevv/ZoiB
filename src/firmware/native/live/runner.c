@@ -6,7 +6,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>
-#include <getopt.h>
 #include <limits.h>
 #include <poll.h>
 #include <signal.h>
@@ -39,7 +38,7 @@ static int host_error(const char *action, zoib_result rc)
     return 1;
 }
 
-static int list_modules(void)
+int live_list(void)
 {
     int n;
     zoib_result rc = zhost_catalog_count(&n);
@@ -148,18 +147,13 @@ static bool number(const char *text, char **end, int max, int *out)
     return true;
 }
 
-struct setting {
-    int index;
-    int value;
-};
-
-static bool setting(const char *text, int max, struct setting *s)
+int live_setting(const char *text, int knob, struct live_setting *s)
 {
     char *end;
-    struct setting parsed;
+    struct live_setting parsed = { .knob = knob };
 
-    if (!number(text, &end, INT_MAX, &parsed.index) || *end != '=' ||
-        !number(end + 1, &end, max, &parsed.value) || *end) {
+    if (!number(text, &end, knob ? INT_MAX : ZOIA_NOPTS - 1, &parsed.index) || *end != '=' ||
+        !number(end + 1, &end, knob ? UINT16_MAX : INT_MAX, &parsed.value) || *end) {
         return false;
     }
 
@@ -169,13 +163,13 @@ static bool setting(const char *text, int max, struct setting *s)
 
 static bool command(struct live_bridge *b, const char *line)
 {
-    struct setting s;
+    struct live_setting s;
 
     if (!strcmp(line, "quit")) {
         return true;
     }
 
-    if (!strncmp(line, "knob ", 5) && setting(line + 5, UINT16_MAX, &s)) {
+    if (!strncmp(line, "knob ", 5) && live_setting(line + 5, 1, &s)) {
         zoib_result rc = live_set_knob(b, s.index, s.value);
         if (rc != ZOIB_OK) {
             host_error("knob", rc);
@@ -271,21 +265,15 @@ static int monitor(struct runner *r, int input_fd, const char *label)
 }
 
 
-static int run(struct runner *r, const char *name, const char *backend)
+const struct audio_backend *live_backend(const char *name)
+{
+    return !strcmp(name, jack_audio.name) ? &jack_audio : NULL;
+}
+
+static int run(struct runner *r, const char *name, const struct audio_backend *ops)
 {
     struct sigaction action = { .sa_handler = interrupt };
     int input_fd = fcntl(STDIN_FILENO, F_GETFD) < 0 ? -1 : STDIN_FILENO;
-    static const struct audio_backend *const builtins[] = { &jack_audio, NULL };
-    const struct audio_backend *ops = NULL;
-    for (size_t i = 0; builtins[i]; ++i) {
-        if (!strcmp(backend, builtins[i]->name)) {
-            ops = builtins[i];
-        }
-    }
-    if (!ops) {
-        fprintf(stderr, "error: unknown backend: %s\n", backend);
-        return 2;
-    }
     sigemptyset(&action.sa_mask);
     if (sigaction(SIGINT, &action, NULL) || sigaction(SIGTERM, &action, NULL)) {
         perror("sigaction");
@@ -308,122 +296,45 @@ static int run(struct runner *r, const char *name, const char *backend)
 
 /* Command line */
 
-int live(int argc, char **argv)
+int live_run(const struct live_args *args)
 {
-    static const struct option flags[] = {
-        { "backend", required_argument, NULL, 'b' },
-        { "name",   required_argument, NULL, 'n' },
-        { "option", required_argument, NULL, 'o' },
-        { "knob",   required_argument, NULL, 'k' },
-        { NULL, 0, NULL, 0 },
-    };
-
-    if (!strcmp(argv[0], "list")) {
-        return list_modules();
-    }
-
-    struct setting *knobs = calloc(argc, sizeof *knobs);
-
-    if (!knobs) {
-        perror("allocating knob overrides");
-        return 1;
-    }
-
-    const char *backend = "jack";
-    const char *name = NULL;
-    int opts[ZOIA_NOPTS];
-    int nopts = 0;
-    int nknobs = 0;
-    int result = 2;
-    int c;
-
-    for (int i = 0; i < ZOIA_NOPTS; ++i) {
-        opts[i] = -1;
-    }
-
-    while ((c = getopt_long(argc, argv, "", flags, NULL)) != -1) {
-        switch (c) {
-        case '?':  /* getopt_long already reported the error. */
-            goto done;
-        case 'b':
-            backend = optarg;
-            break;
-        case 'n':
-            if (!*optarg) {
-                goto syntax;
-            }
-
-            name = optarg;
-            break;
-        case 'o': {
-            struct setting s;
-
-            if (!setting(optarg, INT_MAX, &s) || s.index >= ZOIA_NOPTS) {
-                goto syntax;
-            }
-
-            opts[s.index] = s.value;
-            if (s.index >= nopts) {
-                nopts = s.index + 1;
-            }
-
-            break;
-        }
-        case 'k':
-            if (!setting(optarg, UINT16_MAX, &knobs[nknobs])) {
-                goto syntax;
-            }
-
-            ++nknobs;
-            break;
-        default:
-            goto syntax;
-        }
-    }
-
-    char *end;
-    int fid;
-
-    if (optind + 1 != argc || !number(argv[optind], &end, INT_MAX, &fid) || *end) {
-        goto syntax;
+    int opts[ZOIA_NOPTS], nopts = 0;
+    for (int i = 0; i < ZOIA_NOPTS; ++i) opts[i] = -1;
+    for (int i = 0; i < args->count; ++i) {
+        const struct live_setting *s = &args->settings[i];
+        if (s->knob) continue;
+        opts[s->index] = s->value;
+        if (s->index >= nopts) nopts = s->index + 1;
     }
 
     static struct runner r;
-    zoib_result rc = live_init(&r.bridge, fid, opts, nopts);
+    zoib_result rc = live_init(&r.bridge, args->fid, opts, nopts);
     if (rc != ZOIB_OK) {
-        result = host_error("create module", rc);
-        goto done;
+        host_error("create module", rc);
+        return rc == ZOIB_EINVAL ? 2 : 1;
     }
-
-    for (int i = 0; i < nknobs; ++i) {
-        rc = live_set_knob(&r.bridge, knobs[i].index, knobs[i].value);
+    int result;
+    for (int i = 0; i < args->count; ++i) {
+        const struct live_setting *s = &args->settings[i];
+        if (!s->knob) continue;
+        rc = live_set_knob(&r.bridge, s->index, s->value);
 
         if (rc != ZOIB_OK) {
-            result = host_error("knob override", rc);
+            host_error("knob override", rc);
+            result = 2;
             goto destroy;
         }
     }
 
     char default_name[32];
 
-    if (!name) {
-        snprintf(default_name, sizeof default_name, "zmod-%d", fid);
-        name = default_name;
-    }
-
-    result = run(&r, name, backend);
+    snprintf(default_name, sizeof default_name, "zmod-%d", args->fid);
+    result = run(&r, args->name ? args->name : default_name, args->backend);
 
 destroy:
     /* A failed backend close may leave callbacks using the runner and bridge. */
     if (!r.audio) {
         live_destroy(&r.bridge);
     }
-    goto done;
-
-syntax:
-    fputs("usage: zoib live run [<options>] <fid> (see zoib help live run)\n", stderr);
-
-done:
-    free(knobs);
     return result;
 }

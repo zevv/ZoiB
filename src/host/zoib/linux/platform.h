@@ -40,6 +40,20 @@ static inline const char *local_name(const char *path)
     return slash ? slash + 1 : path;
 }
 
-int live(int argc, char **argv);
+struct live_setting {
+    int knob, index, value;
+};
+
+struct live_args {
+    const struct audio_backend *backend;
+    const char *name;
+    int fid, count;
+    struct live_setting *settings;
+};
+
+const struct audio_backend *live_backend(const char *name);
+int live_setting(const char *text, int knob, struct live_setting *out);
+int live_list(void);
+int live_run(const struct live_args *args);
 
 #endif

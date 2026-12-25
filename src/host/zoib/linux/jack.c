@@ -83,10 +83,17 @@ static int process(jack_nframes_t frames, void *ctx)
     return 0;
 }
 
+static zoib_result jack_now(uint64_t *now)
+{
+    zoib_result rv = now_ms(now);
+    if (rv != ZOIB_OK) perror("JACK MIDI wait");
+    return rv;
+}
+
 static zoib_result wait_step(uint64_t start, unsigned timeout, long interval_ns)
 {
     uint64_t now;
-    zoib_result rv = now_ms(&now);
+    zoib_result rv = jack_now(&now);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -144,7 +151,7 @@ static zoib_result send_event(void *ctx, const uint8_t *p, size_t size)
         return rv;
     }
     uint64_t start;
-    rv = now_ms(&start);
+    rv = jack_now(&start);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -190,7 +197,7 @@ static zoib_result receive(void *ctx, uint8_t *p, size_t size, unsigned timeout,
         return rv;
     }
     uint64_t start;
-    rv = now_ms(&start);
+    rv = jack_now(&start);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -347,7 +354,7 @@ zoib_result jack_midi_open(struct midi *stream, const char *address)
     }
     /* Graph notifications can trail jack_connect, particularly on PipeWire. */
     uint64_t start;
-    rv = now_ms(&start);
+    rv = jack_now(&start);
     while (rv == ZOIB_OK) {
         rv = failed(m);
         if (rv == ZOIB_OK && connected(m)) {

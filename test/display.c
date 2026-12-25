@@ -11,6 +11,7 @@
 #include "internal.h"
 #include "../src/host/libzoib/display.h"
 #include "../src/host/zoib/display.h"
+#include "../src/host/zoib/stream.h"
 #include "../src/firmware/packages/service/panel/panel.c"
 
 const uint8_t fw_led_txbuf[90] = {1, 0, 7, 8}, fw_ui_handlers[16] = {42}, fw_display_txbuf[114];
@@ -97,12 +98,26 @@ static zoib_display *observer(void)
     return d;
 }
 
+static FILE *redirect(int *saved)
+{
+    FILE *f = tmpfile();
+    *saved = dup(STDOUT_FILENO);
+    assert(f && *saved >= 0 && !fflush(stdout) && dup2(fileno(f), STDOUT_FILENO) >= 0);
+    return f;
+}
+
+static void restore(FILE *f, int saved)
+{
+    assert(!fflush(stdout) && dup2(saved, STDOUT_FILENO) >= 0);
+    close(saved);
+    rewind(f);
+}
+
 static void scroll(void)
 {
     struct display_watch w = { .display = observer() };
-    FILE *f = tmpfile();
-    int saved = dup(STDOUT_FILENO);
-    assert(f && saved >= 0 && !fflush(stdout) && dup2(fileno(f), STDOUT_FILENO) >= 0);
+    int saved;
+    FILE *f = redirect(&saved);
     capture((const uint8_t[28]){0x2b, 26, 20, 0, 'L'}, 28);
     menu_block(0);
     menu_block(4);
@@ -132,9 +147,7 @@ static void scroll(void)
     select_row(4);
     assert(display_poll(&w) == ZOIB_OK);
     assert(display_poll(&w) == ZOIB_OK); /* Idle poll prints nothing. */
-    assert(!fflush(stdout) && dup2(saved, STDOUT_FILENO) >= 0);
-    close(saved);
-    rewind(f);
+    restore(f, saved);
     static const char expected[] =
         "display title \"L\" item \"c\" selected \"d\" item \"e\" item \"f\"\n"
         "display title \"L\" item \"e\" selected \"f\" item \"g\" item \"h\"\n"
@@ -155,6 +168,67 @@ static void scroll(void)
     assert(display_poll(&w) == ZOIB_EBADMSG && !w.display);
     unsigned before = requests;
     assert(display_poll(&w) == ZOIB_OK && requests == before);
+}
+
+zoib_result monotonic_ms(void *ctx, uint64_t *out)
+{
+    (void)ctx;
+    static uint64_t now;
+    *out = now;
+    now += 10;
+    return ZOIB_OK;
+}
+
+zoib_result delay_ms(void *ctx, unsigned ms)
+{
+    (void)ctx;
+    static unsigned tick;
+    assert(ms == 90);
+    switch (++tick) {
+    case 1: break; /* Unchanged. */
+    case 2: dispatch(0x77, 9); break; /* Unsupported. */
+    case 3: dispatch(0x17, 16); break; /* Incomplete. */
+    case 4: dispatch(0x13, 52); break; /* Full redraw. */
+    case 5: fault = ABSENT; break;
+    default: assert(0);
+    }
+    return ZOIB_OK;
+}
+
+static void formats(void)
+{
+    const struct display_format *snapshot = display_format("braille"), *video = display_format("y4m");
+    assert(snapshot && video && !display_format("bogus"));
+    zoib_display *d = observer();
+    int saved;
+    FILE *f = redirect(&saved);
+    fault = ABSENT;
+    assert(display_render(d, video) == ZOIB_ENOSERVICE);
+    fault = NORMAL;
+    dispatch(0x17, 16);
+    assert(display_render(d, snapshot) == ZOIB_ESTALE);
+    dispatch(0x13, 52);
+    unsigned before = requests;
+    assert(display_render(d, snapshot) == ZOIB_OK && requests == before + 1);
+    assert(display_render(d, video) == ZOIB_ENOSERVICE);
+    restore(f, saved);
+    struct zoib_frame expected;
+    assert(zoib_display_frame(d, &expected) == ZOIB_OK && expected.pixels[48][0]);
+    zoib_display_destroy(d);
+    char actual[BRAILLE_BYTES], text[BRAILLE_BYTES];
+    display_braille(&expected, text);
+    assert(fread(actual, 1, sizeof actual, f) == sizeof actual && !memcmp(actual, text, sizeof text));
+    char line[128];
+    assert(fgets(line, sizeof line, f) &&
+           !strcmp(line, "YUV4MPEG2 W128 H64 F10:1 Ip A1:1 Cmono XCOLORRANGE=FULL\n"));
+    for (unsigned i = 0; i < 5; ++i) {
+        assert(fgets(line, sizeof line, f) && !strcmp(line, "FRAME\n"));
+        for (unsigned y = 0; y < 64; ++y)
+            for (unsigned x = 0; x < 128; ++x)
+                assert(fgetc(f) == (i == 2 || i == 3 ? 0 : 255 * expected.pixels[y][x]));
+    }
+    assert(fgetc(f) == EOF && feof(f));
+    fclose(f);
 }
 
 static char frame[BRAILLE_BYTES];
@@ -397,5 +471,6 @@ int main(void)
     fault = NORMAL;
     scroll();
     braille();
+    formats();
     return 0;
 }
