@@ -152,6 +152,11 @@ class Commands(unittest.TestCase):
         page = self.device.with_name('zoib.md')
         tool = ZOIB.parents[1] / 'src/build/manual.py'
         command = [sys.executable, tool, ZOIB, page]
+        source = (ZOIB.parents[1] / 'doc/zoib.md').read_bytes()
+        page.write_bytes(source)
+        subprocess.run(command, check=True)
+        self.assertEqual(page.read_bytes(), source, 'run make -C src manual')
+
         prefix = b'prologue\n<!-- BEGIN zoib manual -->\n'
         suffix = b'<!-- END zoib manual -->\nepilogue\n'
         page.write_bytes(prefix + b'stale\n' + suffix)

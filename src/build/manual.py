@@ -1,6 +1,7 @@
 """Insert the offline CLI reference without rewriting the surrounding manual."""
 import argparse
 from pathlib import Path
+import stat
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -20,7 +21,8 @@ def render(cli: Path, source: bytes) -> bytes:
 
 
 def refresh(cli: Path, path: Path) -> None:
-    if path.parent.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+    info = path.lstat()
+    if path.parent.is_symlink() or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise ValueError(f'{path}: expected a regular file, not a link')
     source = path.read_bytes()
     page = render(cli, source)
