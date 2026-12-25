@@ -61,6 +61,8 @@ fw_display_send                0x0001eb7c  void @(unsigned cmd, unsigned size, c
 fw_delay_seconds               0x0001d0b4  void @(float seconds)
 fw_screen_turn                 0x010cd94c  void (*@)(void)
 fw_jack_turn                   0x0003772c  void @(void)
+fw_patch_list_turn             0x000382d4  void @(void)
+fw_page_list_turn              0x00035dc0  void @(void)
 fw_selected_jack               0x0111af9c  zjack_t *@
 fw_ui_handlers                 0x010cd954  void (*@[4])(void)
 fw_ui_event                    0x00081178  void @(unsigned button, int down)
@@ -91,6 +93,7 @@ fw_module_edit                 0x00035590  void @(zinst_t *inst, const zdesc_t *
 fw_inst_new                    0x0003fca4  zinst_t *@(const zdesc_t *tmpl, const uint8_t *opts, int page, int color, unsigned key, int flag)
 fw_inst_free                   0x0003fe20  void @(zinst_t *inst)
 fw_inst_preview                0x00080c34  void @(uint8_t *opts, const zdesc_t *tmpl, int arg)
+fw_edit_active                 0x00040854  int @(void)
 fw_edit_commit                 0x00040c3c  void @(void)
 fw_edit_draw                   0x00035370  void @(void)
 fw_patch_load_module           0x000402e4  unsigned @(zinst_t **, unsigned *, uint8_t *)

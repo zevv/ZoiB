@@ -332,13 +332,6 @@ int patch_readable(void)
            !fw_sort_index && !fw_ui_blocked();
 }
 
-static int patch_ready(void)
-{
-    /* Writes and file transfers remain grid-only. */
-    return patch_readable() && fw_ui_handlers[0] == (void (*)(void))fw_ui_key_press &&
-           fw_screen_turn != fw_jack_turn;
-}
-
 static void copy_name(word *dst, const char *src)
 {
     for (word i = 0; i < 15 && src[i]; ++i) {
@@ -351,7 +344,9 @@ static zoib_result capture(word *image)
     if (!image) {
         return ZOIB_EINVAL;
     }
-    if (!patch_ready()) {
+    /* Whole-patch transfers still require the grid. */
+    if (!patch_readable() || fw_ui_handlers[0] != (void (*)(void))fw_ui_key_press ||
+        fw_screen_turn == fw_jack_turn) {
         return ZOIB_EBUSY;
     }
 
@@ -698,12 +693,25 @@ static zoib_result replace(word *image, word words, int *pending)
     return status(pending);
 }
 
+/* List cursors don't borrow graph objects. A selected jack also survives
+ * an insertion or connection. Otherwise refresh the grid after the edit. */
+static int keep_screen(const struct zpatch_edit *change)
+{
+    if (fw_screen_turn == fw_jack_turn) {
+        return change->op == ZPATCH_INSERT || change->op == ZPATCH_CONNECT;
+    }
+    return fw_screen_turn == fw_patch_list_turn || fw_screen_turn == fw_page_list_turn;
+}
+
 static zoib_result edit(const struct zpatch_edit *change, int *pending)
 {
     if (!change || !pending) {
         return ZOIB_EINVAL;
     }
-    if (!patch_ready()) {
+    /* The stock option editor retains live jacks for BACK until Done or
+     * cancel. Do not invalidate that snapshot. Merely browsing is fine.
+     * patch_mutate's scan checks graph stability and revision. */
+    if (fw_edit_active()) {
         return ZOIB_EBUSY;
     }
 
@@ -719,8 +727,9 @@ static zoib_result edit(const struct zpatch_edit *change, int *pending)
     job.pending = next;
     fw_clear_undo(); /* historical locations may no longer be valid */
     if (next) {
+        /* Retire panel callbacks before a jack or cable can disappear. */
         fw_screen_set(0, 0, 0, 0, 0, 0);
-    } else {
+    } else if (!keep_screen(change)) {
         fw_show_patch(job.slot, 0);
     }
 
@@ -891,7 +900,7 @@ static zoib_result param(const struct zpatch_address *address, const struct zpat
     if (!address || !out) {
         return ZOIB_EINVAL;
     }
-    if (change ? !patch_ready() : !patch_readable()) {
+    if (!patch_readable()) {
         return ZOIB_EBUSY;
     }
     if (change && change->revision) {
