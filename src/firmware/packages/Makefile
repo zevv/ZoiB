@@ -19,18 +19,16 @@ PROXY_OBJS := $(call objects,$(PACKAGE),$(PROXY_SRC))
 BASE_OBJS := $(call objects,$(PACKAGE),$(addprefix $(system)/zbase/,$(sources)))
 BOOTSTRAP := $(call objects,$(PACKAGE),$(addprefix $(system)/zbase/,$(bootstrap)))
 
-# Common module bindings. Each asset user links its own reader, not the SDMIDI service.
+# Asset users share the runtime filesystem, not the SDMIDI protocol.
 MODULE_ADAPTER := $(PACKAGE)/$(module)/sd_module.o
 TIME_ADAPTER := $(PACKAGE)/$(module)/sd_time.o $(PACKAGE)/$(module)/sd_clock.o
 MODULE_TIME := $(PACKAGE)/$(module)/libztime.a
 ASSET := $(PACKAGE)/$(module)/sd_asset.o
-FS := $(PACKAGE)/$(service)/sdmidi/fs.o
 include firmware/packages/module/Makefile
 
 PACKAGE_CODE := $(MONITOR) $(PANEL) $(SDMIDI) $(PATCHMID) $(PATCH) $(BASE_OBJS) \
                 $(MODULE_OBJS) $(ADAPTER_OBJS) $(ASSET)
 PACKAGE_OBJS := $(PACKAGE_CODE) $(BOOTSTRAP) $(MODULE_ADAPTER) $(TIME_ADAPTER)
-$(ASSET): private BFIN_CFLAGS += -Ifirmware/packages/service/sdmidi
 $(BOOTSTRAP) $(MODULE_ADAPTER): private BFIN_CFLAGS += -Ifirmware/boot
 # Only ZPK inputs have their writable tail zeroed by the loader. Retain the
 # interface types and prevent jump tables from introducing ABS32 in TEXT.

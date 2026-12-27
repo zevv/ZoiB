@@ -40,11 +40,10 @@ $(core) $(asm) $(aux): private module_flags := -I$(dir)
 asset_obj :=
 ifeq ($(assets),yes)
 asset_obj := $(ASSET)
-$(aux): private module_flags += -I$(service)/sdmidi
 endif
 
 # The time archive must be last. Only referenced wrappers introduce imports.
-$(elf): $(MODULE_ADAPTER) $(core) $(aux) $(asm) $(asset_obj) $(if $(asset_obj),$(FS)) $(MODULE_TIME) | $(elf:.elf=.ok)
+$(elf): $(MODULE_ADAPTER) $(core) $(aux) $(asm) $(asset_obj) $(MODULE_TIME) | $(elf:.elf=.ok)
 $(elf:.elf=.ok): $(core) $(asm) $(aux) $(asset_obj)
 $(elf:.elf=.ok): private dsp := $(core) $(asm)
 $(elf:.elf=.ok): private support := $(aux) $(asset_obj)

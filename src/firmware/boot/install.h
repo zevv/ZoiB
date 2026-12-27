@@ -3,10 +3,12 @@
 #include "interfaces.h"
 #include "zinstall.h"
 #include "zsched.h"
+#include "zfs.h"
 
 struct zoib_runtime_exports {
     struct zoib_INSTALL_v4 install;
     struct zoib_SCHED_v1 sched;
+    struct zoib_SDFS_v1 fs;
 };
 extern struct zoib_runtime_exports zoib_exports;
 extern const uint8_t zoib_load_base[];

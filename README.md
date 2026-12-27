@@ -24,8 +24,8 @@ time so updates do not break patches with every new version.
 I have been publishing and maintaining open source projects for ages, but like
 so many others I am no longer enjoying the process anymore these days. To avoid
 mass inrush of llm generated cruft, I have decided not to take pull requests on
-this repo for now. I'm happy to discuss the source and answer questions through
-GH issues though.
+this repo for now. I'm happy to discuss bugs, features and ideas and answer
+questions through GH issues though, or find me on the ZOIA discord.
 
 
 [Quickstart and documentation](doc/README.md) -

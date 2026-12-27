@@ -4,12 +4,13 @@
 #include "zasset.h"
 #include "zstem.h"
 #include "zoia.h"
-#include "fs.h"
+#include "zfs.h"
 #include "zmod.h"
 #include "zpackage.h"
 #include "zsched.h"
 
 const struct zoib_SCHED_v1 *asset_sched ZOIB_IMPORTS;
+const struct zoib_SDFS_v1 *asset_fs ZOIB_IMPORTS;
 ZOIB_ASSERT(1 + ZSTEM_BYTES == ZMOD_ID_BYTE, asset_option_layout);
 
 enum phase { IDLE, WATCH, OPEN, WAIT_OPEN, READ, WAIT_READ, CLOSE, WAIT_CLOSE, BUILD, STOPPED };
@@ -104,7 +105,7 @@ static void poll_io(void)
 {
     unsigned n;
     int done;
-    zoib_result result = zsd_fs_poll(&n, &done);
+    zoib_result result = asset_fs->poll(&job, &n, &done);
     if (result != ZOIB_OK) {
         finish(job.phase == WAIT_OPEN ? result : ZOIB_EQUARANTINED);
         return;
@@ -148,16 +149,16 @@ static void advance(struct zsched_work *item)
         break;
     case OPEN:
         if (!current()) finish(ZOIB_OK);
-        else start_io(zsd_fs_open(job.name, ZSD_FS_READ), WAIT_OPEN);
+        else start_io(asset_fs->open(&job, job.name, ZSD_FS_READ), WAIT_OPEN);
         break;
     case READ:
         if (!current()) {
             job.valid = 0; /* Back during close cannot resurrect a skipped read. */
             enter(CLOSE);
-        } else start_io(zsd_fs_read(0, job.buffer, job.bytes), WAIT_READ);
+        } else start_io(asset_fs->read(&job, 0, job.buffer, job.bytes), WAIT_READ);
         break;
     case CLOSE:
-        start_io(zsd_fs_close(), WAIT_CLOSE);
+        start_io(asset_fs->close(&job), WAIT_CLOSE);
         break;
     case WAIT_OPEN:
     case WAIT_READ:

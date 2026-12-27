@@ -42,7 +42,7 @@ Work in progress, might or might not work for you. Expect these to change or bre
 
 ## The Ugly
 
-Experiments, Work in progress, but might not build, might not work, might eat your DPS
+Experiments and work in progress, but might not build, might not work, might eat your DSP.
 
 ### Modules
 

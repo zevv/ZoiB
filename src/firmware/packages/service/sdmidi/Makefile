@@ -1,1 +1,1 @@
-sources := service.c fs.c
+sources := service.c

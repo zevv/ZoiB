@@ -1,7 +1,7 @@
 /* Read-only list of prepared captures. The sampler browser filters for WAVs. */
 #include "nam.h"
 #include "zoia.h"
-#include "fs.h"
+#include "zfs.h"
 #include "zsched.h"
 #include "zstem.h"
 
@@ -135,10 +135,10 @@ static void scan(struct zsched_work *item)
     zoib_result r;
     if (!picker.pending) {
         if (picker.cancelled) { resume(0); return; }
-        r = zsd_fs_list(0, picker.files, MAX_FILES+1);
+        r = asset_fs->list(&picker, 0, picker.files, MAX_FILES+1);
         picker.pending = r == ZOIB_OK;
     } else {
-        r = zsd_fs_poll(&n, &done);
+        r = asset_fs->poll(&picker, &n, &done);
     }
     if (r == ZOIB_OK && !done) {
         if (asset_sched->arm_at(item, 0) != ZOIB_OK) {

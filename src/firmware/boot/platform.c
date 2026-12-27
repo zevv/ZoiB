@@ -2,6 +2,7 @@
 
 #include "stage1.h"
 #include "zoib_sched.h"
+#include "fs.h"
 
 static uint32_t irq_save(void)
 {
@@ -38,33 +39,37 @@ void zoib_sched_poll(void)
 {
     fw_main_poll();
     zoib_sched_dispatch();
+    zsd_recover();
 }
 
-zoib_result zoib_sched_enable(void)
+/* Foreground only. Each site is guarded once and stays installed until reboot. */
+static zoib_result enable(int *enabled, const uint16_t *site, address_t original, address_t replacement)
 {
-    /* Enable is foreground-only; success lasts until reboot. Stage 1
-     * stores explicit zero initializers in DATA, not BSS. */
-    static int enabled = 0;
-    if (enabled) {
-        return ZOIB_OK;
-    }
-
-    /* Blackfin words form one trusted CALL record for the outer poll site.
-     * Other callers of fw_main_poll remain untouched. */
-    static const uint32_t record[] = {
-        (address_t)fw_hook_main_poll, (address_t)fw_main_poll, 0, ZPK_NO_TRAMP,
-    };
-    static const struct zoib_hooks hook = {
-        .records = (const uint8_t *)record,
-        .base = (address_t)zoib_sched_poll,
-        .count = 1,
+    if (*enabled) return ZOIB_OK;
+    const uint32_t record[] = { (address_t)site, original, 0, ZPK_NO_TRAMP };
+    const struct zoib_hooks hook = {
+        .records = (const uint8_t *)record, .base = replacement, .count = 1,
     };
 
     const uint32_t mask = irq_save();
     const zoib_result rv = zoib_hooks_apply_locked(&hook, zoib_sync_code);
     if (rv == ZOIB_OK) {
-        enabled = 1;
+        *enabled = 1;
     }
     irq_restore(mask);
     return rv;
+}
+
+zoib_result zoib_sched_enable(void)
+{
+    static int enabled = 0;
+    return enable(&enabled, fw_hook_main_poll, (address_t)fw_main_poll, (address_t)zoib_sched_poll);
+}
+
+zoib_result zsd_watch(void)
+{
+    static int enabled = 0;
+    zoib_result r = zoib_sched_enable();
+    if (r != ZOIB_OK) return r;
+    return enable(&enabled, fw_hook_sd_removed, (address_t)fw_sd_abort, (address_t)zsd_removed);
 }

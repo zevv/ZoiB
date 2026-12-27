@@ -3,11 +3,12 @@
 #include "service.h"
 #include "wire/zbytes.h"
 #include "zpackage.h"
-#include "fs.h"
+#include "zfs.h"
 
 ZOIB_QUALITY(ZOIB_BAD);
 
 const struct zoib_MIDI_v2 *zsd_midi ZOIB_IMPORTS;
+const struct zoib_SDFS_v1 *zsd_fs ZOIB_IMPORTS;
 
 ZOIB_ASSERT(ZSD_NAME_SIZE == ZSD_FS_NAME_SIZE && ZSD_MAX_SIZE == ZSD_FS_MAX_SIZE, zsd_fs_limits);
 ZOIB_ASSERT(2 + 6 + ZSD_FRAGMENT <= ZL_MAX_PAYLOAD, zsd_data_request_fit);
@@ -156,12 +157,12 @@ static zoib_result poll(uint8_t *p, unsigned *reply_length)
         }
 
         const uint8_t *chunk = s.encoded == s.length ? encoded_chunk : raw_chunk;
-        return start(p, reply_length, WRITING, zsd_fs_write(chunk, s.length));
+        return start(p, reply_length, WRITING, zsd_fs->write(&s, chunk, s.length));
     }
 
     unsigned value;
     int finished;
-    zoib_result rv = zsd_fs_poll(&value, &finished);
+    zoib_result rv = zsd_fs->poll(&s, &value, &finished);
     if (rv != ZOIB_OK) {
         s.phase = phase == CLOSING || rv == ZOIB_EQUARANTINED ? DEAD : IDLE;
         if (phase == WRITING) {
@@ -389,14 +390,14 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
         name[len] = 0;
         copy((uint8_t *)s.name, (const uint8_t *)name, len + 1);
         return start(p, reply_length, op == ZSD_OPEN_R ? OPENING_R : OPENING_WRITE,
-                     zsd_fs_open(s.name, op == ZSD_OPEN_R   ? ZSD_FS_READ
-                                         : op == ZSD_OPEN_X ? ZSD_FS_CREATE
-                                                            : ZSD_FS_TRUNCATE));
+                     zsd_fs->open(&s, s.name, op == ZSD_OPEN_R   ? ZSD_FS_READ
+                                              : op == ZSD_OPEN_X ? ZSD_FS_CREATE
+                                                                 : ZSD_FS_TRUNCATE));
     }
     case ZSD_LIST:
-        return start(p, reply_length, LISTING, zsd_fs_list(zget_le(a, 2), s.entries, ZSD_PAGE));
+        return start(p, reply_length, LISTING, zsd_fs->list(&s, zget_le(a, 2), s.entries, ZSD_PAGE));
     case ZSD_CLOSE:
-        return start(p, reply_length, CLOSING, zsd_fs_close());
+        return start(p, reply_length, CLOSING, zsd_fs->close(&s));
     case ZSD_READ: {
         unsigned count = zget_le(a + 8, 2);
 
@@ -413,7 +414,7 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
         }
 
         s.length = count;
-        return start(p, reply_length, READING, zsd_fs_read(s.position, raw_chunk, count));
+        return start(p, reply_length, READING, zsd_fs->read(&s, s.position, raw_chunk, count));
     }
     case ZSD_WRITE_BEGIN: {
         unsigned raw = zget_le(a + 8, 2);

@@ -1,6 +1,7 @@
 /* One foreground writer. Only active generations are linked; nothing is freed. */
 
 #include "install.h"
+#include "fs.h"
 #include "zoib_sched.h"
 
 extern const uint8_t zoib_mutable[];
@@ -496,5 +497,13 @@ struct zoib_runtime_exports zoib_exports ZOIB_EXPORTS = {
         .now = zoib_clock_now,
         .arm_at = zoib_sched_arm_at,
         .cancel = zoib_sched_cancel,
+    },
+    .fs = {
+        .list = zsd_fs_list,
+        .open = zsd_fs_open,
+        .read = zsd_fs_read,
+        .write = zsd_fs_write,
+        .close = zsd_fs_close,
+        .poll = zsd_fs_poll,
     },
 };

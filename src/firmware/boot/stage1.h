@@ -5,7 +5,7 @@
 
 /* ZBX (including its stage0 header) starts at ZOIB_BASE and must fit
  * this partition. Stage0's envelope and its 64 KiB read limit are unchanged. */
-#define ZOIB_ZBX_SIZE       0x4000
+#define ZOIB_ZBX_SIZE       0x5000
 #define ZOIB_LOAD_ALIGN     32
 #define ZOIB_NODE_BYTES     8
 #define ZOIB_END           (ZOIB_BASE + ZOIB_CAPACITY)

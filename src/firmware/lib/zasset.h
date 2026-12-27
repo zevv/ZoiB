@@ -19,6 +19,7 @@ struct asset_format {
 };
 extern const struct asset_format asset_format;
 extern const struct zoib_SCHED_v1 *asset_sched;
+extern const struct zoib_SDFS_v1 *asset_fs;
 zoib_result asset_attach(zinst_t *inst, volatile int *status);
 void asset_detach(zinst_t *inst);
 /* Optional during step, after copying the last byte needed from the file. */

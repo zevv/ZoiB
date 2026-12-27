@@ -135,6 +135,8 @@ all the functionaltiy of the ZoiB firmware. This includes things like
 - Pre-cooking impulse response files for the convolution module, and NANv2
   module files for the NAN module.
 
+See the zoib command line tool doc [here](zoib.md)
+
 All of the functionality of the command line tool is exposed through `libzoib`,
 thie host-side library. If you want to integrate ZOiB support in your app, you
 might want to consider linking this in instead of implementing the MIDI
@@ -151,3 +153,4 @@ and are certain to be changed, deleted, removed, etc. This is all in the *very*
 early development phase. Expeect nothing to be the same tomorrow.
 
 [Packages](packages/README.md)
+[Zoib](doc/zoib.md)

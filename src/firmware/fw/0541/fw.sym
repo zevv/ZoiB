@@ -28,6 +28,10 @@ fw_dma4_irq_status             0xffc00d28  volatile unsigned short @
 fw_portf                       0xffc00700  volatile unsigned short @
 fw_sd_sector                   0x0001fbf8  void @(unsigned, void *, void (*)(void))
 fw_sd_abort                    0x0001ee20  void @(unsigned)
+fw_hook_sd_removed             0x000202d8  const uint16_t @[2]
+fw_sd_init                     0x00020300  void @(unsigned, unsigned)
+fw_fs_mount                    0x000123e8  void @(void)
+fw_fs_unmount                  0x00012968  void @(void)
 fw_cluster_lba                 0x00011814  unsigned @(unsigned)
 fw_next_cluster                0x0001185c  unsigned @(unsigned)
 fw_root_dir                    0x00011eec  struct fw_dir *@(void)

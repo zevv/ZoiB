@@ -107,7 +107,7 @@ def render(packages: dict[str, LinkedPackage], providers: dict[str, str], pedal_
     introductions = {
         Quality.GOOD: 'These are good enough for daily use, should more-or-less stable, recommended.',
         Quality.BAD: 'Work in progress, might or might not work for you. Expect these to change or break in the future.',
-        Quality.UGLY: 'Experiments, Work in progress, but might not build, might not work, might eat your DPS',
+        Quality.UGLY: 'Experiments and work in progress, but might not build, might not work, might eat your DSP.',
     }
     index = ['# ZoiB packages', '', 'To install a Bad or Ugly package, copy it from `extras/` into `/ZOIB/` on the SD card.', '']
     for grade, groups in links.items():
