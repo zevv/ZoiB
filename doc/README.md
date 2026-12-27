@@ -119,21 +119,26 @@ copy the ZoiB files on your SD card so the firmware can find them.
 
 ## The Zoib tool
 
-This is somewhat more advanced stuff: the extra firmware bits for the pedal come in
-their own package format; the basic packages for new modules are on the sdcard
-in the default release, but a few more are available; you can copy those to SD to get
-some more functionality from your box.
 
-Things you can do with these packages:
+Zoib comes with a command line tool that allows you to do some more advanced
+things: it's one binary with a git-like interface of subcommands that exposes
+all the functionaltiy of the ZoiB firmware. This includes things like
 
-- loading and saving of the current patch over MIDI
-- live editing of the foreground patch: insert, delete modules, change params,
-  connect, etc
-- (limited) SD card read/write over MIDI
+- Loading and saving patches over MIDI
 
-For controlling the box, use the supplied [`zoib`](zoib.md) command line tool, or if you
-want to write your own tooling, the lib/headers from the release. Documentation
-of this is mostly incomplete at this time.
+- Live editing of patches: insert, delete, move modules, tweak params,
+  connections, etc.
+
+- Read and write files on SD card (currently limited to the `\zoib` directory
+  for safety reasons)
+
+- Pre-cooking impulse response files for the convolution module, and NANv2
+  module files for the NAN module.
+
+All of the functionality of the command line tool is exposed through `libzoib`,
+thie host-side library. If you want to integrate ZOiB support in your app, you
+might want to consider linking this in instead of implementing the MIDI
+protocol yourself.
 
 For AI afficiandos: point your agent at `zoib patch --help` to allow your LLM
 to live interact with the Zoia, build and edit patches on demand.
