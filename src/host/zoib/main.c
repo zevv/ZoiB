@@ -59,12 +59,12 @@ static const struct option options[] = {
 };
 
 extern const struct command cmd_ping, cmd_status, cmd_reset, cmd_install;
-extern const struct command cmd_midi, cmd_sd, cmd_panel, cmd_patch, cmd_nam, cmd_live, cmd_manual;
+extern const struct command cmd_midi, cmd_sd, cmd_panel, cmd_patch, cmd_nam, cmd_ir, cmd_live, cmd_manual;
 
 const struct command cmd_zoib = { .name = "zoib", .options = options };
 const struct command *const commands[] = {
     &cmd_ping, &cmd_status, &cmd_reset, &cmd_install,
-    &cmd_midi, &cmd_sd, &cmd_panel, &cmd_patch, &cmd_nam,
+    &cmd_midi, &cmd_sd, &cmd_panel, &cmd_patch, &cmd_nam, &cmd_ir,
 #ifdef ZOIB_JACK
     &cmd_live,
 #endif

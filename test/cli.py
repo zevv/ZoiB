@@ -50,7 +50,7 @@ class Commands(unittest.TestCase):
                     self.assertEqual(self.help(*path, flag), expected)
                 if len(path) == 2:
                     self.assertEqual(self.help(path[0], 'help', path[1]), expected)
-        for group in ('panel', 'midi', 'sd', 'nam', 'live'):
+        for group in ('panel', 'midi', 'sd', 'nam', 'ir', 'live'):
             self.assertEqual(self.help(group), self.help(group, '-h'))
         self.assertEqual(self.help('patch', 'help', 'connect'), self.help('help', 'patch', 'connect'))
         self.assertEqual(self.help('patch', 'help', 'oscillator', 'fm-in=on'),

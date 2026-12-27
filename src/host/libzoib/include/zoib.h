@@ -190,6 +190,41 @@ ZOIB_API zoib_result zoib_sd_put(zoib_sd *, const char *name, const void *buffer
                                  int replace, size_t *acknowledged);
 
 
+/* IR: impulse response files
+ * ======================================================================== */
+
+/* Local, no session. Cook one complete WAV file into a ZIR1 file for the
+ * IR Room module. Input: integer PCM 16, 24 or 32 bit or float 32 bit,
+ * 8..192 kHz, at most 30 s. Mono feeds both sides. Of more channels only
+ * the first two are used. Output: 48 kHz stereo, at most 4 s, scaled to
+ * unity loudness gain: a pinking filter (about -3 dB/octave) and BS.1770
+ * K-weighting give the same energy, mean of both channels, as for a unit
+ * impulse. gain is that scale factor in dB.
+ *
+ * The noise floor rule works on 10 ms energy windows of the 48 kHz
+ * response. Digital silence at the end is ignored. The floor is the median
+ * level after the smoothed envelope first comes within 3 dB of it, from
+ * the last quarter of the decay and refined. knee is the first frame of
+ * that floor. Only a floor at least 30 dB under the loudest window, at least
+ * 250 ms long and falling at most a quarter as fast as the decay before it
+ * (and at most 10 dB/s) counts. A cut or limited response ends with a 50 ms
+ * fade. floor is in dB relative to the loudest window, valid if knee != 0.
+ *
+ * ZOIB_EBADMSG: malformed WAV. ZOIB_ENOTSUP: format, rate or length not
+ * supported, or silent. ZOIB_ELIMIT: input over ZOIB_IR_WAV_LIMIT or
+ * capacity under the result size; ZOIB_IR_FILE_LIMIT is always enough. */
+#define ZOIB_IR_WAV_LIMIT (64u * 1024 * 1024)
+#define ZOIB_IR_FILE_LIMIT (16u + 4u * 48000 * 8)
+struct zoib_ir_info {
+    uint32_t rate, channels, frames; /* source */
+    uint32_t length, knee;           /* 48 kHz frames; knee 0: no floor */
+    int cut;                         /* 1: the result ends at knee */
+    double floor, gain;
+};
+ZOIB_API zoib_result zoib_ir_cook(const struct zoib_blob *wav, void *out, size_t capacity,
+                                  size_t *size, struct zoib_ir_info *info);
+
+
 /* PATCHMID: live patches
  * ======================================================================== */
 

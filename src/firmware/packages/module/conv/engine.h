@@ -1,5 +1,7 @@
 /* Two-tier overlap-save. Per callback and tier: one 512-point FFT tile
- * and a strip of complex products. Give the cheaper columns more bins. */
+ * and a strip of complex products. Give the cheaper columns more bins.
+ * The forward FFT is DIF, the inverse DIT. X, H and the sums stay in
+ * bit-reversed transform order: no permutation in the audio path. */
 #ifndef CONV_ENGINE_H
 #define CONV_ENGINE_H
 
@@ -27,7 +29,7 @@ struct tier {
     int xe[PARTS], he[2][PARTS];
     int input_shift, pack_shift, product_exp, inverse_shift, output_shift;
     unsigned previous, current, peak, bound;
-    uint16_t *reverse;
+    uint16_t *reverse, *partner;
     wide *a, *forward[2], *out, *sums[2];
     packed *x;
     packed *h[2];
@@ -36,7 +38,7 @@ struct tier {
 #define STORAGE(b, p) struct { \
     wide a[2*(b)], forward[2][(b)+1], out[2*(b)], sums[2][2*(b)]; \
     packed x[(p)*((b)+1)], h[2][(p)*((b)+1)]; \
-    uint16_t reverse[2*(b)]; \
+    uint16_t reverse[2*(b)], partner[b]; \
 }
 struct engine {
     struct scratch *fast;
@@ -69,6 +71,10 @@ static void configure_tier(struct tier *d, int b, int count)
     d->reverse[0] = 0;
     for (int k = 1; k < 2*b; ++k)
         d->reverse[k] = (d->reverse[k >> 1] >> 1) + (k & 1)*b;
+    /* Bin N-k of the bin at even position 2q sits at an odd position. */
+    d->partner[0] = 0;
+    for (int q = 1; q < b; ++q)
+        d->partner[q] = d->reverse[(2*b - d->reverse[2*q]) & (2*b-1)];
     for (int j = 0; j < count; ++j)
         d->xe[j] = ZERO_EXP;
     d->product_exp = 2*ZERO_EXP;
@@ -83,7 +89,7 @@ static void configure(struct engine *e, int frames)
 {
 #define BIND(s) (struct tier){ .a = (s).a, .forward = {(s).forward[0], (s).forward[1]}, \
     .sums = {(s).sums[0], (s).sums[1]}, \
-    .out = (s).out, .x = (s).x, .h = {(s).h[0], (s).h[1]}, .reverse = (s).reverse }
+    .out = (s).out, .x = (s).x, .h = {(s).h[0], (s).h[1]}, .reverse = (s).reverse, .partner = (s).partner }
     e->head = BIND(e->early);
     e->tail = BIND(e->late);
 #undef BIND
@@ -137,36 +143,70 @@ static int prepare(struct engine *e, const struct room_ir *ir)
     for (int k = 0; k <= d->b; ++k)
         peak |= magnitude(d->a[k].r) | magnitude(d->a[k].i);
     int s = positive(bits(peak)-15);
-    compress_spectrum(d->a, d->h[c] + j*(d->b+1), d->b+1, s);
+    /* Store positive bins in transform order: position 2q holds bin reverse[2q]. */
+    for (int q = 0; q <= d->b; ++q)
+        compress_spectrum(d->a + (q < d->b ? d->reverse[2*q] : d->b), d->h[c] + j*(d->b+1) + q, 1, s);
     d->he[c][j] = peak ? s+r+ir->shift-31 : ZERO_EXP;
     return ++e->prepared == 2u*(e->head.count + e->tail.count);
 }
 
-/* First nine stages are independent rows. Gather directly into L1 in
- * bit-reversed order; write the row once, not once per butterfly stage. */
-static void rows(struct engine *e, struct tier *d, int k, int inverse, unsigned t)
+/* Forward, wide strides first: contiguous strips straight from the input. */
+static void forward_columns(struct engine *e, struct tier *d, int index, unsigned t)
+{
+    int rows = 2*d->b/TILE, width = (TILE*TILE) >> d->lg, offset = index*width;
+    wide *a = e->fast->a;
+    unsigned start = t - 2*d->b + offset;
+    for (int i = 0; i < rows; ++i)
+        for (int j = 0; j < width; ++j)
+            a[i*width+j] = (wide){e->input[(start+i*TILE+j) & (4*TAIL-1)] >> d->input_shift, 0};
+    for (int h = rows/2; h; h /= 2)
+        for (int i = 0; i < rows; i += 2*h)
+            for (int j = 0; j < h; ++j)
+                span_dif(a+(i+j)*width, a+(i+j+h)*width, e->w+(h+j)*TILE+offset, width);
+    for (int i = 0; i < rows; ++i)
+        for (int j = 0; j < width; ++j)
+            d->a[i*TILE+offset+j] = a[i*width+j];
+}
+
+/* Forward, last nine stages in one tile. Even positions are the positive
+ * bins; position 1 is Nyquist. The last stage is folded into the copy. */
+static void forward_rows(struct engine *e, struct tier *d, int k, unsigned t)
 {
     wide *a = e->fast->a;
-    const uint16_t *rev = d->reverse + k;
-    if (inverse) {
-        const wide *y = d->sums[((t >> (d->lg-1)) & 1)^1];
-        int s = d->inverse_shift;
-        for (int j = 0; j < TILE; ++j) {
-            wide v = y[rev[j]];
-            a[j] = (wide){v.r >> s, v.i >> s};
-        }
-    } else {
-        unsigned start = t - 2*d->b;
-        for (int j = 0; j < TILE; ++j)
-            a[j] = (wide){e->input[(start+rev[j]) & (4*TAIL-1)] >> d->input_shift, 0};
+    for (int j = 0; j < TILE; ++j) a[j] = d->a[k+j];
+    for (int h = TILE/2; h > 1; h /= 2)
+        for (int i = 0; i < TILE; i += 2*h)
+            span_dif(a+i, a+i+h, e->fast->w+h, h);
+    wide *forward = d->forward[(t >> (d->lg-1)) & 1];
+    unsigned peak = d->peak;
+    for (int j = 0; j < TILE/2; ++j) {
+        wide v = {a[2*j].r + a[2*j+1].r, a[2*j].i + a[2*j+1].i};
+        forward[k/2+j] = v;
+        peak |= magnitude(v.r) | magnitude(v.i);
     }
+    if (!k) {
+        wide v = {a[0].r - a[1].r, a[0].i - a[1].i};
+        forward[d->b] = v;
+        peak |= magnitude(v.r) | magnitude(v.i);
+    }
+    d->peak = peak;
+}
+
+/* Inverse, first nine stages: the sums are already in bit-reversed order. */
+static void inverse_rows(struct engine *e, struct tier *d, int k, unsigned t)
+{
+    wide *a = e->fast->a;
+    const wide *y = d->sums[((t >> (d->lg-1)) & 1)^1] + k;
+    int s = d->inverse_shift;
+    for (int j = 0; j < TILE; ++j)
+        a[j] = (wide){y[j].r >> s, y[j].i >> s};
     for (int h = 1; h < TILE; h *= 2) butterflies(a, TILE/2, h, e->fast->w);
     for (int j = 0; j < TILE; ++j) d->a[k+j] = a[j];
 }
 
 /* Remaining stages work down columns, in strips wide enough for a cache
  * line. Only retain positive frequencies or the valid overlap-save half. */
-static void columns(struct engine *e, struct tier *d, int index, int inverse, unsigned t)
+static void inverse_columns(struct engine *e, struct tier *d, int index, unsigned t)
 {
     int rows = 2*d->b/TILE, width = (TILE*TILE) >> d->lg, offset = index*width;
     wide *a = e->fast->a;
@@ -177,29 +217,13 @@ static void columns(struct engine *e, struct tier *d, int index, int inverse, un
         for (int i = 0; i < rows; i += 2*h)
             for (int j = 0; j < h; ++j)
                 span(a+(i+j)*width, a+(i+j+h)*width, e->w+(h+j)*TILE+offset, width);
-    if (inverse) {
-        int s = d->output_shift;
-        wide *out = d->out + ((t+d->b) & (2*d->b-1));
-        for (int i = 0; i < rows/2; ++i)
-            for (int j = 0; j < width; ++j) {
-                wide v = a[TILE/2+i*width+j];
-                out[i*TILE+offset+j] = (wide){zf_shl(v.r,s), zf_shl(-v.i,s)};
-            }
-    } else {
-        wide *forward = d->forward[(t >> (d->lg-1)) & 1];
-        unsigned peak = d->peak;
-        for (int i = 0; i < rows/2; ++i)
-            for (int j = 0; j < width; ++j) {
-                wide v = a[i*width+j];
-                forward[i*TILE+offset+j] = v;
-                peak |= magnitude(v.r) | magnitude(v.i);
-            }
-        if (!offset) {
-            forward[d->b] = a[TILE/2];
-            peak |= magnitude(a[TILE/2].r);
+    int s = d->output_shift;
+    wide *out = d->out + ((t+d->b) & (2*d->b-1));
+    for (int i = 0; i < rows/2; ++i)
+        for (int j = 0; j < width; ++j) {
+            wide v = a[TILE/2+i*width+j];
+            out[i*TILE+offset+j] = (wide){zf_shl(v.r,s), zf_shl(-v.i,s)};
         }
-        d->peak = peak;
-    }
 }
 
 /* Latch previous job's inverse scaling, then start a full hop of MACs.
@@ -244,14 +268,15 @@ static void products(struct engine *e, struct tier *d, int k, int n, int bank)
     for (int j = 0; j < n; ++j) {
         bound += (magnitude(l[j].r) + magnitude(l[j].i)) >> d->lg;
         bound += (magnitude(r[j].r) + magnitude(r[j].i)) >> d->lg;
-        y[k+j] = (wide){l[j].r-r[j].i, -l[j].i-r[j].r};
-        if (k+j && k+j < d->b)
-            y[2*d->b-k-j] = (wide){l[j].r+r[j].i, l[j].i-r[j].r};
+        int q = k+j;
+        y[q < d->b ? 2*q : 1] = (wide){l[j].r-r[j].i, -l[j].i-r[j].r};
+        if (q && q < d->b)
+            y[d->partner[q]] = (wide){l[j].r+r[j].i, l[j].i-r[j].r};
     }
     d->bound = bound;
 }
 
-/* Each hop: forward rows, forward columns, inverse rows, inverse columns.
+/* Each hop: forward columns, forward rows, inverse rows, inverse columns.
  * Products run from this hop's midpoint to the next midpoint. Therefore
  * inverse rows consume the previous bank, and emit the hop after next. */
 static void job(struct engine *e, struct tier *d, unsigned peak)
@@ -268,7 +293,9 @@ static void job(struct engine *e, struct tier *d, unsigned peak)
     if (p == 2*quarter) rotate(d);
     if (d->product_exp != 2*ZERO_EXP) {
         int bank = ((t >> (d->lg-1)) & 1) ^ !inv;
-        int bins = d->b == HEAD ? 48 : 32;
+        /* The row callbacks are the expensive ones: forward second, inverse first. */
+        int bins = d->b == HEAD ? 48 : 56;
+        if (!inv) bins = PAIR_BINS-bins;
         int k = inv ? 0 : d->b/2;
         if (p & quarter) {
             k += quarter*bins;
@@ -276,9 +303,11 @@ static void job(struct engine *e, struct tier *d, unsigned peak)
         }
         products(e, d, k + (p & (quarter-1))*bins, bins, bank);
     }
-    int index = p & (quarter-1);
-    if (p & quarter) columns(e, d, index, inv, t);
-    else rows(e, d, index*TILE, inv, t);
+    int index = p & (quarter-1), second = p & quarter;
+    if (!inv && !second) forward_columns(e, d, index, t);
+    else if (!inv) forward_rows(e, d, index*TILE, t);
+    else if (!second) inverse_rows(e, d, index*TILE, t);
+    else inverse_columns(e, d, index, t);
 }
 
 static void render(struct engine *e, const int32_t *in, int32_t *left, int32_t *right)

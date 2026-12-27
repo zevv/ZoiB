@@ -89,7 +89,7 @@ static const struct zmod_spec conv = {
     .help = "Mono to stereo wet. Select an IR in /ZOIB",
     .options = ZMOD_OPTIONS({
         .name = "file",
-        .help = "Select /ZOIB/*.WAV. Mono/stereo integer PCM, max 4 sec. Short names only.",
+        .help = "Select /ZOIB/*.ZIR. Make it with zoib ir compile. Short names only.",
         .values = ZMOD_VALUES("browse"),
     }),
     .jacks = ZMOD_JACKS(

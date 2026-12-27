@@ -46,7 +46,7 @@ include host/windows.mk
 
 $(SDK)/lib/libzoib.so: $(sdk_objs)
 	mkdir -p $(@D)
-	$(call step,HOSTLD) $(HOSTCC) -shared -Wl,-z,defs,--gc-sections $^ $(HOSTLDFLAGS) -lz -o $@
+	$(call step,HOSTLD) $(HOSTCC) -shared -Wl,-z,defs,--gc-sections $^ $(HOSTLDFLAGS) -lz -lm -o $@
 
 $(SDK)/include/zoib.h: host/libzoib/include/zoib.h
 $(SDK)/include/zoib_result.h: shared/zoib_result.h

@@ -110,6 +110,15 @@ Copy the result to \\ZOIB on your SD card.
 
 * `zoib nam compile [options] <capture.nam> <file.ZNA>`: prepare a new A2-Lite file for SD
 
+### zoib ir
+
+compile impulse response
+
+8-192 kHz WAV, max 30 sec.
+Copy the result to \\ZOIB on your SD card.
+
+* `zoib ir compile [options] <impulse.wav> <file.ZIR>`: prepare a new IR file for SD
+
 ## DEVELOPER COMMANDS
 
 ### zoib live
