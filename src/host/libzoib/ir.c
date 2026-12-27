@@ -1,5 +1,6 @@
 /* WAV impulse response -> ZIR1. Local and pure: no session, no I/O. */
-#include "zoib.h"
+#include "ir.h"
+#include "asset.h"
 #include "zir.h"
 #include <math.h>
 #include <stdlib.h>
@@ -14,7 +15,7 @@ enum {
     MIN_TAIL = 50, MIN_FLOOR = 25   /* windows */
 };
 static const double TARGET = 1; /* loudness gain of every result: 0 dB, wet about as loud as the send */
-ZOIB_ASSERT(ZOIB_IR_FILE_LIMIT == sizeof(struct zir_file) + 8u * ZIR_FRAMES, ir_limit);
+ZOIB_ASSERT(IR_FILE_LIMIT == sizeof(struct zir_file) + 8u * ZIR_FRAMES, ir_limit);
 
 static unsigned le16(const uint8_t *p) { return p[0] | p[1] << 8; }
 static uint32_t le32(const uint8_t *p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }
@@ -299,12 +300,12 @@ none:
     return 0;
 }
 
-zoib_result zoib_ir_cook(const struct zoib_blob *wav, void *out, size_t capacity,
-                           size_t *size, struct zoib_ir_info *info)
+zoib_result ir_cook(const struct zoib_blob *wav, void *out, size_t capacity,
+                    size_t *size, struct ir_info *info)
 {
     struct pcm src;
     if (!wav || !wav->bytes || !out || !size || !info) return ZOIB_EINVAL;
-    if (wav->size > ZOIB_IR_WAV_LIMIT) return ZOIB_ELIMIT;
+    if (wav->size > IR_WAV_LIMIT) return ZOIB_ELIMIT;
     zoib_result rc = parse(wav->bytes, wav->size, &src);
     if (rc != ZOIB_OK) return rc;
     double *x = malloc((size_t)src.frames * 2 * sizeof *x);
@@ -316,7 +317,7 @@ zoib_result zoib_ir_cook(const struct zoib_blob *wav, void *out, size_t capacity
     if (rc != ZOIB_OK) return rc;
     if (!y) return ZOIB_ENOMEM;
 
-    struct zoib_ir_info r = {src.rate, src.channels, src.frames, 0, 0, 0, 0, 0};
+    struct ir_info r = {src.rate, src.channels, src.frames, 0, 0, 0, 0, 0};
     unsigned limit = frames < ZIR_FRAMES ? frames : ZIR_FRAMES;
     r.knee = knee(y, frames, &r.floor);
     r.cut = r.knee && r.knee < limit;
@@ -366,3 +367,30 @@ zoib_result zoib_ir_cook(const struct zoib_blob *wav, void *out, size_t capacity
     *info = r;
     return ZOIB_OK;
 }
+
+static zoib_result plug(const struct zoib_blob *src, const double *values, void *out, size_t *size,
+                        struct asset_log *log)
+{
+    (void)values;
+    struct ir_info info;
+    zoib_result rc = ir_cook(src, out, IR_FILE_LIMIT, size, &info);
+    if (rc != ZOIB_OK) return rc;
+    if (info.knee)
+        asset_line(log, ASSET_SUMMARY,
+                   "%.2f s 48 kHz, gain %+.1f dB, from %u Hz %u ch %.2f s, floor %.0f dB at %.2f s%s",
+                   info.length / 48000.0, info.gain, info.rate, info.channels,
+                   (double)info.frames / info.rate, info.floor, info.knee / 48000.0,
+                   info.cut ? ", cut" : "");
+    else
+        asset_line(log, ASSET_SUMMARY, "%.2f s 48 kHz, gain %+.1f dB, from %u Hz %u ch %.2f s",
+                   info.length / 48000.0, info.gain, info.rate, info.channels,
+                   (double)info.frames / info.rate);
+    return ZOIB_OK;
+}
+
+static const struct zoib_asset_option options[] = {{ .name = NULL }};
+const struct asset_compiler ir_compiler = {
+    .kind = { .name = "ir", .extension = "ZIR", .input_limit = IR_WAV_LIMIT, .options = options },
+    .output_limit = IR_FILE_LIMIT,
+    .compile = plug,
+};

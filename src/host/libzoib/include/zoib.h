@@ -190,39 +190,74 @@ ZOIB_API zoib_result zoib_sd_put(zoib_sd *, const char *name, const void *buffer
                                  int replace, size_t *acknowledged);
 
 
-/* IR: impulse response files
+/* Assets: SD files compiled on the host
  * ======================================================================== */
 
-/* Local, no session. Cook one complete WAV file into a ZIR1 file for the
+/* Local, no session. zoib_compile turns one complete source file into an
+ * SD file of the given kind. Each kind lists its options; settings name
+ * them, and omitted options get their fallback. An unknown name or a value
+ * outside lo..hi gives ZOIB_EINVAL. Input over input_limit gives ZOIB_ELIMIT.
+ *
+ * The log holds one message per line. On success the first line is a
+ * one-line summary and later lines are warnings. On failure the lines are
+ * errors, possibly none. warnings and errors count those lines. */
+enum zoib_asset { ZOIB_ASSET_IR, ZOIB_ASSET_NAM };
+
+struct zoib_asset_option {
+    const char *name, *unit, *help;
+    double lo, hi, fallback;
+    const char *const *choices;      /* NULL: a number. Else NULL-terminated; the value is an index */
+};
+struct zoib_asset_kind {
+    const char *name, *extension;    /* "nam", "ZNA" */
+    size_t input_limit;
+    const struct zoib_asset_option *options;   /* terminated by a NULL name; never NULL */
+};
+/* NULL for an unknown kind. */
+ZOIB_API const struct zoib_asset_kind *zoib_asset_kind(enum zoib_asset);
+
+struct zoib_setting { const char *name; double value; };
+struct zoib_compiled {
+    zoib_result status;
+    struct zoib_blob output;         /* empty unless status is ZOIB_OK */
+    const char *log;                 /* one message per line, no trailing newline; never NULL */
+    unsigned warnings, errors;
+};
+/* Local, no session. NULL only when out of memory. */
+ZOIB_API struct zoib_compiled *zoib_compile(enum zoib_asset, const struct zoib_blob *src,
+                                            const struct zoib_setting *settings, unsigned count);
+ZOIB_API void zoib_compiled_free(struct zoib_compiled *);
+
+/* ZOIB_ASSET_IR: cook one complete WAV file into a ZIR1 file for the
  * IR Room module. Input: integer PCM 16, 24 or 32 bit or float 32 bit,
  * 8..192 kHz, at most 30 s. Mono feeds both sides. Of more channels only
  * the first two are used. Output: 48 kHz stereo, at most 4 s, scaled to
  * unity loudness gain: a pinking filter (about -3 dB/octave) and BS.1770
  * K-weighting give the same energy, mean of both channels, as for a unit
- * impulse. gain is that scale factor in dB.
+ * impulse. The summary gives that scale factor as gain in dB.
  *
  * The noise floor rule works on 10 ms energy windows of the 48 kHz
  * response. Digital silence at the end is ignored. The floor is the median
  * level after the smoothed envelope first comes within 3 dB of it, from
- * the last quarter of the decay and refined. knee is the first frame of
+ * the last quarter of the decay and refined. The knee is the first frame of
  * that floor. Only a floor at least 30 dB under the loudest window, at least
  * 250 ms long and falling at most a quarter as fast as the decay before it
  * (and at most 10 dB/s) counts. A cut or limited response ends with a 50 ms
- * fade. floor is in dB relative to the loudest window, valid if knee != 0.
+ * fade. The summary gives the floor in dB relative to the loudest window
+ * and the knee in seconds, if there is a floor.
  *
  * ZOIB_EBADMSG: malformed WAV. ZOIB_ENOTSUP: format, rate or length not
- * supported, or silent. ZOIB_ELIMIT: input over ZOIB_IR_WAV_LIMIT or
- * capacity under the result size; ZOIB_IR_FILE_LIMIT is always enough. */
-#define ZOIB_IR_WAV_LIMIT (64u * 1024 * 1024)
-#define ZOIB_IR_FILE_LIMIT (16u + 4u * 48000 * 8)
-struct zoib_ir_info {
-    uint32_t rate, channels, frames; /* source */
-    uint32_t length, knee;           /* 48 kHz frames; knee 0: no floor */
-    int cut;                         /* 1: the result ends at knee */
-    double floor, gain;
-};
-ZOIB_API zoib_result zoib_ir_cook(const struct zoib_blob *wav, void *out, size_t capacity,
-                                  size_t *size, struct zoib_ir_info *info);
+ * supported, or silent. The IR compiler writes no error lines. */
+
+/* ZOIB_ASSET_NAM: compile one complete .nam file into a ZNA1 file for
+ * the A2-Lite module. Input: a 48 kHz A2-Lite WaveNet, or a container with
+ * exactly one Lite submodel. The result is always 5844 bytes. The summary
+ * gives SNR and clips: they compare the fixed-point engine with the floating
+ * model on a built-in probe tail that calibration does not see.
+ *
+ * ZOIB_EBADMSG: malformed JSON. ZOIB_ENOTSUP: rate, topology, ambiguous
+ * submodel, weight count or value not supported. ZOIB_ELIMIT: the model
+ * exceeds the fixed-point range. Compile failures write an error line. */
 
 
 /* PATCHMID: live patches

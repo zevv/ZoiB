@@ -188,17 +188,29 @@ static const char *extract(const struct token *root, const struct model *shape, 
     }
     return NULL;
 }
-const char *nam_decode(const uint8_t *input, size_t size, const struct model *shape, double weights[NAM_PARAMS])
+zoib_result nam_decode(const uint8_t *input, size_t size, const struct model *shape,
+                       double weights[NAM_PARAMS], const char **detail)
 {
     unsigned n = size < MAX_TOKENS ? (unsigned)size : MAX_TOKENS;
-    if (!n) return "empty input";
+    if (!n) {
+        *detail = "empty input";
+        return ZOIB_EBADMSG;
+    }
     struct token *tree = calloc(n, sizeof *tree);
-    if (!tree) return "out of memory";
+    if (!tree) {
+        *detail = "out of memory";
+        return ZOIB_ENOMEM;
+    }
     const char *p = (const char *)input;
     struct reader r = {p, p+size, tree, tree+n};
     int ok = value(&r, 0);
     space(&r);
-    const char *error = ok && r.p == r.end ? extract(tree, shape, weights) : "malformed or oversized NAM JSON";
+    zoib_result rc = ZOIB_EBADMSG;
+    *detail = "malformed or oversized NAM JSON";
+    if (ok && r.p == r.end) {
+        *detail = extract(tree, shape, weights);
+        rc = *detail ? ZOIB_ENOTSUP : ZOIB_OK;
+    }
     free(tree);
-    return error;
+    return rc;
 }

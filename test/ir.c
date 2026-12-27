@@ -1,9 +1,9 @@
-/* IR cooker: synthetic WAV images through zoib_ir_cook, results checked
+/* IR cooker: synthetic WAV images through ir_cook, results checked
  * with the same header and CRC code as the module.
- * cc -std=c11 -O2 -Isrc/shared -Isrc/host/libzoib/include test/ir.c \
+ * cc -std=c11 -O2 -Isrc/shared -Isrc/host/libzoib/include -Isrc/host/libzoib test/ir.c \
  *   src/host/libzoib/ir.c -lm -o /tmp/ir-test && /tmp/ir-test
  */
-#include "zoib.h"
+#include "ir.h"
 #include "zir.h"
 #include <assert.h>
 #include <math.h>
@@ -13,7 +13,7 @@
 
 static const double pi = 3.14159265358979323846;
 static uint8_t wav[24 * 1024 * 1024];
-static int32_t file[(ZOIB_IR_FILE_LIMIT + 3) / 4];
+static int32_t file[(IR_FILE_LIMIT + 3) / 4];
 static struct zir_file *const zir = (struct zir_file *)file;
 
 /* Uniform in [-1, 1), fixed seed. */
@@ -76,11 +76,11 @@ static double energy(unsigned frames)
 }
 
 /* Every result passes the module's check. */
-static zoib_result cook(size_t size, struct zoib_ir_info *info)
+static zoib_result cook(size_t size, struct ir_info *info)
 {
     struct zoib_blob blob = { wav, size };
     size_t out = 0;
-    zoib_result rc = zoib_ir_cook(&blob, file, sizeof file, &out, info);
+    zoib_result rc = ir_cook(&blob, file, sizeof file, &out, info);
     if (rc != ZOIB_OK) return rc;
     assert(zir_check(zir, (unsigned)out) == ZOIB_OK);
     assert(out == sizeof *zir + 8u * info->length && zir->frames == (int)info->length);
@@ -109,7 +109,7 @@ static void rates(void)
         {1, 16, 8000}, {1, 24, 44100}, {1, 32, 48000}, {3, 32, 96000}, {0xfffe, 24, 192000}
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
-        struct zoib_ir_info info;
+        struct ir_info info;
         size_t size = build(cases[i].tag, cases[i].bits, 2, cases[i].rate, cases[i].rate, tone);
         assert(cook(size, &info) == ZOIB_OK);
         assert(info.rate == cases[i].rate && info.channels == 2 && info.frames == cases[i].rate);
@@ -145,7 +145,7 @@ static void formats(void)
     static const struct { unsigned tag, bits; } kinds[] = {{1, 16}, {1, 24}, {1, 32}, {3, 32}, {0xfffe, 24}};
     for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; ++i)
         for (unsigned channels = 1; channels <= 4; ++channels) {
-            struct zoib_ir_info info;
+            struct ir_info info;
             size_t size = build(kinds[i].tag, kinds[i].bits, channels, 48000, 24000, pulse);
             assert(cook(size, &info) == ZOIB_OK && info.channels == channels && info.length == 24000);
             double gain = pow(10, info.gain / 20);
@@ -157,7 +157,7 @@ static void formats(void)
             assert(abs(zir->taps[0]) >= 1 << 30); /* range used */
         }
     /* Unsupported or malformed input. */
-    struct zoib_ir_info info;
+    struct ir_info info;
     size_t size = build(1, 16, 2, 48000, 4800, silence);
     assert(cook(size, &info) == ZOIB_ENOTSUP);
     size = build(1, 16, 2, 48000, 4800, pulse);
@@ -187,7 +187,7 @@ static void formats(void)
 
 static void floors(void)
 {
-    struct zoib_ir_info info;
+    struct ir_info info;
     /* Decay meets a -50 dB floor at 50/60 s. Cut there, with a fade. */
     rt60 = 1, level = -50;
     assert(cook(build(3, 32, 2, 48000, 3 * 48000, decay), &info) == ZOIB_OK);
@@ -218,7 +218,7 @@ static void floors(void)
 /* Same shape 40 dB apart at the source: same result, gains 40 dB apart. */
 static void levels(void)
 {
-    struct zoib_ir_info loud, quiet;
+    struct ir_info loud, quiet;
     rt60 = 1, level = 0, start = 0.5, seed = 7;
     assert(cook(build(3, 32, 2, 48000, 48000, decay), &loud) == ZOIB_OK);
     double e = energy(loud.length);
@@ -249,7 +249,7 @@ static double tilt(double t, unsigned c)
 
 static void loudness(void)
 {
-    struct zoib_ir_info info;
+    struct ir_info info;
     assert(cook(build(3, 32, 1, 48000, 4800, impulse), &info) == ZOIB_OK);
     assert(fabs(info.gain) < 0.01 && tap(0, 0) == 1 && tap(0, 1) == 1);
     double e[2];

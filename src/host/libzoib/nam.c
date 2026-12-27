@@ -1,6 +1,7 @@
 /* Offline A2-Lite compiler. The probes set internal binary points, never
  * input/output gain. Keep the synthetic verification tail out of calibration. */
 #include "nam.h"
+#include "asset.h"
 #include "znam_engine.h"
 #include <math.h>
 #include <stdlib.h>
@@ -9,7 +10,7 @@
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error ZNA requires little-endian serialization
 #endif
-ZOIB_ASSERT(sizeof(struct nam_file) == sizeof(((struct nam_output *)0)->bytes), zna_layout);
+ZOIB_ASSERT(sizeof(struct nam_file) == NAM_FILE_SIZE, zna_layout);
 enum { SEG = 12000, CAL = 256 + 9*SEG + 6400, TEST = 16384, N = CAL + TEST };
 typedef double vec[3];
 struct signals { double x[N]; vec h[N], a[N], skip[N]; };
@@ -177,7 +178,7 @@ static const char *compile(const double *w, struct signals *s, struct model *m, 
     return NULL;
 }
 
-static void verify(const struct signals *s, const struct model *m, struct nam_output *out)
+static void verify(const struct signals *s, const struct model *m, struct nam_info *out)
 {
     struct work work = {0};
     struct history history = {0};
@@ -197,32 +198,62 @@ static void verify(const struct signals *s, const struct model *m, struct nam_ou
     out->clips = clips;
 }
 
-const char *nam_filename(const char *name)
-{
-    const char *p = name;
-    while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
-           *p == '-' || *p == '_') ++p;
-    if (p == name || p-name > 8 || strlen(p) != 4 || p[0] != '.' || (p[1] | 32) != 'z' ||
-        (p[2] | 32) != 'n' || (p[3] | 32) != 'a') return "expected a short filename such as MODEL.ZNA";
-    return NULL;
-}
-
-const char *nam_compile(const uint8_t *input, size_t size, struct nam_output *out)
+static zoib_result run(const struct zoib_blob *nam, struct nam_file *file, struct nam_info *info)
 {
     struct model model;
-    struct nam_file file = { .magic = 0x31414e5a };
     double weights[NAM_PARAMS];
-    if (nam_schedule(&model) != ZOIB_OK) return "invalid layer schedule";
-    const char *error = nam_decode(input, size, &model, weights);
-    if (error) return error;
-    struct signals *s = calloc(1, sizeof *s);
-    if (!s) return "out of memory";
-    probe(s->x);
-    error = compile(weights, s, &model, &file);
-    if (!error) {
-        verify(s, &model, out);
-        memcpy(out->bytes, &file, sizeof file);
+    zoib_result rc = nam_schedule(&model);
+    if (rc != ZOIB_OK) {
+        info->detail = "invalid layer schedule";
+        return rc;
     }
+    rc = nam_decode(nam->bytes, nam->size, &model, weights, &info->detail);
+    if (rc != ZOIB_OK) return rc;
+    struct signals *s = calloc(1, sizeof *s);
+    if (!s) {
+        info->detail = "out of memory";
+        return ZOIB_ENOMEM;
+    }
+    probe(s->x);
+    info->detail = compile(weights, s, &model, file);
+    if (!info->detail) verify(s, &model, info);
     free(s);
-    return error;
+    return info->detail ? ZOIB_ELIMIT : ZOIB_OK;
 }
+
+zoib_result nam_compile(const struct zoib_blob *nam, void *out, size_t capacity,
+                        size_t *size, struct nam_info *info)
+{
+    struct nam_info result = {0};
+    struct nam_file file = { .magic = 0x31414e5a };
+    zoib_result rc = ZOIB_ELIMIT;
+    *size = 0;
+    if (nam->size <= NAM_INPUT_LIMIT && capacity >= sizeof file) rc = run(nam, &file, &result);
+    if (rc == ZOIB_OK) {
+        memcpy(out, &file, sizeof file);
+        *size = sizeof file;
+    }
+    if (info) *info = result;
+    return rc;
+}
+
+static zoib_result plug(const struct zoib_blob *src, const double *values, void *out, size_t *size,
+                        struct asset_log *log)
+{
+    (void)values;
+    struct nam_info info;
+    zoib_result rc = nam_compile(src, out, NAM_FILE_SIZE, size, &info);
+    if (rc == ZOIB_OK)
+        asset_line(log, ASSET_SUMMARY, "A2-Lite 48 kHz, probe SNR %.1f dB, %u internal clips",
+                   info.snr, info.clips);
+    else if (info.detail)
+        asset_line(log, ASSET_ERROR, "%s", info.detail);
+    return rc;
+}
+
+static const struct zoib_asset_option options[] = {{ .name = NULL }};
+const struct asset_compiler nam_compiler = {
+    .kind = { .name = "nam", .extension = "ZNA", .input_limit = NAM_INPUT_LIMIT, .options = options },
+    .output_limit = NAM_FILE_SIZE,
+    .compile = plug,
+};
