@@ -53,11 +53,12 @@ clean: check-dirs
 
 help:
 	@printf '%s\n' \
-	    'make [verbose=1] [all|pedal|linux|windows|test-windows|libzoib|zoib|native|manual|man|doc|release|clean]' \
+	    'make [verbose=1] [all|pedal|linux|windows|test-windows|test|libzoib|zoib|native|manual|man|doc|release|clean]' \
 	    '  pedal    SD tree and extras (bfin-elf-* on PATH, ../$(FW_IMAGE))' \
 	    '  linux    Linux CLI and SDK (zlib, JACK headers; JACK optional at runtime)' \
 	    '  windows  $(WIN_CLI) ($(WIN_CC))' \
 	    '  test-windows  wine64, ../test/windows.py' \
+	    '  test     Build and run the host C tests from ../test/ (greatest)' \
 	    '  release  Build and verify the distribution ZIP under ../release/' \
 	    '  manual   ../doc/zoib.md' \
 	    '  man      ../out/zoib.1 ../out/zoib.1.html (ronn)' \

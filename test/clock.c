@@ -1,8 +1,7 @@
-/* cc -std=c11 -Iout/sdk/include test/clock.c -Lout/sdk/lib -lzoib \
- *    -Wl,-rpath,"$PWD/out/sdk/lib" -o /tmp/clock-test && /tmp/clock-test
- */
 #include "zoib.h"
+#include "test.h"
 #include <assert.h>
+#include <inttypes.h>
 
 struct fake {
     uint64_t now;
@@ -47,33 +46,132 @@ static zoib_result receive(void *ctx, uint8_t *bytes, size_t capacity, unsigned 
     return ZOIB_OK;
 }
 
-int main(void)
-{
-    assert(zoib_abi_version() == ZOIB_ABI_VERSION);
-    struct fake f = {0};
-    struct zoib_io io = { &f, transmit, receive, monotonic_ms, NULL };
-    zoib_session *s = NULL;
-    assert(zoib_create(&io, 7, 2, &s) == ZOIB_EINVAL);
-    io.delay_ms = delay_ms;
-    io.monotonic_ms = NULL;
-    assert(zoib_create(&io, 7, 2, &s) == ZOIB_EINVAL);
-    io.monotonic_ms = monotonic_ms;
-    f.clock_error = ZOIB_EIO;
-    assert(zoib_create(&io, 7, 2, &s) == ZOIB_EIO);
-    f.clock_error = ZOIB_OK;
-    assert(zoib_create(&io, 7, 2, &s) == ZOIB_OK);
-    assert(zoib_ping(s) == ZOIB_ETIMEDOUT);
-    assert(f.sends == 2 && f.reads == 4 && f.now == 14);
-    f.clock_error = ZOIB_ETIMEDOUT;
-    assert(zoib_ping(s) == ZOIB_ETIMEDOUT);
-    assert(f.sends == 3 && f.reads == 4); /* not a receive timeout */
-    f.clock_error = ZOIB_OK;
+static struct fake f;
+static struct zoib_io io;
+static zoib_session *s;
+static const uint8_t keys[] = { 1, 2 };
 
-    const uint8_t keys[] = { 1, 2 };
-    assert(zoib_panel_press(s, 1, keys, 2) == ZOIB_OK);
-    assert(f.now == 14 + 20 + 110 && f.sends == 7);
-    f.delay_error = ZOIB_EIO;
-    assert(zoib_panel_press(s, 1, keys, 2) == ZOIB_EIO);
-    assert(f.sends == 9); /* release the one key already down */
+static void setup(void *udata)
+{
+    (void)udata;
+    f = (struct fake){0};
+    io = (struct zoib_io){ &f, transmit, receive, monotonic_ms, delay_ms };
+    s = NULL;
+}
+
+static void teardown(void *udata)
+{
+    (void)udata;
     zoib_destroy(s);
+}
+
+static zoib_result create(void) { return zoib_create(&io, 7, 2, &s); }
+
+TEST abi_version_matches_header(void)
+{
+    ASSERT_EQ_FMT(ZOIB_ABI_VERSION, zoib_abi_version(), "%u");
+    PASS();
+}
+
+TEST create_requires_delay(void)
+{
+    io.delay_ms = NULL;
+    ASSERT_RC(ZOIB_EINVAL, create());
+    PASS();
+}
+
+TEST create_requires_monotonic_clock(void)
+{
+    io.monotonic_ms = NULL;
+    ASSERT_RC(ZOIB_EINVAL, create());
+    PASS();
+}
+
+TEST create_reports_clock_error(void)
+{
+    f.clock_error = ZOIB_EIO;
+    ASSERT_RC(ZOIB_EIO, create());
+    PASS();
+}
+
+TEST create_accepts_complete_io(void)
+{
+    ASSERT_RC(ZOIB_OK, create());
+    PASS();
+}
+
+TEST ping_times_out_after_all_attempts(void)
+{
+    ASSERT_RC(ZOIB_OK, create());
+    ASSERT_RC(ZOIB_ETIMEDOUT, zoib_ping(s));
+    ASSERT_EQ_FMT(2u, f.sends, "%u");
+    ASSERT_EQ_FMT(4u, f.reads, "%u");
+    ASSERT_EQ_FMT((uint64_t)14, f.now, "%" PRIu64);
+    PASS();
+}
+
+TEST ping_clock_timeout_is_not_receive_timeout(void)
+{
+    ASSERT_RC(ZOIB_OK, create());
+    f.clock_error = ZOIB_ETIMEDOUT;
+    ASSERT_RC(ZOIB_ETIMEDOUT, zoib_ping(s));
+    ASSERT_EQ_FMT(1u, f.sends, "%u");
+    ASSERT_EQ_FMT(0u, f.reads, "%u"); /* not a receive timeout */
+    PASS();
+}
+
+TEST panel_press_holds_and_releases_keys(void)
+{
+    ASSERT_RC(ZOIB_OK, create());
+    ASSERT_RC(ZOIB_OK, zoib_panel_press(s, 1, keys, 2));
+    ASSERT_EQ_FMT((uint64_t)20 + 110, f.now, "%" PRIu64);
+    ASSERT_EQ_FMT(4u, f.sends, "%u");
+    PASS();
+}
+
+TEST panel_press_delay_error_releases_pressed_key(void)
+{
+    ASSERT_RC(ZOIB_OK, create());
+    f.delay_error = ZOIB_EIO;
+    ASSERT_RC(ZOIB_EIO, zoib_panel_press(s, 1, keys, 2));
+    ASSERT_EQ_FMT(2u, f.sends, "%u"); /* release the one key already down */
+    PASS();
+}
+
+SUITE(create_session)
+{
+    SET_SETUP(setup, NULL);
+    SET_TEARDOWN(teardown, NULL);
+    RUN_TEST(abi_version_matches_header);
+    RUN_TEST(create_requires_delay);
+    RUN_TEST(create_requires_monotonic_clock);
+    RUN_TEST(create_reports_clock_error);
+    RUN_TEST(create_accepts_complete_io);
+}
+
+SUITE(ping)
+{
+    SET_SETUP(setup, NULL);
+    SET_TEARDOWN(teardown, NULL);
+    RUN_TEST(ping_times_out_after_all_attempts);
+    RUN_TEST(ping_clock_timeout_is_not_receive_timeout);
+}
+
+SUITE(panel_press)
+{
+    SET_SETUP(setup, NULL);
+    SET_TEARDOWN(teardown, NULL);
+    RUN_TEST(panel_press_holds_and_releases_keys);
+    RUN_TEST(panel_press_delay_error_releases_pressed_key);
+}
+
+GREATEST_MAIN_DEFS();
+
+int main(int argc, char **argv)
+{
+    GREATEST_MAIN_BEGIN();
+    RUN_SUITE(create_session);
+    RUN_SUITE(ping);
+    RUN_SUITE(panel_press);
+    GREATEST_MAIN_END();
 }

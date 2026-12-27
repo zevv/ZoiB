@@ -1,11 +1,12 @@
 /* IR cooker: synthetic WAV images through ir_cook, results checked
  * with the same header and CRC code as the module.
- * cc -std=c11 -O2 -Isrc/shared -Isrc/host/libzoib/include -Isrc/host/libzoib test/ir.c \
- *   src/host/libzoib/ir.c -lm -o /tmp/ir-test && /tmp/ir-test
  */
 #include "ir.h"
 #include "zir.h"
+#include "test.h"
+#include "noise.h"
 #include <assert.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,14 +16,6 @@ static const double pi = 3.14159265358979323846;
 static uint8_t wav[24 * 1024 * 1024];
 static int32_t file[(IR_FILE_LIMIT + 3) / 4];
 static struct zir_file *const zir = (struct zir_file *)file;
-
-/* Uniform in [-1, 1), fixed seed. */
-static uint64_t seed = 1;
-static double noise(void)
-{
-    seed = seed * 6364136223846793005u + 1442695040888963407u;
-    return (int64_t)seed / 0x1p63;
-}
 
 static void put(uint8_t *p, uint32_t v, int n)
 {
@@ -76,15 +69,26 @@ static double energy(unsigned frames)
 }
 
 /* Every result passes the module's check. */
-static zoib_result cook(size_t size, struct ir_info *info)
+static enum greatest_test_res cook(size_t size, struct ir_info *info, zoib_result want)
 {
     struct zoib_blob blob = { wav, size };
     size_t out = 0;
-    zoib_result rc = ir_cook(&blob, file, sizeof file, &out, info);
-    if (rc != ZOIB_OK) return rc;
-    assert(zir_check(zir, (unsigned)out) == ZOIB_OK);
-    assert(out == sizeof *zir + 8u * info->length && zir->frames == (int)info->length);
-    return rc;
+    ASSERT_RC(want, ir_cook(&blob, file, sizeof file, &out, info));
+    if (want != ZOIB_OK) PASS();
+    ASSERT_RC(ZOIB_OK, zir_check(zir, (unsigned)out));
+    ASSERT_EQ_FMT(sizeof *zir + 8u * info->length, out, "%zu");
+    ASSERT_EQ_FMT((int32_t)info->length, zir->frames, "%" PRId32);
+    PASS();
+}
+
+static double rt60, level, start;
+static int bright;
+
+static void setup(void *udata)
+{
+    (void)udata;
+    noise_reset();
+    rt60 = 1, level = 0, start = 0.5, bright = 0;
 }
 
 static double tone(double t, unsigned c) { return (c & 1 ? 0.25 : 0.5) * sin(2 * pi * 1000 * t); }
@@ -103,31 +107,61 @@ static double probe(unsigned start, unsigned c, double *phase)
 
 /* Rate conversion keeps frequency and filter gain: before normalization the
  * amplitude is A * rate/48000, so the result is that times the reported gain. */
-static void rates(void)
+static const struct { unsigned tag, bits, rate; } rate_cases[] = {
+    {1, 16, 8000}, {1, 24, 44100}, {1, 32, 48000}, {3, 32, 96000}, {0xfffe, 24, 192000}
+};
+
+static enum greatest_test_res cook_tone(unsigned i, struct ir_info *info)
 {
-    static const struct { unsigned tag, bits, rate; } cases[] = {
-        {1, 16, 8000}, {1, 24, 44100}, {1, 32, 48000}, {3, 32, 96000}, {0xfffe, 24, 192000}
-    };
-    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
-        struct ir_info info;
-        size_t size = build(cases[i].tag, cases[i].bits, 2, cases[i].rate, cases[i].rate, tone);
-        assert(cook(size, &info) == ZOIB_OK);
-        assert(info.rate == cases[i].rate && info.channels == 2 && info.frames == cases[i].rate);
-        assert(info.length == ZIR_RATE && !info.knee && !info.cut);
-        double gain = cases[i].rate / 48000.0 * pow(10, info.gain / 20), p0, p1;
-        for (unsigned c = 0; c < 2; ++c) {
-            double a = probe(12000, c, &p0), b = probe(36000, c, &p1);
-            double want = (c ? 0.25 : 0.5) * gain;
-            assert(fabs(20 * log10(a / want)) < 0.05 && fabs(20 * log10(b / want)) < 0.05);
-            /* 24000 frames are exactly 24000 cycles of 1 kHz at 48 kHz. */
-            assert(fabs(remainder(p1 - p0, 2 * pi)) < 1e-3);
-        }
-        printf("rate %6u: level %.4f dB, gain %.2f dB, shift %d\n", cases[i].rate,
-               20 * log10(probe(24000, 0, &p0) / (0.5 * gain)), info.gain, zir->shift);
-    }
+    size_t size = build(rate_cases[i].tag, rate_cases[i].bits, 2, rate_cases[i].rate,
+                        rate_cases[i].rate, tone);
+    return cook(size, info, ZOIB_OK);
 }
 
-static double rt60 = 1, level = 0, start = 0.5;
+TEST rate_reports_source_and_full_length(unsigned i)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_tone(i, &info));
+    ASSERT_EQ_FMT(rate_cases[i].rate, info.rate, "%" PRIu32);
+    ASSERT_EQ_FMT((uint32_t)2, info.channels, "%" PRIu32);
+    ASSERT_EQ_FMT(rate_cases[i].rate, info.frames, "%" PRIu32);
+    ASSERT_EQ_FMT((uint32_t)ZIR_RATE, info.length, "%" PRIu32);
+    ASSERT_EQ_FMT((uint32_t)0, info.knee, "%" PRIu32);
+    ASSERT_EQ_FMT(0, info.cut, "%d");
+    PASS();
+}
+
+TEST rate_keeps_level(unsigned i)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_tone(i, &info));
+    double gain = rate_cases[i].rate / 48000.0 * pow(10, info.gain / 20), p0, p1;
+    for (unsigned c = 0; c < 2; ++c) {
+        double a = probe(12000, c, &p0), b = probe(36000, c, &p1);
+        double want = (c ? 0.25 : 0.5) * gain;
+        ASSERT_IN_RANGE(0, 20 * log10(a / want), 0.05);
+        ASSERT_IN_RANGE(0, 20 * log10(b / want), 0.05);
+    }
+    if (GREATEST_IS_VERBOSE())
+        printf("rate %6u: level %.4f dB, gain %.2f dB, shift %d\n", rate_cases[i].rate,
+               20 * log10(probe(24000, 0, &p0) / (0.5 * gain)), info.gain, zir->shift);
+    PASS();
+}
+
+TEST rate_keeps_frequency(unsigned i)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_tone(i, &info));
+    for (unsigned c = 0; c < 2; ++c) {
+        double p0, p1;
+        probe(12000, c, &p0);
+        probe(36000, c, &p1);
+        /* 24000 frames are exactly 24000 cycles of 1 kHz at 48 kHz. */
+        ASSERT_IN_RANGE(0, remainder(p1 - p0, 2 * pi), 1e-3);
+    }
+    PASS();
+}
+
 /* Noise from start decaying 60 dB in rt60 seconds over a flat floor at level dB. */
 static double decay(double t, unsigned c)
 {
@@ -140,93 +174,241 @@ static double silence(double t, unsigned c) { (void)t; (void)c; return 0; }
 
 static double pulse(double t, unsigned c) { return t < 0.01 ? (c ? -0.3 : 0.6) * cos(2 * pi * 100 * t) : 0; }
 
-static void formats(void)
+static const struct { unsigned tag, bits; const char *name; } kinds[] = {
+    {1, 16, "pcm16"}, {1, 24, "pcm24"}, {1, 32, "pcm32"}, {3, 32, "float32"}, {0xfffe, 24, "ext24"}
+};
+
+static enum greatest_test_res cook_pulse(unsigned kind, unsigned channels, struct ir_info *info)
 {
-    static const struct { unsigned tag, bits; } kinds[] = {{1, 16}, {1, 24}, {1, 32}, {3, 32}, {0xfffe, 24}};
-    for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; ++i)
-        for (unsigned channels = 1; channels <= 4; ++channels) {
-            struct ir_info info;
-            size_t size = build(kinds[i].tag, kinds[i].bits, channels, 48000, 24000, pulse);
-            assert(cook(size, &info) == ZOIB_OK && info.channels == channels && info.length == 24000);
-            double gain = pow(10, info.gain / 20);
-            for (unsigned n = 0; n < 480; ++n) {
-                double want = 0.6 * cos(2 * pi * 100 * n / 48000.0) * gain;
-                assert(fabs(tap(n, 0) - want) < 1e-4 * gain);
-                assert(channels == 1 ? zir->taps[2*n] == zir->taps[2*n+1] : fabs(tap(n, 1) + want / 2) < 1e-4 * gain);
-            }
-            assert(abs(zir->taps[0]) >= 1 << 30); /* range used */
-        }
-    /* Unsupported or malformed input. */
-    struct ir_info info;
-    size_t size = build(1, 16, 2, 48000, 4800, silence);
-    assert(cook(size, &info) == ZOIB_ENOTSUP);
-    size = build(1, 16, 2, 48000, 4800, pulse);
-    assert(cook(size - 1, &info) == ZOIB_EBADMSG);
-    wav[34] = 8;
-    wav[32] = 2;
-    assert(cook(size, &info) == ZOIB_ENOTSUP); /* 8 bit */
-    size = build(1, 16, 2, 7000, 4800, pulse);
-    assert(cook(size, &info) == ZOIB_ENOTSUP);
-    size = build(1, 16, 2, 48000, 4800, pulse);
-    memcpy(wav + 8, "WAVX", 4);
-    assert(cook(size, &info) == ZOIB_EBADMSG);
-    size = build(3, 32, 1, 48000, 4800, pulse);
-    memset(wav + 44, 0xff, 4); /* NaN */
-    assert(cook(size, &info) == ZOIB_EBADMSG);
-    /* The module's check catches a damaged file. */
-    size = build(1, 16, 2, 48000, 4800, pulse);
-    assert(cook(size, &info) == ZOIB_OK);
-    unsigned bytes = sizeof *zir + 8u * info.length;
-    zir->taps[100] ^= 1;
-    assert(zir_check(zir, bytes) == ZOIB_EINTEGRITY);
-    zir->taps[100] ^= 1;
-    zir->shift = ZIR_SHIFT + 1;
-    assert(zir_check(zir, bytes) == ZOIB_EBADMSG);
-    puts("formats: ok");
+    return cook(build(kinds[kind].tag, kinds[kind].bits, channels, 48000, 24000, pulse), info, ZOIB_OK);
 }
 
-static void floors(void)
+TEST format_reports_channels_and_length(unsigned kind, unsigned channels)
 {
     struct ir_info info;
-    /* Decay meets a -50 dB floor at 50/60 s. Cut there, with a fade. */
-    rt60 = 1, level = -50;
-    assert(cook(build(3, 32, 2, 48000, 3 * 48000, decay), &info) == ZOIB_OK);
-    printf("floor: knee %.3f s, floor %.1f dB, cut %d\n", info.knee / 48000.0, info.floor, info.cut);
-    assert(info.cut && info.length == info.knee && fabs(info.knee / 48000.0 - 50 / 60.0) < 0.1);
-    assert(fabs(info.floor + 50) < 3 && !zir->taps[2*info.length-2] && !zir->taps[2*info.length-1]);
-    /* The same at 44.1 kHz, 24 bit. */
-    assert(cook(build(1, 24, 2, 44100, 3 * 44100, decay), &info) == ZOIB_OK);
-    assert(info.cut && fabs(info.knee / 48000.0 - 50 / 60.0) < 0.1);
-    /* Clean decays to -90 and -180 dB: no floor. */
-    level = 0;
-    for (rt60 = 1; rt60 <= 2; ++rt60) {
-        assert(cook(build(3, 32, 2, 48000, 3 * 48000, decay), &info) == ZOIB_OK);
-        assert(!info.knee && !info.cut && info.length == 3 * 48000);
+    CHECK_CALL(cook_pulse(kind, channels, &info));
+    ASSERT_EQ_FMT(channels, info.channels, "%" PRIu32);
+    ASSERT_EQ_FMT((uint32_t)24000, info.length, "%" PRIu32);
+    PASS();
+}
+
+TEST format_keeps_first_channel(unsigned kind, unsigned channels)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_pulse(kind, channels, &info));
+    double gain = pow(10, info.gain / 20);
+    for (unsigned n = 0; n < 480; ++n) {
+        double want = 0.6 * cos(2 * pi * 100 * n / 48000.0) * gain;
+        ASSERT_IN_RANGE(want, tap(n, 0), 1e-4 * gain);
     }
-    /* 6 s decay: limited to 4 s with a fade, no floor. */
+    PASS();
+}
+
+TEST format_maps_second_channel(unsigned kind, unsigned channels)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_pulse(kind, channels, &info));
+    double gain = pow(10, info.gain / 20);
+    for (unsigned n = 0; n < 480; ++n) {
+        double want = 0.6 * cos(2 * pi * 100 * n / 48000.0) * gain;
+        if (channels == 1)
+            ASSERT_EQ_FMT(zir->taps[2*n], zir->taps[2*n+1], "%" PRId32);
+        else
+            ASSERT_IN_RANGE(-want / 2, tap(n, 1), 1e-4 * gain);
+    }
+    PASS();
+}
+
+TEST format_uses_full_range(unsigned kind, unsigned channels)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_pulse(kind, channels, &info));
+    ASSERT_GTE(abs(zir->taps[0]), 1 << 30); /* range used */
+    PASS();
+}
+
+/* Unsupported or malformed input. */
+TEST silence_is_unsupported(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook(build(1, 16, 2, 48000, 4800, silence), &info, ZOIB_ENOTSUP));
+    PASS();
+}
+
+TEST truncated_data_is_malformed(void)
+{
+    struct ir_info info;
+    size_t size = build(1, 16, 2, 48000, 4800, pulse);
+    CHECK_CALL(cook(size - 1, &info, ZOIB_EBADMSG));
+    PASS();
+}
+
+TEST eight_bit_pcm_is_unsupported(void)
+{
+    struct ir_info info;
+    size_t size = build(1, 16, 2, 48000, 4800, pulse);
+    wav[34] = 8;
+    wav[32] = 2;
+    CHECK_CALL(cook(size, &info, ZOIB_ENOTSUP)); /* 8 bit */
+    PASS();
+}
+
+TEST rate_below_8000_is_unsupported(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook(build(1, 16, 2, 7000, 4800, pulse), &info, ZOIB_ENOTSUP));
+    PASS();
+}
+
+TEST non_wave_riff_is_malformed(void)
+{
+    struct ir_info info;
+    size_t size = build(1, 16, 2, 48000, 4800, pulse);
+    memcpy(wav + 8, "WAVX", 4);
+    CHECK_CALL(cook(size, &info, ZOIB_EBADMSG));
+    PASS();
+}
+
+TEST float_nan_is_malformed(void)
+{
+    struct ir_info info;
+    size_t size = build(3, 32, 1, 48000, 4800, pulse);
+    memset(wav + 44, 0xff, 4); /* NaN */
+    CHECK_CALL(cook(size, &info, ZOIB_EBADMSG));
+    PASS();
+}
+
+/* The module's check catches a damaged file. */
+TEST module_check_catches_damaged_tap(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook(build(1, 16, 2, 48000, 4800, pulse), &info, ZOIB_OK));
+    unsigned bytes = sizeof *zir + 8u * info.length;
+    zir->taps[100] ^= 1;
+    ASSERT_RC(ZOIB_EINTEGRITY, zir_check(zir, bytes));
+    PASS();
+}
+
+TEST module_check_rejects_shift_out_of_range(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook(build(1, 16, 2, 48000, 4800, pulse), &info, ZOIB_OK));
+    unsigned bytes = sizeof *zir + 8u * info.length;
+    zir->shift = ZIR_SHIFT + 1;
+    ASSERT_RC(ZOIB_EBADMSG, zir_check(zir, bytes));
+    PASS();
+}
+
+/* Decay meets a -50 dB floor at 50/60 s. Cut there, with a fade. */
+static enum greatest_test_res cook_floor(struct ir_info *info)
+{
+    rt60 = 1, level = -50;
+    CHECK_CALL(cook(build(3, 32, 2, 48000, 3 * 48000, decay), info, ZOIB_OK));
+    if (GREATEST_IS_VERBOSE())
+        printf("floor: knee %.3f s, floor %.1f dB, cut %d\n", info->knee / 48000.0, info->floor, info->cut);
+    PASS();
+}
+
+TEST floor_cuts_at_knee(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_floor(&info));
+    ASSERT(info.cut);
+    ASSERT_EQ_FMT(info.knee, info.length, "%" PRIu32);
+    ASSERT_IN_RANGE(50 / 60.0, info.knee / 48000.0, 0.1);
+    PASS();
+}
+
+TEST floor_reports_level(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_floor(&info));
+    ASSERT_IN_RANGE(-50, info.floor, 3);
+    PASS();
+}
+
+TEST floor_cut_fades_to_zero(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_floor(&info));
+    ASSERT_EQ_FMT(0, zir->taps[2*info.length-2], "%" PRId32);
+    ASSERT_EQ_FMT(0, zir->taps[2*info.length-1], "%" PRId32);
+    PASS();
+}
+
+/* The same at 44.1 kHz, 24 bit. */
+TEST floor_cuts_at_knee_from_44100_pcm24(void)
+{
+    struct ir_info info;
+    rt60 = 1, level = -50;
+    CHECK_CALL(cook(build(1, 24, 2, 44100, 3 * 44100, decay), &info, ZOIB_OK));
+    ASSERT(info.cut);
+    ASSERT_IN_RANGE(50 / 60.0, info.knee / 48000.0, 0.1);
+    PASS();
+}
+
+/* Clean decays to -90 and -180 dB: no floor. */
+TEST clean_decay_has_no_floor(double seconds)
+{
+    struct ir_info info;
+    rt60 = seconds;
+    CHECK_CALL(cook(build(3, 32, 2, 48000, 3 * 48000, decay), &info, ZOIB_OK));
+    ASSERT_EQ_FMT((uint32_t)0, info.knee, "%" PRIu32);
+    ASSERT_EQ_FMT(0, info.cut, "%d");
+    ASSERT_EQ_FMT((uint32_t)3 * 48000, info.length, "%" PRIu32);
+    PASS();
+}
+
+/* 6 s decay: limited to 4 s with a fade, no floor. */
+static enum greatest_test_res cook_long(struct ir_info *info)
+{
     rt60 = 6;
-    assert(cook(build(3, 32, 2, 48000, 6 * 48000, decay), &info) == ZOIB_OK);
-    assert(!info.knee && !info.cut && info.length == ZIR_FRAMES && info.frames == 6 * 48000);
-    assert(!zir->taps[2*ZIR_FRAMES-2] && !zir->taps[2*ZIR_FRAMES-1]);
-    /* Ends in digital silence: no floor. */
+    return cook(build(3, 32, 2, 48000, 6 * 48000, decay), info, ZOIB_OK);
+}
+
+TEST long_decay_is_limited_without_floor(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_long(&info));
+    ASSERT_EQ_FMT((uint32_t)0, info.knee, "%" PRIu32);
+    ASSERT_EQ_FMT(0, info.cut, "%d");
+    ASSERT_EQ_FMT((uint32_t)ZIR_FRAMES, info.length, "%" PRIu32);
+    ASSERT_EQ_FMT((uint32_t)6 * 48000, info.frames, "%" PRIu32);
+    PASS();
+}
+
+TEST long_decay_fades_to_zero(void)
+{
+    struct ir_info info;
+    CHECK_CALL(cook_long(&info));
+    ASSERT_EQ_FMT(0, zir->taps[2*ZIR_FRAMES-2], "%" PRId32);
+    ASSERT_EQ_FMT(0, zir->taps[2*ZIR_FRAMES-1], "%" PRId32);
+    PASS();
+}
+
+/* Ends in digital silence: no floor. */
+TEST digital_silence_end_has_no_floor(void)
+{
+    struct ir_info info;
     rt60 = 0.5;
-    assert(cook(build(1, 16, 1, 48000, 4 * 48000, decay), &info) == ZOIB_OK);
-    assert(!info.knee && info.length == ZIR_FRAMES);
-    puts("floors: ok");
+    CHECK_CALL(cook(build(1, 16, 1, 48000, 4 * 48000, decay), &info, ZOIB_OK));
+    ASSERT_EQ_FMT((uint32_t)0, info.knee, "%" PRIu32);
+    ASSERT_EQ_FMT((uint32_t)ZIR_FRAMES, info.length, "%" PRIu32);
+    PASS();
 }
 
 /* Same shape 40 dB apart at the source: same result, gains 40 dB apart. */
-static void levels(void)
+TEST source_level_changes_only_gain(void)
 {
     struct ir_info loud, quiet;
-    rt60 = 1, level = 0, start = 0.5, seed = 7;
-    assert(cook(build(3, 32, 2, 48000, 48000, decay), &loud) == ZOIB_OK);
+    rt60 = 1, level = 0, start = 0.5, noise_seed = 7;
+    CHECK_CALL(cook(build(3, 32, 2, 48000, 48000, decay), &loud, ZOIB_OK));
     double e = energy(loud.length);
-    start = 0.005, seed = 7;
-    assert(cook(build(3, 32, 2, 48000, 48000, decay), &quiet) == ZOIB_OK);
-    assert(fabs(energy(quiet.length) - e) < 0.01 && fabs(quiet.gain - loud.gain - 40) < 0.01);
-    start = 0.5;
-    puts("levels: ok");
+    start = 0.005, noise_seed = 7;
+    CHECK_CALL(cook(build(3, 32, 2, 48000, 48000, decay), &quiet, ZOIB_OK));
+    ASSERT_IN_RANGE(e, energy(quiet.length), 0.01);
+    ASSERT_IN_RANGE(40, quiet.gain - loud.gain, 0.01);
+    PASS();
 }
 
 /* A unit impulse has unity loudness gain: nothing applied. */
@@ -236,7 +418,6 @@ static double impulse(double t, unsigned c) { (void)c; return t == 0 ? 1 : 0; }
  * source level drops out with the scaling, so compare the plain energy of
  * the results. The pink reference weighs the bass more than K-weighting
  * cuts it, so the dark IR is louder per plain energy and ends with less. */
-static int bright;
 static double tilt(double t, unsigned c)
 {
     static double state[2];
@@ -247,26 +428,109 @@ static double tilt(double t, unsigned c)
     return 0.5 * v * pow(10, -3 * t);
 }
 
-static void loudness(void)
+TEST unit_impulse_has_unity_gain(void)
 {
     struct ir_info info;
-    assert(cook(build(3, 32, 1, 48000, 4800, impulse), &info) == ZOIB_OK);
-    assert(fabs(info.gain) < 0.01 && tap(0, 0) == 1 && tap(0, 1) == 1);
-    double e[2];
-    for (bright = 0; bright < 2; ++bright) {
-        assert(cook(build(3, 32, 2, 48000, 48000, tilt), &info) == ZOIB_OK);
-        e[bright] = energy(info.length);
-    }
-    printf("loudness: dark %.2f dB, bright %.2f dB plain energy\n", e[0], e[1]);
-    assert(e[0] < e[1] - 3);
+    CHECK_CALL(cook(build(3, 32, 1, 48000, 4800, impulse), &info, ZOIB_OK));
+    ASSERT_IN_RANGE(0, info.gain, 0.01);
+    ASSERT_EQ_FMT(1.0, tap(0, 0), "%g");
+    ASSERT_EQ_FMT(1.0, tap(0, 1), "%g");
+    PASS();
 }
 
-int main(void)
+TEST dark_ir_ends_with_less_plain_energy(void)
 {
-    rates();
-    formats();
-    floors();
-    levels();
-    loudness();
-    return 0;
+    struct ir_info info;
+    double e[2];
+    for (bright = 0; bright < 2; ++bright) {
+        CHECK_CALL(cook(build(3, 32, 2, 48000, 48000, tilt), &info, ZOIB_OK));
+        e[bright] = energy(info.length);
+    }
+    if (GREATEST_IS_VERBOSE())
+        printf("loudness: dark %.2f dB, bright %.2f dB plain energy\n", e[0], e[1]);
+    ASSERT_LT(e[0], e[1] - 3);
+    PASS();
+}
+
+SUITE(rates)
+{
+    SET_SETUP(setup, NULL);
+    for (unsigned i = 0; i < sizeof rate_cases / sizeof *rate_cases; ++i) {
+        char name[16];
+        snprintf(name, sizeof name, "%u", rate_cases[i].rate);
+        greatest_set_test_suffix(name);
+        RUN_TESTp(rate_reports_source_and_full_length, i);
+        greatest_set_test_suffix(name);
+        RUN_TESTp(rate_keeps_level, i);
+        greatest_set_test_suffix(name);
+        RUN_TESTp(rate_keeps_frequency, i);
+    }
+}
+
+SUITE(formats)
+{
+    SET_SETUP(setup, NULL);
+    for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; ++i)
+        for (unsigned channels = 1; channels <= 4; ++channels) {
+            char name[16];
+            snprintf(name, sizeof name, "%s_%u", kinds[i].name, channels);
+            greatest_set_test_suffix(name);
+            RUN_TESTp(format_reports_channels_and_length, i, channels);
+            greatest_set_test_suffix(name);
+            RUN_TESTp(format_keeps_first_channel, i, channels);
+            greatest_set_test_suffix(name);
+            RUN_TESTp(format_maps_second_channel, i, channels);
+            greatest_set_test_suffix(name);
+            RUN_TESTp(format_uses_full_range, i, channels);
+        }
+    RUN_TEST(silence_is_unsupported);
+    RUN_TEST(truncated_data_is_malformed);
+    RUN_TEST(eight_bit_pcm_is_unsupported);
+    RUN_TEST(rate_below_8000_is_unsupported);
+    RUN_TEST(non_wave_riff_is_malformed);
+    RUN_TEST(float_nan_is_malformed);
+    RUN_TEST(module_check_catches_damaged_tap);
+    RUN_TEST(module_check_rejects_shift_out_of_range);
+}
+
+SUITE(floors)
+{
+    SET_SETUP(setup, NULL);
+    RUN_TEST(floor_cuts_at_knee);
+    RUN_TEST(floor_reports_level);
+    RUN_TEST(floor_cut_fades_to_zero);
+    RUN_TEST(floor_cuts_at_knee_from_44100_pcm24);
+    greatest_set_test_suffix("rt60_1");
+    RUN_TESTp(clean_decay_has_no_floor, 1.0);
+    greatest_set_test_suffix("rt60_2");
+    RUN_TESTp(clean_decay_has_no_floor, 2.0);
+    RUN_TEST(long_decay_is_limited_without_floor);
+    RUN_TEST(long_decay_fades_to_zero);
+    RUN_TEST(digital_silence_end_has_no_floor);
+}
+
+SUITE(levels)
+{
+    SET_SETUP(setup, NULL);
+    RUN_TEST(source_level_changes_only_gain);
+}
+
+SUITE(loudness)
+{
+    SET_SETUP(setup, NULL);
+    RUN_TEST(unit_impulse_has_unity_gain);
+    RUN_TEST(dark_ir_ends_with_less_plain_energy);
+}
+
+GREATEST_MAIN_DEFS();
+
+int main(int argc, char **argv)
+{
+    GREATEST_MAIN_BEGIN();
+    RUN_SUITE(rates);
+    RUN_SUITE(formats);
+    RUN_SUITE(floors);
+    RUN_SUITE(levels);
+    RUN_SUITE(loudness);
+    GREATEST_MAIN_END();
 }

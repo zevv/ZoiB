@@ -1,13 +1,9 @@
 /* IR Room engine, both tiers: a 4 s stereo IR against a float reference,
  * and SDRAM line fills per callback from the cache model in conv-cache.c.
- * cc -std=c11 -O2 -c test/conv-cache.c -o /tmp/conv-cache.o && \
- * cc -std=c11 -O2 -DZOIB_HOST -fsanitize=thread -Isrc/shared \
- *   -Isrc/firmware/include -Isrc/firmware/lib -Isrc/firmware/native \
- *   -Isrc/firmware/packages/module/conv -c test/conv.c -o /tmp/conv.o && \
- * cc /tmp/conv.o /tmp/conv-cache.o -lm -o /tmp/conv-test && /tmp/conv-test
  */
 #include "engine.h"
-#include <assert.h>
+#include "test.h"
+#include "noise.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,14 +24,6 @@ int32_t zhost_sine_sample(uint16_t index)
     return s >= INT32_MAX ? INT32_MAX : s <= INT32_MIN ? INT32_MIN : (int32_t)s;
 }
 
-/* Uniform in [-1, 1), fixed seed. */
-static double noise(void)
-{
-    static uint64_t x = 1;
-    x = x * 6364136223846793005u + 1442695040888963407u;
-    return (int64_t)x / 0x1p63;
-}
-
 /* Independent noise per channel, 60 dB decay over 4 s, peak channel L2
  * norm 0.25. Input is noise with RMS 0.1. */
 static void signals(void)
@@ -53,17 +41,26 @@ static void signals(void)
         in[n] = (int32_t)lround(noise() * 0.1 * sqrt(3) * 0x1p31);
 }
 
-int main(void)
+/* The engine runs once per runner; the tests only read its results. */
+static struct engine *e;
+static int head_count, tail_count, rendered;
+static unsigned long sum, peak;
+static enum greatest_test_res run;
+
+static enum greatest_test_res render_all(void)
 {
+    noise_reset();
     signals();
-    struct engine *e = calloc(1, sizeof *e);
-    assert(e && (e->fast = calloc(1, sizeof *e->fast)));
+    e = calloc(1, sizeof *e);
+    ASSERT(e);
+    e->fast = calloc(1, sizeof *e->fast);
+    ASSERT(e->fast);
     struct room_ir room = { ir, ROOM_FRAMES, 0 };
     while (!prepare(e, &room));
-    assert(e->head.count == EARLY && e->tail.count == LATE);
+    head_count = e->head.count;
+    tail_count = e->tail.count;
 
     cache_watch(e, sizeof *e);
-    unsigned long sum = 0, peak = 0;
     for (int n = 0; n < LENGTH; n += ZOIA_BLOCK) {
         cache_on = 1;
         render(e, in + n, out[0] + n, out[1] + n);
@@ -74,7 +71,29 @@ int main(void)
             peak = f > peak ? f : peak;
         }
     }
+    PASS();
+}
 
+static enum greatest_test_res engine(void)
+{
+    if (!rendered) {
+        rendered = 1;
+        run = render_all();
+    }
+    return run;
+}
+
+TEST prepare_splits_head_and_tail(void)
+{
+    CHECK_CALL(engine());
+    ASSERT_EQ_FMT((int)EARLY, head_count, "%d");
+    ASSERT_EQ_FMT((int)LATE, tail_count, "%d");
+    PASS();
+}
+
+TEST output_matches_float_reference(void)
+{
+    CHECK_CALL(engine());
     double signal = 0, error = 0;
     for (int w = 0; w < WINDOWS; ++w) {
         int start = DELAY + ROOM_FRAMES + w * 5000;
@@ -89,8 +108,24 @@ int main(void)
             }
     }
     double snr = 10 * log10(signal / error);
-    printf("conv: SNR %.1f dB, line fills per callback %.0f average, %lu peak\n",
-           snr, (double)sum / SETTLED, peak);
-    assert(snr >= 75);
-    return 0;
+    if (GREATEST_IS_VERBOSE())
+        printf("conv: SNR %.1f dB, line fills per callback %.0f average, %lu peak\n",
+               snr, (double)sum / SETTLED, peak);
+    ASSERT_GTE(snr, 75);
+    PASS();
+}
+
+SUITE(room)
+{
+    RUN_TEST(prepare_splits_head_and_tail);
+    RUN_TEST(output_matches_float_reference);
+}
+
+GREATEST_MAIN_DEFS();
+
+int main(int argc, char **argv)
+{
+    GREATEST_MAIN_BEGIN();
+    RUN_SUITE(room);
+    GREATEST_MAIN_END();
 }

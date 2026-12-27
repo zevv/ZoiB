@@ -1,20 +1,19 @@
-/* cc -std=c11 -Isrc/shared -Isrc/host/libzoib \
- *    -Isrc/host/libzoib/include -Isrc/host/libzoib/patch test/graph.c \
- *    src/host/libzoib/patch/graph.c -o /tmp/graph-test && /tmp/graph-test
- */
 #include <assert.h>
 #include "snapshot.h"
+#include "test.h"
 
 /* A saved audio cable survives when a missing custom module is replaced
  * by the proxy. The saved instance name need not match the jack name. */
-static struct {
+struct image {
     uint8_t revision[4], source[ZPM_NODE_SIZE], source_name[3], output[5];
     uint8_t target[ZPM_NODE_SIZE], target_name[6], input[4], label[11], wire[9];
-} graph = {
+};
+static const struct image saved = {
     {1}, {ZPM_NODE, 1, 0, 0, 0, 1}, "in", {ZPM_JACK, 0, 0, 1},
     {ZPM_NODE, 2, 0, 0, 0, 14, 1, 0, 16, [17] = 14}, "model",
     {ZPM_JACK, 0, 1, 0}, "unknown fn", {ZPM_WIRE, 0, 0, 0, 0, 16, 0, 0x10, 0x27}
 };
+static struct image graph;
 
 zoib_result patch_snapshot(zoib_patch *patch, enum op op, struct reply *r)
 {
@@ -30,27 +29,82 @@ zoib_result patch_type_page(zoib_patch *patch, uint32_t previous, struct reply *
     return ZOIB_ENOTSUP;
 }
 
+static struct {
+    unsigned visits;
+    size_t wire_count, jack_count;
+    unsigned strength, audio[2];
+} seen;
+
 static zoib_result visit(void *ctx, const struct zoib_graph *g)
 {
-    ++*(unsigned *)ctx;
-    assert(g->wire_count == 1 && g->wires[0].strength == 10000);
-    assert(g->jack_count == 2 && g->jacks[0].audio && !g->jacks[1].audio);
+    (void)ctx;
+    ++seen.visits;
+    seen.wire_count = g->wire_count;
+    seen.jack_count = g->jack_count;
+    if (g->wire_count) seen.strength = g->wires[0].strength;
+    for (size_t i = 0; i < 2 && i < g->jack_count; ++i) seen.audio[i] = g->jacks[i].audio;
     return ZOIB_OK;
 }
 
-int main(void)
+static void setup(void *udata)
 {
-    unsigned visits = 0;
-    zoib_patch *patch = (void *)&graph;
-    assert(zoib_patch_graph(patch, visit, &visits) == ZOIB_OK);
+    (void)udata;
+    graph = saved;
+    memset(&seen, 0, sizeof seen);
+}
+
+static zoib_result read_graph(void) { return zoib_patch_graph((void *)&graph, visit, NULL); }
+
+TEST proxy_keeps_saved_audio_cable(void)
+{
+    ASSERT_RC(ZOIB_OK, read_graph());
+    ASSERT_EQ_FMT(1u, seen.visits, "%u");
+    ASSERT_EQ_FMT((size_t)1, seen.wire_count, "%zu");
+    ASSERT_EQ_FMT(10000u, seen.strength, "%u");
+    ASSERT_EQ_FMT((size_t)2, seen.jack_count, "%zu");
+    ASSERT(seen.audio[0]);
+    ASSERT_FALSE(seen.audio[1]);
+    PASS();
+}
+
+TEST stock_module_with_same_jack_label_is_rejected(void)
+{
     graph.target[6] = 0; /* Stock module with the same jack label. */
-    assert(zoib_patch_graph(patch, visit, &visits) == ZOIB_EBADMSG);
-    graph.target[6] = 1;
+    ASSERT_RC(ZOIB_EBADMSG, read_graph());
+    ASSERT_EQ_FMT(0u, seen.visits, "%u");
+    PASS();
+}
+
+TEST ordinary_custom_cv_input_is_rejected(void)
+{
     graph.label[0] = 'x'; /* Ordinary custom CV input. */
-    assert(zoib_patch_graph(patch, visit, &visits) == ZOIB_EBADMSG);
-    graph.label[0] = 'u';
+    ASSERT_RC(ZOIB_EBADMSG, read_graph());
+    ASSERT_EQ_FMT(0u, seen.visits, "%u");
+    PASS();
+}
+
+TEST cable_to_non_input_is_rejected(void)
+{
     graph.input[2] = 0; /* Not an input. */
-    assert(zoib_patch_graph(patch, visit, &visits) == ZOIB_EBADMSG);
-    assert(visits == 1);
-    return 0;
+    ASSERT_RC(ZOIB_EBADMSG, read_graph());
+    ASSERT_EQ_FMT(0u, seen.visits, "%u");
+    PASS();
+}
+
+SUITE(proxy_cable)
+{
+    SET_SETUP(setup, NULL);
+    RUN_TEST(proxy_keeps_saved_audio_cable);
+    RUN_TEST(stock_module_with_same_jack_label_is_rejected);
+    RUN_TEST(ordinary_custom_cv_input_is_rejected);
+    RUN_TEST(cable_to_non_input_is_rejected);
+}
+
+GREATEST_MAIN_DEFS();
+
+int main(int argc, char **argv)
+{
+    GREATEST_MAIN_BEGIN();
+    RUN_SUITE(proxy_cable);
+    GREATEST_MAIN_END();
 }

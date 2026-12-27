@@ -43,6 +43,7 @@ $(eval $(call host-group,cli,$(CLI_SRC),$(SDK_FLAGS) $(CLI_INCLUDES) -Ihost/zoib
 $(eval $(call host-group,live,$(LIVE_SRC),$(DSP_FLAGS) -std=c11 -Ihost/zoib/linux $$(JACK_CFLAGS)))
 -include $(sdk_objs:.o=.d) $(native_objs:.o=.d) $(cli_objs:.o=.d) $(live_objs:.o=.d)
 include host/windows.mk
+include host/test.mk
 
 $(SDK)/lib/libzoib.so: $(sdk_objs)
 	mkdir -p $(@D)
