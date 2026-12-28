@@ -1,12 +1,11 @@
 /* IR Room engine, both tiers: a 4 s stereo IR against a float reference,
- * and SDRAM line fills per callback from the cache model in conv-cache.c.
- */
-#include "engine.h"
-#include "test.h"
-#include "noise.h"
+ * and SDRAM line fills per callback from the cache model in conv-cache.c. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "engine.h"
+#include "test.h"
+#include "noise.h"
 
 extern int cache_on;
 void cache_watch(const void *p, size_t size);

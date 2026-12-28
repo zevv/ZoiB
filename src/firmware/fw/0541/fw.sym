@@ -9,7 +9,6 @@ memcpy                         0xffa06608  void *@(void *dst, const void *src, u
 memset                         0x000866f0  void *@(void *dst, int c, unsigned n)
 fw_alloc                       0xffa031f4  void *@(int kind, unsigned size)
 fw_free                        0xffa032bc  void @(void *p)
-fw_snprintf                    0x00085008  int @(char *buf, unsigned size, const char *fmt, ...)
 fw_hook_sd_ready               0x00000bac  const uint16_t @[2]
 fw_sd_ready                    0x0001195c  int @(void)
 fw_sd_volume                   0x01002eb0  const struct fw_volume *volatile @
@@ -69,22 +68,11 @@ fw_patch_list_turn             0x000382d4  void @(void)
 fw_page_list_turn              0x00035dc0  void @(void)
 fw_selected_jack               0x0111af9c  zjack_t *@
 fw_ui_handlers                 0x010cd954  void (*@[4])(void)
-fw_ui_event                    0x00081178  void @(unsigned button, int down)
 fw_ui_key_press                0x0003900c  void @(unsigned key, int down)
-fw_ui_grid_press               0x000827b0  void @(unsigned key)
 fw_button_down                 0x00081fd8  int @(unsigned button)
 fw_ui_blocked                  0x0008099c  int @(void)
 fw_ui_page                     0x00081da0  int @(void)
 fw_ui_notice                   0x00030b50  void @(void (*dismiss)(int), const char *message)
-fw_wav_browser                 0x0003ce34  void @(const char *path, unsigned channels, void (*done)(int, const char *, unsigned))
-fw_wav_turn                    0x0003c520  void @(int delta)
-fw_wav_push                    0x0003cbc4  void @(int arg)
-fw_wav_button                  0x0003cd00  void @(unsigned button, int down)
-fw_wav_path                    0x0003c07c  void @(const char *name)
-fw_wav_confirm                 0x0003c830  void @(int accepted)
-fw_wav_rows                    0x0106d93c  const uint16_t @
-fw_wav_cursor                  0x0106d93e  const uint16_t @
-fw_wav_entries                 0x0106d950  const struct fw_entry *const *@
 fw_ui_color_get                0x00080880  int @(void)
 fw_ui_mark_clear               0x00080bb8  void @(int unused)
 fw_browser_open                0x00034010  void @(unsigned key, int arg)
@@ -98,8 +86,6 @@ fw_inst_new                    0x0003fca4  zinst_t *@(const zdesc_t *tmpl, const
 fw_inst_free                   0x0003fe20  void @(zinst_t *inst)
 fw_inst_preview                0x00080c34  void @(uint8_t *opts, const zdesc_t *tmpl, int arg)
 fw_edit_active                 0x00040854  int @(void)
-fw_edit_commit                 0x00040c3c  void @(void)
-fw_edit_draw                   0x00035370  void @(void)
 fw_edit_leave                  0x000351e8  void @(void)
 fw_patch_load_module           0x000402e4  unsigned @(zinst_t **, unsigned *, uint8_t *)
 fw_graph_tick                  0x0002d510  void @(void)

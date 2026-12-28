@@ -199,15 +199,26 @@ def check_inputs(obj: Path, root: Path):
             raise ValueError(f'{obj}: not a module or shared header: {path}')
 
 
+# Stock names that a module's DSP references beyond MODULE_IO (zmod_io.h).
+# Keep each list to the real use.
+STOCK_EXCEPTIONS = {
+    'conv': {'fw_free', 'memset'},
+    'nam': {'fw_free', 'memset'},
+}
+
+
 def isolate(root: Path, dsp: list[Path], support: list[Path]):
-    import base
-    allowed = {'_' + name for name in base.FIRMWARE}
+    import base, syms
+    root = root.resolve()
+    stock = {'_' + name for name in base.FIRMWARE}
+    external = set(stock)
     for path in support:
-        allowed.update(name for name, (_, _, section) in image.Elf(path).symbols.items() if section)
+        external.update(name for name, (_, _, section) in image.Elf(path).symbols.items() if section)
+    allowed = external - stock
+    allowed.update('_' + name for name in syms.MODULE_IO | STOCK_EXCEPTIONS.get(root.name, set()))
     references = set()
     defined = set()
     descriptor_bytes = 0
-    root = root.resolve()
     for path in dsp:
         check_inputs(path, root)
         elf = image.Elf(path)
@@ -220,13 +231,16 @@ def isolate(root: Path, dsp: list[Path], support: list[Path]):
             if section == 0xfff2:  # SHN_COMMON
                 raise ValueError(f'{path}: writable common symbol {name}')
             if section:
-                if name in allowed:
+                if name in external:
                     raise ValueError(f'{path}: overrides external symbol {name}')
                 defined.add(name)
             else:
                 references.add(name)
     if descriptor_bytes != ZMOD_SIZE:
         raise ValueError(f'{root}: expected exactly one module descriptor')
+    if missing := (references - defined - allowed) & stock:
+        raise ValueError(f'{root}: stock references outside MODULE_IO and STOCK_EXCEPTIONS: '
+                         f'{", ".join(sorted(name[1:] for name in missing))}')
     if missing := references - defined - allowed:
         raise ValueError(f'{root}: references outside this module: {", ".join(sorted(missing))}')
 

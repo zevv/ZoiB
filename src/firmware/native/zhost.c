@@ -8,7 +8,7 @@
 
 #include "zhost.h"
 #include "zoia.h"
-#include "zbase_private.h"
+#include "../packages/system/zbase/zbase_private.h"
 
 extern const struct zmod __start_zmods[] __attribute__((weak, visibility("hidden")));
 extern const struct zmod __stop_zmods[] __attribute__((weak, visibility("hidden")));

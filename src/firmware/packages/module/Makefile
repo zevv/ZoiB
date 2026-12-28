@@ -20,7 +20,7 @@ $(MODULE_TIME): $(TIME_ADAPTER)
 	$(call step,AR) bfin-elf-ar rcs $@ $^
 
 # Validate the complete module, not individual translation units.
-$(MODULE_ELFS:.elf=.ok): $(PROXY_OBJS) $(ABI) build/zmods.py build/image.py build/module.mk firmware/packages/module/Makefile
+$(MODULE_ELFS:.elf=.ok): $(PROXY_OBJS) $(ABI) build/zmods.py build/syms.py build/image.py build/module.mk firmware/packages/module/Makefile
 	mkdir -p $(@D)
 	$(call step,CHECK,$(module)/$(@F:.ok=)) $(PYTHON) build/zmods.py --root $(module)/$(@F:.ok=) \
 	    --dsp $(dsp) --allow $(PROXY_OBJS) $(support)

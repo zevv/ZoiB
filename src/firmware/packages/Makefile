@@ -29,7 +29,6 @@ include firmware/packages/module/Makefile
 PACKAGE_CODE := $(MONITOR) $(PANEL) $(SDMIDI) $(PATCHMID) $(PATCH) $(BASE_OBJS) \
                 $(MODULE_OBJS) $(ADAPTER_OBJS) $(ASSET)
 PACKAGE_OBJS := $(PACKAGE_CODE) $(BOOTSTRAP) $(MODULE_ADAPTER) $(TIME_ADAPTER)
-$(BOOTSTRAP) $(MODULE_ADAPTER): private BFIN_CFLAGS += -Ifirmware/boot
 # Only ZPK inputs have their writable tail zeroed by the loader. Retain the
 # interface types and prevent jump tables from introducing ABS32 in TEXT.
 $(PACKAGE_OBJS): private BFIN_CFLAGS += -fzero-initialized-in-bss -gdwarf-4

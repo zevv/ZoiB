@@ -244,7 +244,8 @@ volatile uint32_t zmod_bad_blocks = 0;
  * Check opt[7] and the jack roles before handing it the block.
  *
  * A disabled jack normally has a null slot. During an edit the old jack
- * can still be there: Done removes it in fw_edit_commit, Back keeps it.
+ * can still be there: Done removes it in the stock edit commit (0x40c3c),
+ * Back keeps it.
  * On mismatch count the block and silence the outputs, or trap in a
  * ZCHECK_TRAP build. */
 void zmod_process(zinst_t *inst)

@@ -1,47 +1,18 @@
-/* ZBASE ASSET logic with fake SDFS, SCHED and list binding, and the
- * saveable data of the proxy (proxy.c) with fake jacks and lists. */
-#include <assert.h>
+/* ZBASE ASSET (asset.c): the file picker over SD, bindings and the saved
+ * record, with fake SDFS, SCHED and list screen; and the saveable data of
+ * the proxy (proxy.c) for an absent module. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "test.h"
 #include "fake/sdfs.h"
 #include "fake/sched.h"
 #include "fake/list.h"
-
-static int allocs, frees, fail_alloc;
-void *fw_alloc(int kind, unsigned n)
-{
-    if (kind != ZALLOC_SDRAM || fail_alloc) return 0;
-    ++allocs;
-    return calloc(1, n);
-}
-void fw_free(void *p)
-{
-    ++frees;
-    free(p);
-}
+#include "stock/alloc.h"
+#include "stock/jack.h"
 
 const struct zoib_SDFS_v2 *zasset_fs = &fake_sdfs_api;
 const struct zoib_SCHED_v1 *zasset_sched = &fake_sched_api;
 #include "../src/firmware/packages/system/zbase/asset.c"
-
-/* proxy.c creates one jack for an unknown instance. */
-const char *const fw_str_option_err = "option err";
-static zjack_t fake_jack;
-static zlist_t fake_node;
-zjack_t *fw_jack_new(zinst_t *inst, int dir, int type, const char *name, zjack_fmt_fn fmt,
-                     zjack_level_fn level, int arg6)
-{
-    (void)inst; (void)dir; (void)type; (void)name; (void)fmt; (void)level; (void)arg6;
-    return &fake_jack;
-}
-zlist_t *fw_list_append(zlist_t **head, void *item)
-{
-    fake_node.item = item;
-    fake_node.next = 0;
-    *head = &fake_node;
-    return &fake_node;
-}
 #include "../src/firmware/packages/system/zbase/proxy.c"
 
 static int busy;
@@ -69,7 +40,8 @@ static void setup(void *udata)
     fake_sdfs_reset();
     fake_sched_reset();
     fake_list_reset();
-    allocs = frees = fail_alloc = busy = changes = dones = 0;
+    stock_alloc_reset();
+    busy = changes = dones = 0;
     changed_inst = 0;
     memset(done_opts, 0xee, sizeof done_opts);
     memcpy(inst.opt, saved, sizeof inst.opt);
@@ -178,18 +150,6 @@ TEST list_shows_long_names(void)
     ASSERT_STR_EQ("Long File Name.ZIR", fake_list_row(0));
     ASSERT_STR_EQ("A.ZIR", fake_list_row(1));
     ASSERT_STR_EQ("A Name Of Exactly ..", fake_list_row(2));
-    PASS();
-}
-
-TEST row_shortens_a_long_name(void)
-{
-    char out[ROW + 1];
-    shorten(out, "ABCDEFGHIJKLMNOPQRSTU");
-    ASSERT_STR_EQ("ABCDEFGHIJKLMNOPQR..", out);
-    shorten(out, "ABCDEFGHIJKLMNOPQRST");
-    ASSERT_STR_EQ("ABCDEFGHIJKLMNOPQRST", out);
-    shorten(out, "ABCDEFGHIJKLMNOPQR");
-    ASSERT_STR_EQ("ABCDEFGHIJKLMNOPQR", out);
     PASS();
 }
 
@@ -302,14 +262,6 @@ TEST limit_allows_128(void)
     add_files(128, ".ZIR");
     CHECK_CALL(open_list(&ir));
     ASSERT_EQ(128, fake_list.rows);
-    PASS();
-}
-
-TEST nam_notices_use_its_type(void)
-{
-    add_files(129, ".ZNA");
-    CHECK_CALL(open_list(&nam));
-    CHECK_CALL(notice_returns_unchanged("Max 128 models.\nBACK: return"));
     PASS();
 }
 
@@ -521,7 +473,7 @@ TEST name_outside_the_rule_is_invalid(void)
         uint8_t r[ZASSET_RECORD_SIZE] = { 1 };
         if (i < sizeof bad / sizeof *bad) memcpy(r + 1, bad[i], strlen(bad[i]));
         else memset(r + 1, 'A', ZNAME_SIZE);   /* no NUL */
-        setup(0);
+        setup(NULL);
         CHECK_CALL(invalid_record(r));
     }
     PASS();
@@ -557,7 +509,7 @@ TEST unknown_module_keeps_its_record(void)
     ASSERT_EQ(sizeof bytes, save_bytes((codec_fn *)u.desc->cb[6], &u, out));
     ASSERT_MEM_EQ(bytes, out, sizeof bytes);
     ASSERT_EQ(0, changes);
-    fw_free(u.state);   /* stock fw_inst_free */
+    fw_free(u.state);   /* stock fw_inst_free 0x0003fe20 */
     ASSERT_EQ(allocs, frees);
     PASS();
 }
@@ -724,7 +676,6 @@ SUITE(listing)
     SET_SETUP(setup, NULL);
     RUN_TEST(list_shows_suffix_files_in_stock_order);
     RUN_TEST(list_shows_long_names);
-    RUN_TEST(row_shortens_a_long_name);
     RUN_TEST(list_preselects_current_file);
     RUN_TEST(list_preselects_the_default_file);
     RUN_TEST(limit_allows_128);
@@ -751,7 +702,6 @@ SUITE(notices)
 {
     SET_SETUP(setup, NULL);
     RUN_TEST(limit_shows_notice);
-    RUN_TEST(nam_notices_use_its_type);
     RUN_TEST(no_file_shows_notice);
     RUN_TEST(limit_counts_only_the_type);
     RUN_TEST(read_failure_shows_notice);

@@ -1,4 +1,7 @@
-/* Native loopback: stock dispatch -> PANEL -> SDK -> CLI. */
+/* The screen path in one process: stock display transfers, the PANEL
+ * service (panel.c), the SDK display (libzoib) and the CLI watch and
+ * formats (zoib). Requests skip the wire: request_with_origin below calls
+ * the service directly and injects faults. */
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <inttypes.h>
@@ -8,16 +11,14 @@
 #include "../src/host/libzoib/display.h"
 #include "../src/host/zoib/display.h"
 #include "../src/host/zoib/stream.h"
-#include "../src/firmware/packages/service/panel/panel.c"
 #include "test.h"
+#include "../src/firmware/packages/service/panel/panel.c"
+#include "stock/panel.h"
 
-const uint8_t fw_led_txbuf[90] = {1, 0, 7, 8}, fw_ui_handlers[16] = {42}, fw_display_txbuf[114];
-volatile struct fw_i2c_transfer fw_i2c_active;
-volatile uint8_t fw_display_packet[300];
-static unsigned starts, requests;
+static unsigned requests;
 static enum { NORMAL, APPEND, OVERRUN, CORRUPT, ABSENT, LEGACY, LOCAL_ERROR } fault;
 
-void fw_i2c_start(void) { ++starts; }
+/* The session calls of libzoib that the display uses. */
 zoib_result zoib_status(zoib_session *s, struct zoib_status *out)
 {
     (void)s;
@@ -119,9 +120,8 @@ static void setup(void *udata)
     for (unsigned i = 0; i < ZPANEL_HISTORY; ++i) history[i] = 0;
     first = base = end = 0;
     last = 0;
-    fw_i2c_active = (struct fw_i2c_transfer){ .direction = 2, .address = 0x5f, .data = fw_display_packet };
-    for (unsigned i = 0; i < sizeof fw_display_packet; ++i) fw_display_packet[i] = 0;
-    starts = requests = 0;
+    stock_panel_reset();
+    requests = 0;
     fault = NORMAL;
     clock_now = 0;
     delay_tick = 0;
@@ -278,24 +278,23 @@ static const char *const fault_names[] = {
     [ABSENT] = "absent", [LEGACY] = "legacy", [LOCAL_ERROR] = "local_error"
 };
 
-static enum greatest_test_res probe(int f)
+static zoib_result missing_screen(int f)
 {
-    fault = f;
-    w.display = NULL;
-    CHECK_CALL(observer(&w.display));
-    CHECK_CALL(render(f == ABSENT ? ZOIB_ENOSERVICE : f == LEGACY ? ZOIB_ENOTSUP : ZOIB_EINVAL));
-    PASS();
+    return f == ABSENT ? ZOIB_ENOSERVICE : f == LEGACY ? ZOIB_ENOTSUP : ZOIB_EINVAL;
 }
 
 TEST render_reports_missing_screen(int f)
 {
-    CHECK_CALL(probe(f));
+    fault = f;
+    CHECK_CALL(render(missing_screen(f)));
     PASS();
 }
 
 TEST watch_drops_display_without_screen(int f)
 {
-    CHECK_CALL(probe(f));
+    fault = f;
+    CHECK_CALL(observer(&w.display));
+    CHECK_CALL(render(missing_screen(f)));
     ASSERT_RC(f == LOCAL_ERROR ? ZOIB_EINVAL : ZOIB_OK, display_poll(&w));
     ASSERT_EQ(NULL, w.display);
     ASSERT_EQ_FMT(0, w.active, "%d");
@@ -304,7 +303,9 @@ TEST watch_drops_display_without_screen(int f)
 
 TEST watch_probes_screen_once(int f)
 {
-    CHECK_CALL(probe(f));
+    fault = f;
+    CHECK_CALL(observer(&w.display));
+    CHECK_CALL(render(missing_screen(f)));
     unsigned before = requests;
     display_poll(&w);
     ASSERT_RC(ZOIB_OK, display_poll(&w));
@@ -312,296 +313,246 @@ TEST watch_probes_screen_once(int f)
     PASS();
 }
 
-/* History capture, near the 32-bit wrap */
+/* Two histories: the capture near the 32-bit wrap, and one SDK display
+ * from a fresh boot. Each stage names the input it ends with. A stage
+ * first repeats the read that the tests of the stage before it check, so
+ * replay(s) leaves the state that the tests of stage s start from. */
+enum stage {
+    WRAPPED,            /* other transfers only */
+    COALESCED,          /* meter change, repeated redraws, relative churn */
+    LATE_READ,          /* a late reader has read from the base */
+    PAGES_SPLIT,        /* a header across pages, commands between pages */
+    REPEATS_SENT,       /* relative commands, each twice */
+    OVERRUN_SENT,       /* the next read overruns */
+    CORRUPT_SENT,       /* the next read has a corrupt page */
+    MALFORMED_SENT,     /* a malformed transfer */
+    ATTACHED,           /* fresh boot: the SDK display exists, not yet polled */
+    GAP_SEEN,           /* first poll saw the gap */
+    SLIDER_SENT,        /* full slider redraw */
+    SLIDER_SEEN,        /* polled */
+    SLIDER_FRAMED,      /* text listed, idle poll, frame read into pixels */
+    CABLE_CORRUPT_SENT, /* cable screen, the next read has a corrupt page */
+    CABLE_SEEN,         /* failed poll, then a poll that drew the cable into copy */
+    BASE_LOST_SENT,     /* enough commands to lose the base */
+    BASE_LOST,          /* polled */
+    PARTIAL_SENT,       /* partial redraw */
+    FULL_SENT,          /* full redraw after the partial one */
+};
 
-static enum greatest_test_res wrapped_start(void)
-{
-    first = base = end = UINT32_MAX - 21;
-    fw_i2c_active = (struct fw_i2c_transfer){ .direction = 2, .address = 0x5e, .data = fw_display_packet };
-    dispatch(99, 12);
-    fw_i2c_active.address = 0x5f;
-    fw_i2c_active.data = fw_led_txbuf;
-    dispatch(99, 12);
-    fw_i2c_active.data = fw_display_packet;
-    PASS();
-}
+static struct zoib_frame pixels, copy;
 
-static enum greatest_test_res coalesced(void)
+static enum greatest_test_res run_stage(enum stage s)
 {
-    CHECK_CALL(wrapped_start());
-    CHECK_CALL(expect(&c, 1, ""));
-    dispatch(0x01, 38);
-    ++fw_display_packet[36]; /* Only the meter changed. */
-    panel_i2c_start();
-    dispatch(0x15, 33);
-    dispatch(0x15, 33);
-    for (unsigned i = 0; i < 10000; ++i) {
-        dispatch(0x02, 2);
-        dispatch(0x16, 4);
+    static struct display_batch b;
+    struct display_cursor late = {0};
+    int changed;
+
+    switch (s) {
+    case WRAPPED:
+        first = base = end = UINT32_MAX - 21;
+        fw_i2c_active = (struct fw_i2c_transfer){ .direction = 2, .address = 0x5e, .data = fw_display_packet };
+        dispatch(99, 12);
+        fw_i2c_active.address = 0x5f;
+        fw_i2c_active.data = fw_led_txbuf;
+        dispatch(99, 12);
+        fw_i2c_active.data = fw_display_packet;
+        break;
+    case COALESCED:
+        CHECK_CALL(expect(&c, 1, ""));
+        dispatch(0x01, 38);
+        ++fw_display_packet[36]; /* Only the meter changed. */
+        panel_i2c_start();
+        dispatch(0x15, 33);
+        dispatch(0x15, 33);
+        for (unsigned i = 0; i < 10000; ++i) {
+            dispatch(0x02, 2);
+            dispatch(0x16, 4);
+        }
+        break;
+    case LATE_READ:
+        CHECK_CALL(expect(&c, 0, "\x01\x15"));
+        CHECK_CALL(expect(&late, 0, "\x15"));
+        break;
+    case PAGES_SPLIT:
+        /* Commands arriving between pages are held for the next read, even
+         * if they fit in the final reply. */
+        CHECK_CALL(expect(&c, 0, ""));
+        dispatch(0x77, 80);
+        dispatch(0x77, 255);
+        fault = APPEND;
+        break;
+    case REPEATS_SENT:
+        CHECK_CALL(expect(&c, 0, "\x77\x77"));
+        CHECK_CALL(expect(&c, 0, "\x01"));
+        for (unsigned i = 0; i < 2; ++i) dispatch(0x11, 32);
+        for (unsigned i = 0; i < 2; ++i) dispatch(0x19, 52);
+        for (unsigned i = 0; i < 2; ++i) dispatch(0x1a, 1);
+        break;
+    case OVERRUN_SENT:
+        CHECK_CALL(expect(&c, 0, "\x11\x11\x19\x19\x1a\x1a"));
+        dispatch(0x07, 112);
+        fault = OVERRUN;
+        break;
+    case CORRUPT_SENT:
+        ASSERT_RC(ZOIB_EBUSY, display_read(NULL, &c, &b));
+        CHECK_CALL(expect(&c, 1, "\x15"));
+        dispatch(0x01, 38);
+        fault = CORRUPT;
+        break;
+    case MALFORMED_SENT:
+        ASSERT_RC(ZOIB_EBADMSG, display_read(NULL, &c, &b));
+        CHECK_CALL(expect(&c, 0, "\x01"));
+        fw_i2c_active.bytes = 1;
+        panel_i2c_start();
+        break;
+    case ATTACHED:
+        CHECK_CALL(observer(&d));
+        break;
+    case GAP_SEEN:
+        ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
+        ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+        ASSERT(changed);
+        break;
+    case SLIDER_SENT:
+        ASSERT_RC(ZOIB_ESTALE, zoib_display_text(d, collect, NULL));
+        capture((const uint8_t[54]){0x13, 52, 'V', [18] = 'L', [34] = '9'}, 54);
+        break;
+    case SLIDER_SEEN:
+        ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+        ASSERT(changed);
+        break;
+    case SLIDER_FRAMED:
+        ASSERT_RC(ZOIB_EBUSY, zoib_display_text(d, collect, d));
+        count = 0;
+        ASSERT_RC(ZOIB_OK, zoib_display_text(d, collect, NULL));
+        ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+        ASSERT_FALSE(changed);
+        ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &pixels));
+        break;
+    case CABLE_CORRUPT_SENT:
+        dispatch(7, 112);
+        fault = CORRUPT;
+        break;
+    case CABLE_SEEN:
+        ASSERT_RC(ZOIB_EBADMSG, zoib_display_poll(d, &changed));
+        ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &copy));
+        ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+        ASSERT(changed);
+        ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &copy));
+        break;
+    case BASE_LOST_SENT:
+        for (unsigned i = 0; i < 100; ++i) dispatch(0x19, 52);
+        break;
+    case BASE_LOST:
+        ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+        ASSERT(changed);
+        break;
+    case PARTIAL_SENT:
+        ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
+        ASSERT_RC(ZOIB_ESTALE, zoib_display_text(d, collect, NULL));
+        dispatch(0x18, 17);
+        break;
+    case FULL_SENT:
+        ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+        ASSERT_FALSE(changed);
+        ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
+        dispatch(0x15, 33);
+        break;
     }
     PASS();
 }
 
-static enum greatest_test_res caught_up(void)
+/* Run every stage of the history of last, up to and including last. */
+static enum greatest_test_res replay(enum stage last)
 {
-    CHECK_CALL(coalesced());
-    CHECK_CALL(expect(&c, 0, "\x01\x15"));
-    struct display_cursor late = {0};
-    CHECK_CALL(expect(&late, 0, "\x15"));
-    CHECK_CALL(expect(&c, 0, ""));
+    for (enum stage s = last < ATTACHED ? WRAPPED : ATTACHED; s <= last; ++s) CHECK_CALL(run_stage(s));
     PASS();
 }
 
-/* Split a header across pages. Commands arriving between pages are
- * held for the next poll, even if they fit in the final reply. */
-static enum greatest_test_res split_pages(void)
-{
-    CHECK_CALL(caught_up());
-    dispatch(0x77, 80);
-    dispatch(0x77, 255);
-    fault = APPEND;
-    CHECK_CALL(expect(&c, 0, "\x77\x77"));
-    PASS();
-}
-
-static enum greatest_test_res repeats(void)
-{
-    CHECK_CALL(split_pages());
-    CHECK_CALL(expect(&c, 0, "\x01"));
-    for (unsigned i = 0; i < 2; ++i) dispatch(0x11, 32);
-    for (unsigned i = 0; i < 2; ++i) dispatch(0x19, 52);
-    for (unsigned i = 0; i < 2; ++i) dispatch(0x1a, 1);
-    CHECK_CALL(expect(&c, 0, "\x11\x11\x19\x19\x1a\x1a"));
-    PASS();
-}
-
-static enum greatest_test_res overrun(void)
-{
-    static struct display_batch b;
-    CHECK_CALL(repeats());
-    dispatch(0x07, 112);
-    uint32_t previous = c.next;
-    fault = OVERRUN;
-    ASSERT_RC(ZOIB_EBUSY, display_read(NULL, &c, &b));
-    ASSERT_EQ_FMT(previous, c.next, "%" PRIu32);
-    ASSERT_EQ_FMT(0u, b.size, "%u");
-    PASS();
-}
-
-static enum greatest_test_res corrupt(void)
-{
-    static struct display_batch b;
-    CHECK_CALL(overrun());
-    CHECK_CALL(expect(&c, 1, "\x15"));
-    dispatch(0x01, 38);
-    uint32_t previous = c.next;
-    fault = CORRUPT;
-    ASSERT_RC(ZOIB_EBADMSG, display_read(NULL, &c, &b));
-    ASSERT_EQ_FMT(previous, c.next, "%" PRIu32);
-    ASSERT_EQ_FMT(0u, b.size, "%u");
-    PASS();
-}
-
-static enum greatest_test_res forced_gap(void)
-{
-    CHECK_CALL(corrupt());
-    CHECK_CALL(expect(&c, 0, "\x01"));
-    fw_i2c_active.bytes = 1;
-    panel_i2c_start();
-    CHECK_CALL(expect(&c, 1, ""));
-    PASS();
-}
+/* History capture */
 
 TEST other_transfers_are_not_captured(void)
 {
-    CHECK_CALL(wrapped_start());
+    CHECK_CALL(replay(WRAPPED));
     ASSERT_EQ_FMT((uint32_t)end, (uint32_t)first, "%" PRIu32);
     PASS();
 }
 
 TEST empty_history_reads_as_gap(void)
 {
-    CHECK_CALL(wrapped_start());
+    CHECK_CALL(replay(WRAPPED));
     CHECK_CALL(expect(&c, 1, ""));
     PASS();
 }
 
-TEST meter_change_and_repeated_redraw_coalesce(void)
+TEST redraws_coalesce_and_late_reader_starts_at_base(void)
 {
-    CHECK_CALL(coalesced());
-    CHECK_CALL(expect(&c, 0, "\x01\x15"));
-    PASS();
-}
-
-TEST late_reader_starts_at_base(void)
-{
-    CHECK_CALL(coalesced());
-    CHECK_CALL(expect(&c, 0, "\x01\x15"));
     struct display_cursor late = {0};
+    CHECK_CALL(replay(COALESCED));
+    CHECK_CALL(expect(&c, 0, "\x01\x15"));
     CHECK_CALL(expect(&late, 0, "\x15"));
     PASS();
 }
 
 TEST caught_up_reader_reads_nothing(void)
 {
-    CHECK_CALL(caught_up());
+    CHECK_CALL(replay(LATE_READ));
+    CHECK_CALL(expect(&c, 0, ""));
     PASS();
 }
 
-TEST header_split_across_pages(void)
-{
-    CHECK_CALL(split_pages());
-    PASS();
-}
-
+/* A header split across pages, and commands between the pages. */
 TEST commands_between_pages_wait_for_next_read(void)
 {
-    CHECK_CALL(split_pages());
+    CHECK_CALL(replay(PAGES_SPLIT));
+    CHECK_CALL(expect(&c, 0, "\x77\x77"));
     CHECK_CALL(expect(&c, 0, "\x01"));
     PASS();
 }
 
 TEST relative_commands_reach_reader_twice(void)
 {
-    CHECK_CALL(repeats());
+    CHECK_CALL(replay(REPEATS_SENT));
+    CHECK_CALL(expect(&c, 0, "\x11\x11\x19\x19\x1a\x1a"));
     PASS();
 }
 
-TEST overrun_keeps_cursor(void)
+TEST overrun_keeps_cursor_then_reads_gap_from_base(void)
 {
-    CHECK_CALL(overrun());
-    PASS();
-}
-
-TEST read_after_overrun_is_gap_from_base(void)
-{
-    CHECK_CALL(overrun());
+    static struct display_batch b;
+    CHECK_CALL(replay(OVERRUN_SENT));
+    uint32_t previous = c.next;
+    ASSERT_RC(ZOIB_EBUSY, display_read(NULL, &c, &b));
+    ASSERT_EQ_FMT(previous, c.next, "%" PRIu32);
+    ASSERT_EQ_FMT(0u, b.size, "%u");
     CHECK_CALL(expect(&c, 1, "\x15"));
     PASS();
 }
 
-TEST corrupt_page_keeps_cursor(void)
+TEST corrupt_page_keeps_cursor_then_resumes(void)
 {
-    CHECK_CALL(corrupt());
-    PASS();
-}
-
-TEST read_after_corrupt_page_resumes(void)
-{
-    CHECK_CALL(corrupt());
+    static struct display_batch b;
+    CHECK_CALL(replay(CORRUPT_SENT));
+    uint32_t previous = c.next;
+    ASSERT_RC(ZOIB_EBADMSG, display_read(NULL, &c, &b));
+    ASSERT_EQ_FMT(previous, c.next, "%" PRIu32);
+    ASSERT_EQ_FMT(0u, b.size, "%u");
     CHECK_CALL(expect(&c, 0, "\x01"));
     PASS();
 }
 
 TEST malformed_transfer_forces_gap(void)
 {
-    CHECK_CALL(forced_gap());
+    CHECK_CALL(replay(MALFORMED_SENT));
+    CHECK_CALL(expect(&c, 1, ""));
     PASS();
 }
 
-/* SDK display after the history above */
-
-static struct zoib_frame pixels, copy;
-
-static enum greatest_test_res attached(void)
-{
-    CHECK_CALL(forced_gap());
-    CHECK_CALL(observer(&d));
-    PASS();
-}
-
-static enum greatest_test_res gap_seen(void)
-{
-    int changed;
-    CHECK_CALL(attached());
-    ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
-    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
-    ASSERT(changed);
-    ASSERT_RC(ZOIB_ESTALE, zoib_display_text(d, collect, NULL));
-    PASS();
-}
-
-static enum greatest_test_res slider(void)
-{
-    int changed;
-    CHECK_CALL(gap_seen());
-    capture((const uint8_t[54]){0x13, 52, 'V', [18] = 'L', [34] = '9'}, 54);
-    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
-    ASSERT(changed);
-    PASS();
-}
-
-static enum greatest_test_res slider_framed(void)
-{
-    int changed;
-    CHECK_CALL(slider());
-    ASSERT_RC(ZOIB_EBUSY, zoib_display_text(d, collect, d));
-    count = 0;
-    ASSERT_RC(ZOIB_OK, zoib_display_text(d, collect, NULL));
-    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
-    ASSERT_FALSE(changed);
-    ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &pixels));
-    PASS();
-}
-
-static enum greatest_test_res corrupt_poll(void)
-{
-    int changed;
-    CHECK_CALL(slider_framed());
-    dispatch(7, 112);
-    fault = CORRUPT;
-    ASSERT_RC(ZOIB_EBADMSG, zoib_display_poll(d, &changed));
-    PASS();
-}
-
-static enum greatest_test_res cable_seen(void)
-{
-    int changed;
-    CHECK_CALL(corrupt_poll());
-    ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &copy));
-    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
-    ASSERT(changed);
-    ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &copy));
-    PASS();
-}
-
-/* Loss of the base invalidates both projections until a full redraw. */
-static enum greatest_test_res base_lost(void)
-{
-    int changed;
-    CHECK_CALL(cable_seen());
-    for (unsigned i = 0; i < 100; ++i) dispatch(0x19, 52);
-    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
-    ASSERT(changed);
-    PASS();
-}
-
-static enum greatest_test_res partial_redraw(void)
-{
-    int changed;
-    CHECK_CALL(base_lost());
-    ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
-    ASSERT_RC(ZOIB_ESTALE, zoib_display_text(d, collect, NULL));
-    dispatch(0x18, 17);
-    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
-    ASSERT_FALSE(changed);
-    PASS();
-}
-
-static enum greatest_test_res full_redraw(void)
-{
-    int changed;
-    CHECK_CALL(partial_redraw());
-    ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
-    dispatch(0x15, 33);
-    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
-    ASSERT(changed);
-    PASS();
-}
+/* SDK display from a fresh boot */
 
 TEST create_rejects_null_arguments(void)
 {
-    CHECK_CALL(attached());
+    CHECK_CALL(replay(ATTACHED));
     zoib_display *other = d;
     ASSERT_RC(ZOIB_EINVAL, zoib_display_create(NULL, &other));
     ASSERT_RC(ZOIB_EINVAL, zoib_display_create((void *)&requests, NULL));
@@ -611,24 +562,17 @@ TEST create_rejects_null_arguments(void)
 
 TEST calls_reject_null_arguments(void)
 {
-    CHECK_CALL(attached());
+    CHECK_CALL(replay(ATTACHED));
     ASSERT_RC(ZOIB_EINVAL, zoib_display_poll(d, NULL));
     ASSERT_RC(ZOIB_EINVAL, zoib_display_frame(d, NULL));
     ASSERT_RC(ZOIB_EINVAL, zoib_display_text(d, NULL, NULL));
     PASS();
 }
 
-TEST frame_before_first_poll_is_stale(void)
-{
-    CHECK_CALL(attached());
-    ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
-    PASS();
-}
-
-TEST first_poll_reports_change(void)
+TEST first_poll_after_stale_frame_reports_change(void)
 {
     int changed;
-    CHECK_CALL(attached());
+    CHECK_CALL(replay(ATTACHED));
     ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
     ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
     ASSERT(changed);
@@ -637,28 +581,25 @@ TEST first_poll_reports_change(void)
 
 TEST text_after_gap_is_stale(void)
 {
-    CHECK_CALL(gap_seen());
+    CHECK_CALL(replay(GAP_SEEN));
+    ASSERT_RC(ZOIB_ESTALE, zoib_display_text(d, collect, NULL));
     PASS();
 }
 
 TEST full_redraw_reports_change(void)
 {
-    CHECK_CALL(slider());
-    PASS();
-}
-
-TEST text_visitor_error_stops_listing(void)
-{
-    CHECK_CALL(slider());
-    ASSERT_RC(ZOIB_EBUSY, zoib_display_text(d, collect, d));
-    ASSERT_EQ_FMT(1u, count, "%u");
+    int changed;
+    CHECK_CALL(replay(SLIDER_SENT));
+    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+    ASSERT(changed);
     PASS();
 }
 
 TEST text_lists_slider_roles(void)
 {
-    CHECK_CALL(slider());
+    CHECK_CALL(replay(SLIDER_SEEN));
     ASSERT_RC(ZOIB_EBUSY, zoib_display_text(d, collect, d));
+    ASSERT_EQ_FMT(1u, count, "%u"); /* a visitor error stops the listing */
     count = 0;
     ASSERT_RC(ZOIB_OK, zoib_display_text(d, collect, NULL));
     ASSERT_EQ_FMT(3u, count, "%u");
@@ -673,19 +614,21 @@ TEST text_lists_slider_roles(void)
 
 TEST idle_poll_reports_no_change(void)
 {
-    CHECK_CALL(slider_framed());
+    int changed;
+    CHECK_CALL(replay(SLIDER_SEEN));
+    ASSERT_RC(ZOIB_EBUSY, zoib_display_text(d, collect, d));
+    count = 0;
+    ASSERT_RC(ZOIB_OK, zoib_display_text(d, collect, NULL));
+    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+    ASSERT_FALSE(changed);
     PASS();
 }
 
-TEST corrupt_page_fails_poll(void)
+TEST corrupt_page_fails_poll_and_keeps_frame(void)
 {
-    CHECK_CALL(corrupt_poll());
-    PASS();
-}
-
-TEST corrupt_page_keeps_frame(void)
-{
-    CHECK_CALL(corrupt_poll());
+    int changed;
+    CHECK_CALL(replay(CABLE_CORRUPT_SENT));
+    ASSERT_RC(ZOIB_EBADMSG, zoib_display_poll(d, &changed));
     ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &copy));
     ASSERT_MEM_EQ(&pixels, &copy, sizeof copy);
     PASS();
@@ -693,20 +636,17 @@ TEST corrupt_page_keeps_frame(void)
 
 TEST poll_after_corrupt_page_shows_new_screen(void)
 {
-    CHECK_CALL(cable_seen());
+    CHECK_CALL(replay(CABLE_SEEN));
     ASSERT_FALSE(!memcmp(&pixels, &copy, sizeof copy));
     PASS();
 }
 
-TEST base_loss_reports_change(void)
+TEST base_loss_reports_change_and_invalidates_frame_and_text(void)
 {
-    CHECK_CALL(base_lost());
-    PASS();
-}
-
-TEST base_loss_invalidates_frame_and_text(void)
-{
-    CHECK_CALL(base_lost());
+    int changed;
+    CHECK_CALL(replay(BASE_LOST_SENT));
+    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+    ASSERT(changed);
     ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
     ASSERT_RC(ZOIB_ESTALE, zoib_display_text(d, collect, NULL));
     PASS();
@@ -714,21 +654,29 @@ TEST base_loss_invalidates_frame_and_text(void)
 
 TEST partial_redraw_keeps_frame_stale(void)
 {
-    CHECK_CALL(partial_redraw());
+    int changed;
+    CHECK_CALL(replay(PARTIAL_SENT));
+    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+    ASSERT_FALSE(changed);
     ASSERT_RC(ZOIB_ESTALE, zoib_display_frame(d, &pixels));
     PASS();
 }
 
 TEST full_redraw_restores_frame(void)
 {
-    CHECK_CALL(full_redraw());
+    int changed;
+    CHECK_CALL(replay(FULL_SENT));
+    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
+    ASSERT(changed);
     ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &pixels));
     PASS();
 }
 
 TEST active_watch_reports_lost_service(void)
 {
-    CHECK_CALL(full_redraw());
+    int changed;
+    CHECK_CALL(replay(FULL_SENT));
+    ASSERT_RC(ZOIB_OK, zoib_display_poll(d, &changed));
     ASSERT_RC(ZOIB_OK, zoib_display_frame(d, &pixels));
     w = (struct display_watch){ .display = d, .active = 1 };
     d = NULL;
@@ -737,6 +685,7 @@ TEST active_watch_reports_lost_service(void)
     ASSERT_EQ(NULL, w.display);
     PASS();
 }
+
 
 /* `panel` watch output while a menu scrolls */
 
@@ -751,6 +700,8 @@ static const char *const scroll_output[] = {
     "display title \"M\" item \"d\" selected \"e\" item \"f\" item \"g\"\n",
     "",
 };
+
+enum { SCROLL_OVERRUN = 9 }; /* after the views: the next read overruns */
 
 static void scroll_input(unsigned step)
 {
@@ -781,6 +732,10 @@ static void scroll_input(unsigned step)
         break;
     case 7: select_row(4); break;
     case 8: break; /* Idle poll prints nothing. */
+    case SCROLL_OVERRUN:
+        dispatch(0x07, 112);
+        fault = OVERRUN;
+        break;
     }
 }
 
@@ -806,41 +761,28 @@ TEST scroll_prints_view(unsigned step)
     PASS();
 }
 
-static enum greatest_test_res scroll_overrun(void)
+TEST watch_survives_overrun(void)
 {
-    CHECK_CALL(scroll_to(8));
-    dispatch(0x07, 112);
-    fault = OVERRUN;
-    ASSERT_RC(ZOIB_OK, display_poll(&w));
+    CHECK_CALL(scroll_to(SCROLL_OVERRUN));
     ASSERT(w.display);
     ASSERT(w.active);
     PASS();
 }
 
-static enum greatest_test_res scroll_corrupt(void)
+TEST watch_drops_display_on_corrupt_page(void)
 {
-    CHECK_CALL(scroll_overrun());
+    CHECK_CALL(scroll_to(SCROLL_OVERRUN));
     fault = CORRUPT;
     ASSERT_RC(ZOIB_EBADMSG, display_poll(&w));
     ASSERT_EQ(NULL, w.display);
     PASS();
 }
 
-TEST watch_survives_overrun(void)
-{
-    CHECK_CALL(scroll_overrun());
-    PASS();
-}
-
-TEST watch_drops_display_on_corrupt_page(void)
-{
-    CHECK_CALL(scroll_corrupt());
-    PASS();
-}
-
 TEST dropped_watch_makes_no_requests(void)
 {
-    CHECK_CALL(scroll_corrupt());
+    CHECK_CALL(scroll_to(SCROLL_OVERRUN));
+    fault = CORRUPT;
+    ASSERT_RC(ZOIB_EBADMSG, display_poll(&w));
     unsigned before = requests;
     ASSERT_RC(ZOIB_OK, display_poll(&w));
     ASSERT_EQ_FMT(before, requests, "%u");
@@ -910,18 +852,11 @@ static void braille_to(unsigned step)
 
 static char before[BRAILLE_BYTES];
 
-TEST blank_screen_has_no_text(void)
+TEST blank_screen_has_no_text_or_dots(void)
 {
     braille_to(0);
     CHECK_CALL(render(ZOIB_OK));
     ASSERT_EQ_FMT(0u, count, "%u");
-    PASS();
-}
-
-TEST blank_screen_has_no_dots(void)
-{
-    braille_to(0);
-    CHECK_CALL(render(ZOIB_OK));
     for (unsigned i = 0; i < 16 * 64; ++i) ASSERT_EQ_FMT(0u, cell(i % 64, i / 64), "%u");
     PASS();
 }
@@ -959,17 +894,11 @@ TEST menu_draws_chevron_at_cursor(void)
     PASS();
 }
 
-static enum greatest_test_res menu_rendered(void)
+TEST menu_prefetch_keeps_frame(void)
 {
     braille_to(2);
     CHECK_CALL(render(ZOIB_OK));
     memcpy(before, frame, sizeof before);
-    PASS();
-}
-
-TEST menu_prefetch_keeps_frame(void)
-{
-    CHECK_CALL(menu_rendered());
     braille_input(3);
     CHECK_CALL(render(ZOIB_OK));
     ASSERT_MEM_EQ(before, frame, sizeof before);
@@ -987,7 +916,9 @@ TEST menu_cursor_moves_chevron(void)
 
 TEST menu_cursor_return_restores_frame(void)
 {
-    CHECK_CALL(menu_rendered());
+    braille_to(2);
+    CHECK_CALL(render(ZOIB_OK));
+    memcpy(before, frame, sizeof before);
     for (unsigned k = 3; k <= 5; ++k) braille_input(k);
     CHECK_CALL(render(ZOIB_OK));
     ASSERT_MEM_EQ(before, frame, sizeof before);
@@ -1003,18 +934,11 @@ TEST menu_style_one_draws_colon_rows(void)
     PASS();
 }
 
-TEST menu_negative_cursor_selects_row(void)
+TEST menu_rows_replace_labels_and_negative_cursor_selects(void)
 {
     braille_to(7);
     CHECK_CALL(render(ZOIB_OK));
     ASSERT_EQ_FMT(ZOIB_TEXT_ROLE_SELECTED, items[1].role, "%d");
-    PASS();
-}
-
-TEST menu_rows_replace_labels(void)
-{
-    braille_to(7);
-    CHECK_CALL(render(ZOIB_OK));
     ASSERT_STR_EQ("x", items[1].text);
     ASSERT_STR_EQ("y", items[2].text);
     PASS();
@@ -1055,18 +979,11 @@ TEST grid_names_use_16_chars(void)
     PASS();
 }
 
-TEST grid_without_page_or_footer_lists_two_items(void)
+TEST grid_without_page_or_footer_lists_two_items_and_blank_edges(void)
 {
     braille_to(11);
     CHECK_CALL(render(ZOIB_OK));
     ASSERT_EQ_FMT(2u, count, "%u");
-    PASS();
-}
-
-TEST grid_without_page_or_footer_leaves_edges_blank(void)
-{
-    braille_to(11);
-    CHECK_CALL(render(ZOIB_OK));
     for (unsigned x = 0; x < 64; ++x) {
         ASSERT_EQ_FMT(0u, cell(x, 0), "%u");
         ASSERT_EQ_FMT(0u, cell(x, 14), "%u");
@@ -1138,19 +1055,12 @@ TEST popup_lists_message(void)
     PASS();
 }
 
-TEST slider_draws_knob(void)
+TEST slider_draws_knob_ticks_and_cv_ring(void)
 {
     braille_to(18);
     CHECK_CALL(render(ZOIB_OK));
     ASSERT_EQ_FMT(71u, cell(62, 11), "%u"); /* knob x=124 */
     ASSERT_EQ_FMT(0u, cell(63, 11), "%u");
-    PASS();
-}
-
-TEST slider_draws_ticks_and_cv_ring(void)
-{
-    braille_to(18);
-    CHECK_CALL(render(ZOIB_OK));
     ASSERT_EQ_FMT(68u, cell(32, 11), "%u"); /* center tick, CV ring and left tick */
     ASSERT_EQ_FMT(178u, cell(1, 11), "%u");
     PASS();
@@ -1305,16 +1215,12 @@ SUITE(capture_history)
     SET_TEARDOWN(teardown, NULL);
     RUN_TEST(other_transfers_are_not_captured);
     RUN_TEST(empty_history_reads_as_gap);
-    RUN_TEST(meter_change_and_repeated_redraw_coalesce);
-    RUN_TEST(late_reader_starts_at_base);
+    RUN_TEST(redraws_coalesce_and_late_reader_starts_at_base);
     RUN_TEST(caught_up_reader_reads_nothing);
-    RUN_TEST(header_split_across_pages);
     RUN_TEST(commands_between_pages_wait_for_next_read);
     RUN_TEST(relative_commands_reach_reader_twice);
-    RUN_TEST(overrun_keeps_cursor);
-    RUN_TEST(read_after_overrun_is_gap_from_base);
-    RUN_TEST(corrupt_page_keeps_cursor);
-    RUN_TEST(read_after_corrupt_page_resumes);
+    RUN_TEST(overrun_keeps_cursor_then_reads_gap_from_base);
+    RUN_TEST(corrupt_page_keeps_cursor_then_resumes);
     RUN_TEST(malformed_transfer_forces_gap);
 }
 
@@ -1324,18 +1230,14 @@ SUITE(sdk_display)
     SET_TEARDOWN(teardown, NULL);
     RUN_TEST(create_rejects_null_arguments);
     RUN_TEST(calls_reject_null_arguments);
-    RUN_TEST(frame_before_first_poll_is_stale);
-    RUN_TEST(first_poll_reports_change);
+    RUN_TEST(first_poll_after_stale_frame_reports_change);
     RUN_TEST(text_after_gap_is_stale);
     RUN_TEST(full_redraw_reports_change);
-    RUN_TEST(text_visitor_error_stops_listing);
     RUN_TEST(text_lists_slider_roles);
     RUN_TEST(idle_poll_reports_no_change);
-    RUN_TEST(corrupt_page_fails_poll);
-    RUN_TEST(corrupt_page_keeps_frame);
+    RUN_TEST(corrupt_page_fails_poll_and_keeps_frame);
     RUN_TEST(poll_after_corrupt_page_shows_new_screen);
-    RUN_TEST(base_loss_reports_change);
-    RUN_TEST(base_loss_invalidates_frame_and_text);
+    RUN_TEST(base_loss_reports_change_and_invalidates_frame_and_text);
     RUN_TEST(partial_redraw_keeps_frame_stale);
     RUN_TEST(full_redraw_restores_frame);
     RUN_TEST(active_watch_reports_lost_service);
@@ -1362,8 +1264,7 @@ SUITE(braille)
 {
     SET_SETUP(setup, NULL);
     SET_TEARDOWN(teardown, NULL);
-    RUN_TEST(blank_screen_has_no_text);
-    RUN_TEST(blank_screen_has_no_dots);
+    RUN_TEST(blank_screen_has_no_text_or_dots);
     RUN_TEST(menu_without_labels_is_stale);
     RUN_TEST(menu_lists_title_and_rows);
     RUN_TEST(menu_draws_title_rule);
@@ -1372,14 +1273,12 @@ SUITE(braille)
     RUN_TEST(menu_cursor_moves_chevron);
     RUN_TEST(menu_cursor_return_restores_frame);
     RUN_TEST(menu_style_one_draws_colon_rows);
-    RUN_TEST(menu_negative_cursor_selects_row);
-    RUN_TEST(menu_rows_replace_labels);
+    RUN_TEST(menu_rows_replace_labels_and_negative_cursor_selects);
     RUN_TEST(prompt_without_value_is_stale);
     RUN_TEST(edit_lists_prompt_and_value);
     RUN_TEST(edit_underlines_cursor);
     RUN_TEST(grid_names_use_16_chars);
-    RUN_TEST(grid_without_page_or_footer_lists_two_items);
-    RUN_TEST(grid_without_page_or_footer_leaves_edges_blank);
+    RUN_TEST(grid_without_page_or_footer_lists_two_items_and_blank_edges);
     RUN_TEST(grid_draws_page);
     RUN_TEST(grid_footer_shows_negative_undos);
     RUN_TEST(cable_lists_five_items);
@@ -1387,8 +1286,7 @@ SUITE(braille)
     RUN_TEST(cable_input_side_changes_frame);
     RUN_TEST(cable_output_side_changes_frame);
     RUN_TEST(popup_lists_message);
-    RUN_TEST(slider_draws_knob);
-    RUN_TEST(slider_draws_ticks_and_cv_ring);
+    RUN_TEST(slider_draws_knob_ticks_and_cv_ring);
     RUN_TEST(scope_replaces_slider);
     RUN_TEST(unknown_screen_is_unsupported);
 }

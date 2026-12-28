@@ -17,4 +17,5 @@ void fw_jack_free(zjack_t *jack);
 /* Native builds do not install device hooks. */
 #define ZHOOK_PTR(site, a, b) typedef int zhook_unused_##b
 #define ZHOOK_CALL(site, a, b) typedef int zhook_unused_##b
+#define ZHOOK_ENTRY(a, b) typedef int zhook_unused_##b
 #endif

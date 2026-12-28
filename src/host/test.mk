@@ -4,7 +4,10 @@
 # runs each runner with -v and prints its output.
 .PHONY: test
 TEST_DIR := .obj/host/test
-TEST_FLAGS := $(HOST_FLAGS) -Wall -Wextra -Werror -UNDEBUG
+TEST_FLAGS := $(HOST_FLAGS) -std=c11 -Wall -Wextra -Werror -UNDEBUG
+# Include paths of firmware code built for the host, and of the SDK.
+TEST_FW := -DZOIB_HOST -Ifirmware/include -Ifirmware/native
+TEST_SDK := -Ihost/libzoib -Ihost/libzoib/include
 # Files in the library column are prerequisites; the link uses only its flags.
 TEST_ZOIB := $(SDK)/lib/libzoib.so -L$(SDK)/lib -lzoib -Wl,-rpath,$(abspath $(SDK)/lib)
 TEST_GC := -Wl,--gc-sections
@@ -41,12 +44,22 @@ test/$(1): $(TEST_DIR)/$(1)/$(1)
 test: test/$(1)
 endef
 
-$(eval $(call host-test,clock,../test/clock.c,-std=c11 -Ihost/libzoib/include,$(TEST_ZOIB)))
-$(eval $(call host-test,graph,../test/graph.c host/libzoib/patch/graph.c,-std=c11 -Ihost/libzoib -Ihost/libzoib/include -Ihost/libzoib/patch,))
-$(eval $(call host-test,ir,../test/ir.c host/libzoib/ir.c,-std=c11 -Ihost/libzoib -Ihost/libzoib/include,-lm))
-$(eval $(call host-test,sd,../test/sd.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/native,))
-$(eval $(call host-test,asset,../test/asset.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/lib -Ifirmware/native,))
-$(eval $(call host-test,reset,../test/reset.c host/libzoib/session.c host/libzoib/monitor.c shared/wire/zlink.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/native -Ihost/libzoib/include -Ihost/libzoib -ffunction-sections,$(TEST_GC)))
-$(eval $(call host-test,iq,../test/iq.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/native,$(TEST_ZHOST) -lm))
-$(eval $(call host-test,conv,../test/conv.c ../test/conv-cache.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/lib -Ifirmware/native -Ifirmware/packages/module/conv,-lm,../test/conv.c:-fsanitize=thread))
-$(eval $(call host-test,display,../test/display.c host/libzoib/panel.c host/libzoib/display.c host/libzoib/render.c host/zoib/display.c host/zoib/render.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ihost/libzoib -Ihost/libzoib/include,))
+# One line per runner. Modules on the native host; the IR cooker and the Conv engine.
+$(eval $(call host-test,modules,../test/modules.c,$(TEST_FW),$(TEST_ZHOST) -lm))
+$(eval $(call host-test,ir,../test/ir.c host/libzoib/ir.c,$(TEST_SDK),-lm))
+$(eval $(call host-test,conv,../test/conv.c ../test/conv-cache.c,$(TEST_FW) -Ifirmware/lib -Ifirmware/packages/module/conv,-lm,../test/conv.c:-fsanitize=thread))
+# SDK and CLI.
+$(eval $(call host-test,clock,../test/clock.c,$(TEST_SDK),$(TEST_ZOIB)))
+$(eval $(call host-test,graph,../test/graph.c host/libzoib/patch/graph.c,$(TEST_SDK) -Ihost/libzoib/patch,))
+$(eval $(call host-test,display,../test/display.c host/libzoib/panel.c host/libzoib/display.c host/libzoib/render.c host/zoib/display.c host/zoib/render.c,$(TEST_FW) $(TEST_SDK),))
+$(eval $(call host-test,reset,../test/reset.c host/libzoib/session.c host/libzoib/monitor.c shared/wire/zlink.c,$(TEST_FW) $(TEST_SDK) -ffunction-sections,$(TEST_GC) -lz))
+# SD, services and the package loader.
+$(eval $(call host-test,asset,../test/asset.c,$(TEST_FW) -Ifirmware/lib,))
+$(eval $(call host-test,sd,../test/sd.c,$(TEST_FW),))
+$(eval $(call host-test,sdmidi,../test/sdmidi.c,$(TEST_FW),-lz))
+
+# The loader takes the stock code range from fwlayout.h, generated as for the firmware build.
+$(TEST_DIR)/fwlayout/fwlayout.h: $(ABI) build/syms.py
+	$(call step,GEN,$@) $(PYTHON) build/syms.py $(@D)
+$(eval $(call host-test,zpk,../test/zpk.c shared/zpk/zpk.c firmware/zpk/load.c firmware/zpk/hooks.c firmware/zpk/zpk_hooks.c firmware/boot/interfaces.c,$(TEST_FW) -I$(TEST_DIR)/fwlayout,-lz))
+$(zpk_test_objs): $(TEST_DIR)/fwlayout/fwlayout.h

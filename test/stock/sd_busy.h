@@ -1,4 +1,7 @@
-/* Stock SD busy state that zsd_busy() reads. Include before the firmware source. */
+/* Stock SD busy state that zsd_busy() reads: fw_fs_busy 0x01002ef0,
+ * fw_fs_dirty 0x01002ef4, fw_sd_request 0x01030e74, fw_sd_watchdog
+ * 0x01030e6c, fw_dma4_irq_status 0xffc00d28 and the words at fw_sd_queue
+ * 0x01002ea8. Include before the firmware source. */
 #ifndef TEST_STOCK_SD_BUSY_H
 #define TEST_STOCK_SD_BUSY_H
 

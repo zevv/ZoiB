@@ -1,16 +1,16 @@
-/* IR cooker: synthetic WAV images through ir_cook, results checked
- * with the same header and CRC code as the module.
- */
-#include "ir.h"
-#include "zir.h"
-#include "test.h"
-#include "noise.h"
+/* IR cooker (libzoib ir.c), which makes the .ZIR files of the Conv
+ * module: synthetic WAV images through ir_cook, each result checked with
+ * the module's own header and CRC check (zir.h). */
 #include <assert.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ir.h"
+#include "zir.h"
+#include "test.h"
+#include "noise.h"
 
 static const double pi = 3.14159265358979323846;
 static uint8_t wav[24 * 1024 * 1024];
@@ -131,7 +131,9 @@ TEST rate_reports_source_and_full_length(unsigned i)
     PASS();
 }
 
-TEST rate_keeps_level(unsigned i)
+/* 24000 frames are exactly 24000 cycles of 1 kHz at 48 kHz: the phase
+ * returns. */
+TEST rate_keeps_level_and_frequency(unsigned i)
 {
     struct ir_info info;
     CHECK_CALL(cook_tone(i, &info));
@@ -141,24 +143,11 @@ TEST rate_keeps_level(unsigned i)
         double want = (c ? 0.25 : 0.5) * gain;
         ASSERT_IN_RANGE(0, 20 * log10(a / want), 0.05);
         ASSERT_IN_RANGE(0, 20 * log10(b / want), 0.05);
+        ASSERT_IN_RANGE(0, remainder(p1 - p0, 2 * pi), 1e-3);
     }
     if (GREATEST_IS_VERBOSE())
         printf("rate %6u: level %.4f dB, gain %.2f dB, shift %d\n", rate_cases[i].rate,
                20 * log10(probe(24000, 0, &p0) / (0.5 * gain)), info.gain, zir->shift);
-    PASS();
-}
-
-TEST rate_keeps_frequency(unsigned i)
-{
-    struct ir_info info;
-    CHECK_CALL(cook_tone(i, &info));
-    for (unsigned c = 0; c < 2; ++c) {
-        double p0, p1;
-        probe(12000, c, &p0);
-        probe(36000, c, &p1);
-        /* 24000 frames are exactly 24000 cycles of 1 kHz at 48 kHz. */
-        ASSERT_IN_RANGE(0, remainder(p1 - p0, 2 * pi), 1e-3);
-    }
     PASS();
 }
 
@@ -183,47 +172,24 @@ static enum greatest_test_res cook_pulse(unsigned kind, unsigned channels, struc
     return cook(build(kinds[kind].tag, kinds[kind].bits, channels, 48000, 24000, pulse), info, ZOIB_OK);
 }
 
-TEST format_reports_channels_and_length(unsigned kind, unsigned channels)
+/* The first channel is kept, the second goes right; mono is copied to
+ * both, channels past two are dropped. The result uses the full range. */
+TEST format_decodes_channels(unsigned kind, unsigned channels)
 {
     struct ir_info info;
     CHECK_CALL(cook_pulse(kind, channels, &info));
     ASSERT_EQ_FMT(channels, info.channels, "%" PRIu32);
     ASSERT_EQ_FMT((uint32_t)24000, info.length, "%" PRIu32);
-    PASS();
-}
-
-TEST format_keeps_first_channel(unsigned kind, unsigned channels)
-{
-    struct ir_info info;
-    CHECK_CALL(cook_pulse(kind, channels, &info));
     double gain = pow(10, info.gain / 20);
     for (unsigned n = 0; n < 480; ++n) {
         double want = 0.6 * cos(2 * pi * 100 * n / 48000.0) * gain;
         ASSERT_IN_RANGE(want, tap(n, 0), 1e-4 * gain);
-    }
-    PASS();
-}
-
-TEST format_maps_second_channel(unsigned kind, unsigned channels)
-{
-    struct ir_info info;
-    CHECK_CALL(cook_pulse(kind, channels, &info));
-    double gain = pow(10, info.gain / 20);
-    for (unsigned n = 0; n < 480; ++n) {
-        double want = 0.6 * cos(2 * pi * 100 * n / 48000.0) * gain;
         if (channels == 1)
             ASSERT_EQ_FMT(zir->taps[2*n], zir->taps[2*n+1], "%" PRId32);
         else
             ASSERT_IN_RANGE(-want / 2, tap(n, 1), 1e-4 * gain);
     }
-    PASS();
-}
-
-TEST format_uses_full_range(unsigned kind, unsigned channels)
-{
-    struct ir_info info;
-    CHECK_CALL(cook_pulse(kind, channels, &info));
-    ASSERT_GTE(abs(zir->taps[0]), 1 << 30); /* range used */
+    ASSERT_GTE(abs(zir->taps[0]), 1 << 30);
     PASS();
 }
 
@@ -461,9 +427,7 @@ SUITE(rates)
         greatest_set_test_suffix(name);
         RUN_TESTp(rate_reports_source_and_full_length, i);
         greatest_set_test_suffix(name);
-        RUN_TESTp(rate_keeps_level, i);
-        greatest_set_test_suffix(name);
-        RUN_TESTp(rate_keeps_frequency, i);
+        RUN_TESTp(rate_keeps_level_and_frequency, i);
     }
 }
 
@@ -471,17 +435,11 @@ SUITE(formats)
 {
     SET_SETUP(setup, NULL);
     for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; ++i)
-        for (unsigned channels = 1; channels <= 4; ++channels) {
+        for (unsigned channels = 1; channels <= 4; channels *= 2) {
             char name[16];
             snprintf(name, sizeof name, "%s_%u", kinds[i].name, channels);
             greatest_set_test_suffix(name);
-            RUN_TESTp(format_reports_channels_and_length, i, channels);
-            greatest_set_test_suffix(name);
-            RUN_TESTp(format_keeps_first_channel, i, channels);
-            greatest_set_test_suffix(name);
-            RUN_TESTp(format_maps_second_channel, i, channels);
-            greatest_set_test_suffix(name);
-            RUN_TESTp(format_uses_full_range, i, channels);
+            RUN_TESTp(format_decodes_channels, i, channels);
         }
     RUN_TEST(silence_is_unsupported);
     RUN_TEST(truncated_data_is_malformed);

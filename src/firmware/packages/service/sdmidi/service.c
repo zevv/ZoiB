@@ -54,14 +54,6 @@ static struct state {
     zsd_fs_entry entries[ZSD_PAGE];
 } s = { 0 };
 
-#ifdef ZOIB_HOST
-void zsd_test_reset_service(void)
-{
-    /* Reset transfer metadata, not bytes: each job writes what it uses. */
-    s = (struct state){ 0 };
-}
-#endif
-
 static void copy(uint8_t *d, const uint8_t *p, unsigned n)
 {
     while (n--) {

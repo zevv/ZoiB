@@ -380,7 +380,7 @@ static zoib_result start_transfer(uint8_t *p, unsigned op, const uint8_t *a, uns
         if (r != ZOIB_OK) {
             return r;
         }
-        s.sum = mz_adler32(1, (const uint8_t *)s.image, s.length);
+        s.sum = ztransfer_adler(1, (const uint8_t *)s.image, s.length);
         s.phase = DOWNLOAD;
     }
 
@@ -530,7 +530,7 @@ static zoib_result read_block(uint8_t *p, const uint8_t *in, unsigned raw, unsig
 static zoib_result write_block(uint8_t *out, unsigned raw, uint32_t sum)
 {
     if (raw == s.buffered) {
-        if (mz_adler32(1, s.block, raw) != sum) {
+        if (ztransfer_adler(1, s.block, raw) != sum) {
             return ZOIB_EINTEGRITY;
         }
         memcpy(out, s.block, raw);
@@ -607,7 +607,7 @@ static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned 
             return ZOIB_EINVAL;
         }
         s.phase = IDLE;
-        if (mz_adler32(1, bytes, s.length) != s.sum) {
+        if (ztransfer_adler(1, bytes, s.length) != s.sum) {
             return ZOIB_EINTEGRITY;
         }
         int pending;

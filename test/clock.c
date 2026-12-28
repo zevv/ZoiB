@@ -1,7 +1,8 @@
-#include "zoib.h"
-#include "test.h"
+/* SDK session (libzoib) timing and retries over a fake transport and clock. */
 #include <assert.h>
 #include <inttypes.h>
+#include "zoib.h"
+#include "test.h"
 
 struct fake {
     uint64_t now;
@@ -37,7 +38,8 @@ static zoib_result receive(void *ctx, uint8_t *bytes, size_t capacity, unsigned 
                            size_t *received)
 {
     struct fake *f = ctx;
-    assert(capacity && f->reads < 4);
+    assert(capacity);
+    if (f->reads == 4) return ZOIB_EIO; /* a read past the last attempt */
     assert(timeout == (f->reads % 2 ? 3u : 7u));
     ++f->reads;
     f->now += timeout < 4 ? timeout : 4;

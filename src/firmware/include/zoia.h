@@ -24,7 +24,7 @@ typedef struct {
     uint8_t editing;        /* +0a 1 while a row value is being changed */
     uint8_t u0b;
     uint16_t row;           /* +0c cursor row; option index = row - 3 */
-    uint16_t rows;          /* +0e nopts + 3 (fw_edit_draw) */
+    uint16_t rows;          /* +0e nopts + 3 (stock edit draw, 0x35370) */
     uint8_t created;        /* +10 1 when fw_module_edit created the instance */
 } zedit_t;
 

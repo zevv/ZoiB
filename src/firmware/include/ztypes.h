@@ -33,7 +33,7 @@ struct zlist {
 };
 
 /* Formatter: writes the display text of a jack value; at most 16 bytes
- * (fw_snprintf(buf, 0x10, ...)) (probable). */
+ * (stock snprintf at 0x85008, size 0x10) (probable). */
 typedef void (*zjack_fmt_fn)(zjack_t *jack, int32_t value, char *buf);
 /* Level: returns a 16-bit display level of the jack (probable). */
 typedef uint32_t (*zjack_level_fn)(zjack_t *jack);

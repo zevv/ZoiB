@@ -1,9 +1,10 @@
+/* Patch graph reader (libzoib patch/graph.c) on a fake snapshot reply.
+ * A saved audio cable survives when a missing custom module is replaced
+ * by the proxy. The saved instance name need not match the jack name. */
 #include <assert.h>
 #include "snapshot.h"
 #include "test.h"
 
-/* A saved audio cable survives when a missing custom module is replaced
- * by the proxy. The saved instance name need not match the jack name. */
 struct image {
     uint8_t revision[4], source[ZPM_NODE_SIZE], source_name[3], output[5];
     uint8_t target[ZPM_NODE_SIZE], target_name[6], input[4], label[11], wire[9];

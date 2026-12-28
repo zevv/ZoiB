@@ -1,3 +1,4 @@
+/* Deterministic test noise shared by the DSP runners. */
 #ifndef TEST_NOISE_H
 #define TEST_NOISE_H
 #include <stdint.h>
