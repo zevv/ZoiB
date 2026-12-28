@@ -42,6 +42,7 @@ const char *zoib_strerror(zoib_result error)
     case ZOIB_EPLACEMENT: return "module does not fit or location occupied";
     case ZOIB_ECONNECTED: return "disconnect affected cables first";
     case ZOIB_EEDIT: return "edit failed; inspect the live graph";
+    case ZOIB_EDIRFULL: return "directory full";
     default: return "unknown error";
     }
 }

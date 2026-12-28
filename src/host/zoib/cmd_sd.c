@@ -2,7 +2,7 @@
 #include "device.h"
 #include "files.h"
 #include "platform.h"
-#include "wire/sdmidi.h"
+#include "zname.h"
 #include <stdlib.h>
 
 struct sd_args { const char *name; };
@@ -12,25 +12,12 @@ static int check(const struct invocation *cmd)
     return cmd->timeout <= 500;
 }
 
-/* Reads take a long name (zname.h). */
-static int read_name(struct invocation *cmd, int index)
-{
-    struct sd_args *args = cmd->local;
-    const char *text = cmd->argv[index];
-    size_t len = strlen(text);
-    if (len >= ZSD_NAME_SIZE || !zname_ok(text, len)) return 0;
-    args->name = text;
-    return 1;
-}
-
-/* Writes keep 8.3. */
-static int write_name(struct invocation *cmd, int index)
+/* An SD name (zname.h). Only put may omit it: the local file name. */
+static int sd_name(struct invocation *cmd, int index)
 {
     struct sd_args *args = cmd->local;
     const char *text = index < cmd->argc ? cmd->argv[index] : local_name(cmd->argv[0]);
-    char normalized[ZSD_NAME_SIZE];
-    size_t len = strlen(text);
-    if (len >= sizeof normalized || !short_name_ok((const uint8_t *)text, len, normalized)) return 0;
+    if (!zname_ok(text, zname_length(text))) return 0;
     args->name = text;
     return 1;
 }
@@ -93,16 +80,16 @@ static zoib_result put(struct device *d, const struct invocation *cmd)
     return transfer(rc, transferred);
 }
 
-static const char notes[] = "8.3 filenames; reply timeout <= 0.5 s";
+static const char notes[] = "names up to 63 ASCII characters; reply timeout <= 0.5 s";
 static const struct command children[] = {
     { .name = "ls", .connected = list, .summary = "filenames and sizes", .detail = notes },
     { .name = "stat", .connected = info, .summary = "file size", .detail = notes,
-      .operands = (const struct operand[]){ { "<name>", .parse = read_name }, {0} } },
+      .operands = (const struct operand[]){ { "<name>", .parse = sd_name }, {0} } },
     { .name = "get", .connected = get, .summary = "SD file to local file", .detail = notes,
-      .operands = (const struct operand[]){ { "<name>", .parse = read_name }, { .name = "<file>" }, {0} } },
+      .operands = (const struct operand[]){ { "<name>", .parse = sd_name }, { .name = "<file>" }, {0} } },
     { .name = "put", .connected = put, .summary = "local file to SD file", .detail = notes,
       .operands = (const struct operand[]){
-          { .name = "<file>" }, { "<name>", .optional = 1, .parse = write_name }, {0} } },
+          { .name = "<file>" }, { "<name>", .optional = 1, .parse = sd_name }, {0} } },
     {0}
 };
 

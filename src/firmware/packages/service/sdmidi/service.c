@@ -388,18 +388,12 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
     case ZSD_OPEN_R:
     case ZSD_OPEN_X:
     case ZSD_OPEN_W: {
-        char name[ZSD_FS_NAME_SIZE];
-        if (op == ZSD_OPEN_R) {
-            copy((uint8_t *)name, a, len);
-            if (!zname_ok(name, len)) {
-                return ZOIB_EINVAL;
-            }
-        } else if (!short_name_ok(a, len, name)) {
+        copy((uint8_t *)s.name, a, len);
+        s.name[len] = 0;
+        if (!zname_ok(s.name, len)) {
             return ZOIB_EINVAL;
         }
 
-        name[len] = 0;
-        copy((uint8_t *)s.name, (const uint8_t *)name, len + 1);
         return start(p, reply_length, op == ZSD_OPEN_R ? OPENING_R : OPENING_WRITE,
                      zsd_fs->open(&s, s.name, op == ZSD_OPEN_R   ? ZSD_FS_READ
                                               : op == ZSD_OPEN_X ? ZSD_FS_CREATE

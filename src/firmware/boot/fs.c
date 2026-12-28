@@ -43,8 +43,6 @@ enum phase {
     DEAD
 };
 
-enum lfn { LFN_NONE, LFN_SINGLE, LFN_REJECT };
-
 /* One lease across all packages, including the idle gaps between file ops. */
 static struct {
     const void *owner;
@@ -70,7 +68,8 @@ static struct {
     unsigned char *dst;
 
     char name[ZSD_FS_NAME_SIZE]; /* stock keeps the pointer until its callback */
-    char key[11];             /* padded DOS name, CREATE and TRUNCATE */
+    char key[11];             /* the short slot that stock makes, when slots is 1 */
+    unsigned slots;           /* directory slots that stock create takes */
     char suffix[ZSD_FS_NAME_SIZE];
     struct fw_entry **entries;
     zsd_fs_entry *out;
@@ -79,16 +78,26 @@ static struct {
     unsigned first;
     unsigned capacity;
 
-    /* Directory scan and the file identified by the matching entry. */
+    /* Directory scan: the chain counter of stock, the display name of the
+     * entry that ends the chain compared with s.name, and the match. */
     unsigned cluster;
     unsigned lba;
     unsigned slot;
     unsigned scans;
     unsigned in_cluster;
+    unsigned length;          /* bytes in s.name */
+    unsigned left;            /* entries that stock still takes for the chain */
+    unsigned end;             /* position of the first NUL of the display name */
+    unsigned bad;             /* first position that differs from s.name */
+    unsigned char sum;        /* checksum in the first slot of the chain */
+    unsigned char keep;       /* TRUNCATE must not replace this entry */
+    unsigned char taken;      /* the name is taken by an entry that must stay */
+    unsigned char unknown;    /* stock lists an entry whose name we cannot know */
+    unsigned matches;
+    unsigned match_lba;
+    unsigned match_slot;
     unsigned file_size;
     unsigned file_cluster;
-    enum lfn lfn;
-    unsigned char lfn_slot[32];
 
     /* The callback writes done last. */
     void *result;
@@ -220,71 +229,39 @@ static int same(const char *a, const char *b, unsigned len)
     return 1;
 }
 
-/* Parsed uppercase, padded DOS name used only for identity checks. */
-static int short_key(const char *name, char key[11], char text[ZSD_FS_NAME_SIZE])
+/* A strict 8.3 name: 1 to 8 bytes, a dot, 1 to 3 bytes, each a letter, a
+ * digit or one of !#$%&'()-@^_`{}~. key receives the short slot form: upper
+ * case, padded with spaces. A short slot without an extension shows as
+ * "NAME." in stock, so the name would not be the one that stock lists. */
+static int short_key(const char *name, unsigned n, char key[11])
 {
     static const char extra[] = "!#$%&'()-@^_`{}~";
-    unsigned start = 0;
     unsigned pos = 0;
-    unsigned i = 0;
-    unsigned limit = 8;
+    unsigned end = 8;
 
-    if (!name) {
-        return 0;
+    for (unsigned i = 0; i < 11; ++i) {
+        key[i] = ' ';
     }
 
-    for (unsigned j = 0; j < 11; ++j) {
-        key[j] = ' ';
-    }
+    for (unsigned i = 0; i < n; ++i) {
+        char c = zname_upper(name[i]);
+        int ok = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 
-    for (; i < ZSD_FS_NAME_SIZE; ++i) {
-        char c = name[i];
-
-        if (!c) {
-            break;
+        if (c == '.' && pos && end == 8) {
+            pos = 8;
+            end = 11;
+            continue;
         }
-
-        if (c == '.') {
-            if (!pos || start) {
-                return 0;
-            }
-
-            start = pos = 8;
-            limit = 11;
-        } else {
-            if (c >= 'a' && c <= 'z') {
-                c -= 'a' - 'A';
-            }
-
-            const char *p = extra;
-
-            while (*p && *p != c) {
-                ++p;
-            }
-
-            if (pos == limit || (!*p && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9'))) {
-                return 0;
-            }
-
-            key[pos++] = c;
+        for (const char *p = extra; !ok && *p; ++p) {
+            ok = c == *p;
         }
-
-        text[i] = c;
+        if (!ok || pos == end) {
+            return 0;
+        }
+        key[pos++] = c;
     }
 
-    if (i == ZSD_FS_NAME_SIZE) {
-        return 0;
-    }
-
-    if (pos == start) {
-        return 0;
-    }
-
-    for (; i < ZSD_FS_NAME_SIZE; ++i) {
-        text[i] = 0;
-    }
-
-    return 1;
+    return pos > 8;
 }
 
 
@@ -389,9 +366,17 @@ zoib_result zsd_fs_list(const void *owner, const char *suffix, unsigned first,
     return begin(owner, ENUMERATE);
 }
 
-static int creatable(void)
+/* Stock create puts its run of s.slots slots at the first end marker, from
+ * the sector it has in the cache, and finds the later sector by adding to that
+ * LBA. That is right only inside one cluster, as stock also tests the LBA
+ * itself against the cluster size (DEC-039). */
+static int run_fits(void)
 {
-    return s.key[8] != ' ' && fw_fs_short(s.name);
+    unsigned k = (s.slot + s.slots - 1) >> 4;
+    unsigned spc = s.volume->cluster_sectors; /* a power of two: mounted() */
+
+    return !k || ((s.lba & (spc - 1)) + k < spc &&
+                  ((s.lba - s.volume->data_lba) & (spc - 1)) + k < spc);
 }
 
 zoib_result zsd_fs_open(const void *owner, const char *name, zsd_fs_mode mode)
@@ -414,13 +399,25 @@ zoib_result zsd_fs_open(const void *owner, const char *name, zsd_fs_mode mode)
     if (n == ZSD_FS_NAME_SIZE) {
         return ZOIB_ELIMIT;
     }
-    if (mode == ZSD_FS_READ) {
-        if (!zname_ok(name, n)) {
+    if (!zname_ok(name, n)) {
+        return ZOIB_EINVAL;
+    }
+    copy(s.name, name, n + 1);
+    s.length = n;
+
+    /* Stock create 0x150a8 makes one short slot, in upper case, for a name
+     * that 0x18808 accepts, else one slot per 13 bytes and the short slot.
+     * 0x18808 also accepts names such as "A.ABCD" and "A.B.C"; for those we
+     * cannot predict the short slot. */
+    s.slots = 1;
+    for (unsigned i = 0; i < n; i += 13) { /* stage 1 has no division */
+        ++s.slots;
+    }
+    if (mode != ZSD_FS_READ && fw_fs_short(s.name)) {
+        if (!short_key(s.name, n, s.key)) {
             return ZOIB_EINVAL;
         }
-        copy(s.name, name, n + 1);
-    } else if (!short_key(name, s.key, s.name) || (mode == ZSD_FS_CREATE && !creatable())) {
-        return ZOIB_EINVAL;
+        s.slots = 1;
     }
 
     s.mode = mode;
@@ -530,9 +527,8 @@ static int valid_file_chain(void)
     }
 }
 
-/* Use stock's shared cache and cluster lookup for a read-only identity check.
- * Stock omits hidden/system entries and may display an LFN instead of its DOS
- * alias. Verify the real short slot before creating or truncating anything. */
+/* Use stock's shared cache and cluster lookup for a read-only identity check
+ * of /ZOIB before creating or truncating anything. */
 static zoib_result scan_sector(void)
 {
     if (++s.scans > SCAN_SECTORS) {
@@ -556,40 +552,168 @@ static unsigned le(const unsigned char *p, unsigned n)
     return v;
 }
 
-/* Only a single properly attached VFAT slot that preserves short-name case
- * is eligible. Keep that spelling for stock lookup, not as a new alias. */
-static int case_lfn_name(const unsigned char *e)
+/* The 13 UCS-2 units of a VFAT slot. */
+static const unsigned char offsets[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+
+/* VFAT checksum of the 11 bytes of a short slot. */
+static unsigned sfn_sum(const unsigned char *e)
 {
-    static const unsigned char offsets[] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
     unsigned sum = 0;
 
     for (unsigned i = 0; i < 11; ++i) {
         sum = (((sum >> 1) | ((sum & 1) << 7)) + e[i]) & 0xff;
     }
 
-    if (s.lfn_slot[13] != sum) {
-        return 0;
+    return sum;
+}
+
+/* Stock 0x15700 takes the count of a chain from the ordinal byte of its
+ * first slot, minus 0x40, and then takes that many entries without a check:
+ * the slots, then the short slot. It places the low byte of each unit by its
+ * own count, never by the ordinal, and does not test the checksum. Follow
+ * that to know the display name that stock gives; the VFAT checks only
+ * decide whether TRUNCATE may replace the file. */
+#define NOWHERE 0xffffffffu
+
+/* One byte of the display name at position p: a NUL ends the name, another
+ * byte must equal s.name there, without ASCII case. */
+static void feed(unsigned p, unsigned char c)
+{
+    if (!c) {
+        s.end = min(s.end, p);
+    } else if (p < s.bad &&
+               (p >= s.length || zname_upper((char)c) != zname_upper(s.name[p]))) {
+        s.bad = p;
     }
+}
 
-    unsigned len = 0;
+/* Unit i of a VFAT slot at position p. Stock shows only the low byte, so a
+ * unit outside ASCII can show as an ASCII byte: keep that entry. */
+static void feed_unit(const unsigned char *e, unsigned i, unsigned p)
+{
+    s.keep |= e[offsets[i] + 1] != 0;
+    feed(p, e[offsets[i]]);
+}
 
-    while (s.name[len]) {
-        ++len;
-    }
-
-    for (unsigned i = 0; i < sizeof offsets; ++i) {
-        unsigned c = le(s.lfn_slot + offsets[i], 2);
-        unsigned upper = c >= 'a' && c <= 'z' ? c - ('a' - 'A') : c;
-
-        if (upper != (i < len ? (unsigned char)s.name[i] : i == len ? 0u : 0xffffu)) {
-            return 0;
+/* Name bytes in the first slot of a chain, as stock counts them: from unit 2
+ * on, up to the unit before the first 0xffff; else 12 if the last unit is
+ * 0, else 13. Stock also writes the unit after these over its NUL. */
+static unsigned lfn_tail(const unsigned char *e)
+{
+    for (unsigned i = 2; i < 13; ++i) {
+        if (le(e + offsets[i], 2) == 0xffff) {
+            return i - 1;
         }
-        if (i < len) {
-            s.name[i] = c;
-        }
     }
 
-    return 1;
+    return le(e + offsets[12], 2) ? 13 : 12;
+}
+
+/* An entry that stock lists ends here. Stock omits hidden, system and volume
+ * entries; a match with one of them still takes the name. A short slot that
+ * a short name would duplicate takes the name too, whatever stock shows. */
+static void candidate(const unsigned char *e, unsigned slot)
+{
+    unsigned attr = e[11];
+    int named = s.end == s.length && s.bad >= s.end;
+
+    if (s.end == NOWHERE) {
+        s.unknown |= !(attr & 0x0e); /* stock reads past its name buffer */
+    }
+    if (s.slots == 1 && !named && same((const char *)e, s.key, 11)) {
+        s.taken = 1;
+    }
+    if (!named) {
+        return;
+    }
+
+    ++s.matches;
+    if (s.keep || (attr & ~0x20u)) {
+        s.taken = 1;
+        return;
+    }
+
+    s.match_lba = s.lba;
+    s.match_slot = slot;
+    s.file_size = le(e + 28, 4);
+    s.file_cluster = (le(e + 20, 2) << 16) | le(e + 26, 2);
+}
+
+static void scan_entry(const unsigned char *e, unsigned slot)
+{
+    if (s.left > 1) {
+        --s.left;
+        s.keep |= e[11] != 0x0f || e[0] != s.left || e[13] != s.sum;
+        for (unsigned i = 0; i < 13; ++i) {
+            feed_unit(e, i, (s.left - 1) * 13 + i);
+        }
+        return;
+    }
+
+    if (s.left) {
+        s.left = 0;
+        s.keep |= e[0] == 0xe5 || sfn_sum(e) != s.sum;
+        candidate(e, slot);
+        return;
+    }
+
+    if (e[0] == 0xe5) {
+        return;
+    }
+
+    s.end = s.bad = NOWHERE;
+    if (e[11] == 0x0f) {
+        unsigned n = (e[0] - 0x40u) & 0xff;
+        unsigned tail = lfn_tail(e);
+
+        s.left = n;
+        s.sum = e[13];
+        s.keep = (e[0] & 0xc0) != 0x40 || n > 20;
+        for (unsigned i = 0; n && i <= tail && i < 13; ++i) {
+            feed_unit(e, i, (n - 1) * 13 + i);
+        }
+        if (n && tail == 13) {
+            feed(n * 13, 0);
+        }
+        return;
+    }
+
+    /* A short slot alone: the base, then for a file "." and the extension,
+     * each up to the first space. */
+    unsigned p = 0;
+
+    s.keep = 0;
+    for (unsigned i = 0; i < 8 && e[i] != ' '; ++i) {
+        feed(p++, e[i]);
+    }
+    if (!(e[11] & 0x10)) {
+        feed(p++, '.');
+        for (unsigned i = 8; i < 11 && e[i] != ' '; ++i) {
+            feed(p++, e[i]);
+        }
+    }
+    feed(p, 0);
+    candidate(e, slot);
+}
+
+/* The name is taken. TRUNCATE replaces exactly one regular file whose chain
+ * passes every check, and only if no entry has a name we cannot know. */
+static zoib_result replace_found(void)
+{
+    if (s.mode == ZSD_FS_CREATE || s.matches != 1 || s.taken || s.unknown) {
+        return ZOIB_EEXIST;
+    }
+    if (s.file_size > ZSD_FS_MAX_SIZE) {
+        return ZOIB_ELIMIT;
+    }
+    if ((s.file_cluster || s.file_size) && !valid_cluster(s.file_cluster)) {
+        return ZOIB_EIO;
+    }
+
+    s.lba = s.match_lba;
+    s.slot = s.match_slot;
+    arm(WAIT_OPEN);
+    return submit(fw_fs_open(s.dir, s.name, file_done));
 }
 
 static zoib_result scan_entries(void)
@@ -602,76 +726,19 @@ static zoib_result scan_entries(void)
 
     for (unsigned i = 0; i < 16; ++i, e += 32) {
         if (!e[0]) {
+            s.unknown |= s.left != 0; /* stock takes the end marker and reads on */
+            s.slot = i;               /* stock create starts its run here */
             goto absent;
         }
-
-        if (e[0] == 0xe5) {
-            s.lfn = LFN_NONE;
-            continue;
-        }
-
-        unsigned attr = e[11];
-
-        if ((attr & 0x3f) == 0x0f) {
-            if (s.lfn == LFN_NONE && e[0] == 0x41 && attr == 0x0f && !e[12] &&
-                !le(e + 26, 2)) {
-                copy(s.lfn_slot, e, sizeof(s.lfn_slot));
-                s.lfn = LFN_SINGLE;
-            } else {
-                s.lfn = LFN_REJECT;
-            }
-
-            continue;
-        }
-
-        if (same((const char *)e, s.key, 11)) {
-            if (s.mode == ZSD_FS_CREATE) {
-                return ZOIB_EEXIST;
-            }
-
-            if ((attr & ~0x20u) ||
-                (s.lfn != LFN_NONE && (s.lfn != LFN_SINGLE || !case_lfn_name(e)))) {
-                return ZOIB_EINVAL;
-            }
-
-            s.slot = i;
-            s.file_size = le(e + 28, 4);
-            s.file_cluster = (le(e + 20, 2) << 16) | le(e + 26, 2);
-            if (s.file_size > ZSD_FS_MAX_SIZE) {
-                return ZOIB_ELIMIT;
-            }
-            if ((s.file_cluster || s.file_size) && !valid_cluster(s.file_cluster)) {
-                return ZOIB_EIO;
-            }
-
-            if (s.lfn == LFN_NONE && s.key[8] == ' ') {
-                unsigned n = 0;
-
-                while (s.name[n]) {
-                    ++n;
-                }
-
-                s.name[n] = '.'; /* Match the string used by stock lookup. */
-            }
-
-            arm(WAIT_OPEN);
-            return submit(fw_fs_open(s.dir, s.name, file_done));
-        }
-
-        /* A hidden LFN could itself shadow a requested short spelling. Stock
-         * would omit it; conservatively refuse create rather than add an alias. */
-        if (s.lfn != LFN_NONE && (attr & 6u)) {
-            return ZOIB_EINVAL;
-        }
-
-        s.lfn = LFN_NONE;
+        scan_entry(e, i);
     }
 
     if (++s.in_cluster == s.volume->cluster_sectors) {
         s.in_cluster = 0;
         s.cluster = fw_next_cluster(s.cluster);
         if (s.cluster >= FAT_EOC) {
-            goto absent;
+            /* No end marker: stock would extend /ZOIB with an unzeroed cluster. */
+            return s.matches || s.taken ? replace_found() : ZOIB_EDIRFULL;
         }
         if (!valid_cluster(s.cluster)) {
             return ZOIB_EIO;
@@ -681,8 +748,11 @@ static zoib_result scan_entries(void)
     return scan_sector();
 
 absent:
-    if (!creatable()) {
-        return ZOIB_EINVAL;
+    if (s.matches || s.taken) {
+        return replace_found(); /* before the guard: EDIRFULL must not hide EEXIST */
+    }
+    if (!run_fits()) {
+        return ZOIB_EDIRFULL;
     }
 
     /* Allocate the DMA sector before the first potentially mutating call. */
@@ -819,7 +889,8 @@ static zoib_result poll_step(void)
 
         if (s.op == OPEN_FILE) {
             s.scans = s.in_cluster = 0;
-            s.lfn = LFN_NONE;
+            s.left = s.matches = 0;
+            s.taken = s.unknown = 0;
             return scan_sector();
         }
 
@@ -849,7 +920,7 @@ static zoib_result poll_step(void)
         return r == ZOIB_OK || r == ZOIB_EQUARANTINED ? r : finish(r);
     }
 
-    case WAIT_CREATE:
+    case WAIT_CREATE: {
         s.file = s.result;
 
         /* 0x149d8 is a clean pre-create display-name collision. */
@@ -859,11 +930,16 @@ static zoib_result poll_step(void)
             return finish(ZOIB_EEXIST);
         }
 
-        if (s.status || !s.file || s.file->size || s.file->cluster) {
+        /* The short slot is the last of the run. */
+        unsigned last = s.slot + s.slots - 1;
+
+        if (s.status || !s.file || s.file->size || s.file->cluster ||
+            s.file->lba != s.lba + (last >> 4) || s.file->slot != (last & 15)) {
             return quarantine();
         }
 
         return opened();
+    }
 
     case WAIT_OPEN:
         s.file = s.result;

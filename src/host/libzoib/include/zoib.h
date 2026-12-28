@@ -154,9 +154,11 @@ ZOIB_API zoib_result zoib_pkg_install(zoib_session *, const struct zoib_blob *,
  * timeout of 1..500 ms and the SD calls need SDMIDI and MONITOR on the box.
  *
  * Only files in /zoib/ are accessible. Supply just the filename, e.g.
- * "ROOM.WAV": 1..8 ASCII letters, digits, '-' or '_', optionally followed
- * by a dot and 1..3 more of the same. New files need an extension. Names
- * come back in uppercase. A listing may include files over the size limit. */
+ * "My Room.ZIR": 1..63 printable ASCII characters, none of / \ : * ? " < > |,
+ * not starting with a dot, not ending with a space. Names match without
+ * case. A new 8.3 name is stored in uppercase and needs an extension; any
+ * other name is stored as a long name. A listing may include files over the
+ * size limit. */
 #define ZOIB_SD_LIMIT (16u * 1024 * 1024)
 typedef struct zoib_sd zoib_sd;
 ZOIB_API zoib_result zoib_sd_create(zoib_session *, zoib_sd **out);

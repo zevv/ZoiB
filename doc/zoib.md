@@ -53,7 +53,7 @@ JACK device order: pedal output, pedal input
 
 SD files in /zoib
 
-8.3 filenames; reply timeout \<= 0.5 s
+names up to 63 ASCII characters; reply timeout \<= 0.5 s
 
 * `zoib sd ls [options]`: filenames and sizes
 

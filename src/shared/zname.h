@@ -1,6 +1,6 @@
 /* Names that ZoiB reads from /ZOIB: the stock display name of an entry,
  * the VFAT long name where one exists. Firmware and host use the same rule.
- * Writes keep 8.3 names (sdmidi.h, boot/fs.c). */
+ * Writes take the same names; boot/fs.c adds the rules of stock create. */
 #ifndef ZNAME_H
 #define ZNAME_H
 

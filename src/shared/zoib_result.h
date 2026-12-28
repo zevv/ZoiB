@@ -40,9 +40,10 @@ typedef enum zoib_result {
     ZOIB_EPLACEMENT = 34,
     ZOIB_ECONNECTED = 35,
     ZOIB_EEDIT      = 36,
+    ZOIB_EDIRFULL   = 37, /* SD directory cannot take the new entry */
 } zoib_result;
 
 /* Last defined result for initializer validation, not a limit on wire errors. */
-#define ZOIB_RESULT_LAST ZOIB_EEDIT
+#define ZOIB_RESULT_LAST ZOIB_EDIRFULL
 
 #endif

@@ -179,8 +179,8 @@ class Commands(unittest.TestCase):
                      'panel bypass what', 'panel stomp center', 'panel turn -- -h',
                      'ping -vh', 'ping -v --verbose', '--dev nowhere ping --dev nowhere',
                      'ping --tries=0', '--channel 1 panel state --channel=2',
-                     'ping --timeout=nan', 'sd ls --timeout 1', 'sd stat toolongname.zna',
-                     'sd put some/file longextension.name', 'sd get name', 'midi list what',
+                     'ping --timeout=nan', 'sd ls --timeout 1', 'sd stat bad*name',
+                     'sd put some/file bad*name', 'sd get name', 'midi list what',
                      'help status junk', 'help panel unknown', 'help patch get junk',
                      'nam compile in.nam invalid', 'live list extra', 'live run 2 --knob 1=65536',
                      'live run 2 --na foo', 'live run --backend fake 2', 'live run 2 --name a --name b'):
@@ -193,7 +193,7 @@ class Commands(unittest.TestCase):
 
     def test_operand_contract_before_transport(self):
         for line in ('install', 'patch put', 'patch get a b', 'sd put name x y',
-                     'sd put dir/too_long_name', 'sd stat file --timeout .501',
+                     'sd put dir/bad*name', 'sd stat file --timeout .501',
                      'sd get name file --timeout .501', 'sd put f --timeout .501',
                      'panel press', 'panel up 1 2', 'panel down', 'panel stomp left right',
                      'live run -1', 'live run 1 2', 'midi list raw jack', 'nam compile in'):

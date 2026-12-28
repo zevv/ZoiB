@@ -12,12 +12,12 @@ int asset_filename(enum zoib_asset asset, const char *example, struct invocation
     const struct zoib_asset_kind *kind = zoib_asset_kind(asset);
     const char *name = local_name(cmd->argv[index]);
     char suffix[8];
-    size_t n = strlen(name);
+    unsigned n = zname_length(name);
     snprintf(suffix, sizeof suffix, ".%s", kind->extension);
-    /* The pedal lists and reads the name (zname.h); the stem is not empty. */
-    if (n >= ZNAME_SIZE || !zname_ok(name, (unsigned)n) || n <= strlen(suffix) ||
-        !zname_suffix(name, (unsigned)n, suffix)) {
-        fprintf(stderr, "%s: expected a short filename such as %s\n", kind->name, example);
+    /* The pedal lists and reads the name (zname.h). zname_ok refuses a
+     * leading dot, so the stem before the suffix is not empty. */
+    if (!zname_ok(name, n) || !zname_suffix(name, n, suffix)) {
+        fprintf(stderr, "%s: expected a filename such as %s, at most 63 ASCII characters\n", kind->name, example);
         return 0;
     }
     return 1;

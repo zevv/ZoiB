@@ -30,7 +30,7 @@
  * result directly without a discriminator. */
 enum zsd_op {
     ZSD_OPEN_R      = 1,  /* name bytes (zname_ok) -> fd:u32, file size:u32 */
-    ZSD_OPEN_X      = 2,  /* 8.3 name bytes (short_name_ok) -> as OPEN_R; exclusive create */
+    ZSD_OPEN_X      = 2,  /* name bytes (zname_ok) -> as OPEN_R; exclusive create */
     ZSD_LIST        = 3,  /* first:u16 -> count:u8, end:u8, count (size:u32, len:u8, name) records */
     ZSD_CLOSE       = 4,  /* fd:u32 -> empty result */
     ZSD_SEEK        = 5,  /* fd:u32, offset:u32 -> empty ACK */
@@ -48,38 +48,4 @@ enum zsd_op {
  * the last record. The next page starts at first + count. */
 #define ZSD_LIST_HEADER 3u            /* DONE, count, end */
 
-/* Names for create and write: a strict subset of ASCII 8.3, no FAT
- * alias/escape/wildcard spellings. Writes uppercase bytes without a
- * terminating NUL. */
-static inline int short_name_ok(const uint8_t *p, unsigned n, char *out)
-{
-    unsigned part = 0;
-    unsigned limit = 8;
-
-    if (!n || n > 12) {
-        return 0;
-    }
-
-    for (unsigned i = 0; i < n; ++i) {
-        unsigned c = p[i];
-
-        if (c >= 'a' && c <= 'z') {
-            c -= 'a' - 'A';
-        }
-        if (c == '.' && limit == 8 && part) {
-            part = 0;
-            limit = 3;
-        } else if (((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
-                    c == '-') &&
-                   part < limit) {
-            ++part;
-        } else {
-            return 0;
-        }
-
-        out[i] = c;
-    }
-
-    return part != 0;
-}
 #endif

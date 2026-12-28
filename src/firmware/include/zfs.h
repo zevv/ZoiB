@@ -17,8 +17,12 @@ typedef struct {
  * List owns the card until completion; open retains it through close. Other
  * clients get EBUSY. Only a fresh list/open can recover an idle card. Never
  * use stock SD menus during a transaction. Quarantine lasts until reboot.
- * Names follow zname.h for list and READ; CREATE and TRUNCATE take one 8.3
- * component. */
+ * Names follow zname.h. For CREATE and TRUNCATE, a name that stock
+ * fw_fs_short accepts must be 8.3 with an extension, else ZOIB_EINVAL;
+ * another name is created as a long name.
+ * TRUNCATE replaces one regular file whose display name equals the name
+ * without case; another match is ZOIB_EEXIST. ZOIB_EDIRFULL: stock create
+ * cannot put the entry safely into /ZOIB. */
 struct zoib_SDFS_v2 {
     /* Regular files of /ZOIB in stock order, from the qualifying index
      * first. Omits directories, deleted slots and names outside zname_ok.

@@ -190,19 +190,14 @@ static zoib_result open_file(zoib_session *s, const char *name, enum zsd_op op, 
                              struct zoib_file *file)
 {
     *file = (struct zoib_file){0};
-    /* Reads take a long name (zname.h); writes keep 8.3. */
-    size_t len = name ? strlen(name) : 0;
-    if (len >= ZSD_NAME_SIZE) {
+    unsigned len = name ? zname_length(name) : 0;
+    if (len == ZNAME_SIZE) {
         return ZOIB_ELIMIT;
     }
-    if (op == ZSD_OPEN_R) {
-        if (!zname_ok(name, len)) {
-            return ZOIB_EINVAL;
-        }
-        memcpy(file->name.text, name, len);
-    } else if (!short_name_ok((const uint8_t *)name, len, file->name.text)) {
+    if (!zname_ok(name, len)) {
         return ZOIB_EINVAL;
     }
+    memcpy(file->name.text, name, len);
     struct reply r;
     zoib_result rv = run_async(s, op, (const uint8_t *)file->name.text, len, &r);
     if (rv != ZOIB_OK) {

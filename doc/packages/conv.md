@@ -19,7 +19,7 @@ modules - a three or four second impulse response is the max you can get.
 
 ## Options
 
-- **file:** browse (default) — Select /ZOIB/\*.ZIR. Make it with zoib ir compile. Short names only.
+- **file:** browse (default) — Select /ZOIB/\*.ZIR. Make it with zoib ir compile.
 
 ## Jacks
 

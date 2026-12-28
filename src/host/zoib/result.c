@@ -47,6 +47,7 @@ int exit_code(zoib_result rc)
     case ZOIB_EPLACEMENT:
     case ZOIB_ECONNECTED:
     case ZOIB_EEDIT:
+    case ZOIB_EDIRFULL:
         return 4;
     default: return 1;
     }
