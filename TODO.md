@@ -2,7 +2,7 @@
 
 ## Before release
 
-- [ ] **Complete the SD change.** `3761405` removed the old backend but left
+- [x] **Complete the SD change.** `3761405` removed the old backend but left
   `src/firmware/boot/fs.c`, `src/firmware/boot/fs.h`, `src/firmware/include/zfs.h`
   and `test/sd.c` untracked. Verify `make -C src pedal linux` from a clean checkout.
 - [ ] **Keep the PATCH regression test.** `test_live_edits_off_grid` passes but
@@ -38,3 +38,11 @@
   FID and index selection, and exit status. Regenerate the manual.
 - [ ] **Design backlog:** check open actions against current code and tests.
   The `.ZIR` picker, for example, is already implemented.
+
+## Later
+
+- [ ] **`zoib sd rm`.** Delete a file in `/ZOIB`: scan and verify as for an
+  overwrite, free the chain with stock truncate, then write `0xE5` into the
+  short slot and each long-name slot. Stock has no delete; its rename marks
+  slots the same way (0x17114). Stock never reuses `0xE5` slots, so a delete
+  frees data space but no directory slots. No user on the pedal needs it yet.

@@ -2,6 +2,7 @@
 #define ZOIB_SD_H
 
 #include "zoib_result.h"
+#include "zpk/zpk.h"
 
 /* 5.41 boot only: call on the foreground boot stack (L1 SRAM), after
  * the stock mount and SD-ready check, with no concurrent SD users.
@@ -14,10 +15,8 @@ int zoib_sd_read(void *dst, unsigned capacity);
 
 /* Stage1 uses exact 8.3 names; a valid single case-only VFAT slot is allowed
  * before the /ZOIB entry or an eligible package SFN. */
-#define ZOIB_SD_NAME_BYTES 8
-
 struct zoib_sd_file {
-    unsigned char name[ZOIB_SD_NAME_BYTES]; /* ASCII basename, zero-padded */
+    struct zpk_name name;                   /* SFN basename */
     unsigned first_cluster, size;           /* locator on the current mount */
 };
 

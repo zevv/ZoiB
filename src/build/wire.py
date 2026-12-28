@@ -10,7 +10,7 @@ import base
 C = dict(MAGIC=0x024b505a, VERSION=3, INTERFACES_ABI=3,
          HOOK_SIZE=16, NO_TRAMP=0xffffffff,
          CONTRACT_HEADER=80, INTERFACE_SIZE=12, HEADER=64, SUM_OFFSET=32,
-         NAME_OFFSET=48, NAME_SIZE=8, RECORD=12,
+         NAME_OFFSET=48, NAME_SIZE=8, KIND_SIZE=8, RECORD=12,
          ALIGN=32, TEXT=1, DATA=2, ABS32=1, LUIMM16=2,
          HUIMM16=3, TRAMP_SIZE=18)
 # The package arena ends at the start of ZBX (firmware/boot/zoib.h and firmware/boot/stage1.h).

@@ -16,6 +16,7 @@
 #define ZPK_SUM_OFFSET  32
 #define ZPK_NAME_OFFSET 48
 #define ZPK_NAME_SIZE   8
+#define ZPK_KIND_SIZE   8
 #define ZPK_RECORD      12
 #define ZPK_ALIGN       32
 #define ZPK_TEXT        1
@@ -24,36 +25,70 @@
 #define ZPK_LUIMM16     2
 #define ZPK_HUIMM16     3
 
+/* Package names, interface names and package kinds are fixed-width fields,
+ * zero padded, with no terminator when full ("SYNC_LFO"). Compare all bytes.
+ * Both types have alignment 1, so a cast from file or wire bytes is exact. */
+struct zpk_name {
+    char text[ZPK_NAME_SIZE] __attribute__((nonstring));
+};
+struct zpk_kind {
+    char text[ZPK_KIND_SIZE] __attribute__((nonstring));
+};
+ZOIB_ASSERT(sizeof(struct zpk_name) == ZPK_NAME_SIZE && __alignof__(struct zpk_name) == 1, zpk_name_layout);
+ZOIB_ASSERT(sizeof(struct zpk_kind) == ZPK_KIND_SIZE && __alignof__(struct zpk_kind) == 1, zpk_kind_layout);
+
+static inline int zpk_same_name(const struct zpk_name *a, const struct zpk_name *b)
+{
+    for (unsigned i = 0; i < ZPK_NAME_SIZE; ++i) {
+        if (a->text[i] != b->text[i]) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* The name or kind at p, inside file or wire bytes. */
+static inline const struct zpk_name *zpk_name_at(const uint8_t *p)
+{
+    return (const struct zpk_name *)p;
+}
+
+static inline const struct zpk_kind *zpk_kind_at(const uint8_t *p)
+{
+    return (const struct zpk_kind *)p;
+}
+
 /* Provided tables first, then imports, each in linked address order.
  * Names and versions identify the C ABI. slots bounds the function table. */
 struct zpk_interface {
-    char name[ZPK_NAME_SIZE];
+    struct zpk_name name;
     uint16_t version, slots;
 };
+ZOIB_ASSERT(sizeof(struct zpk_interface) == ZPK_INTERFACE_SIZE, zpk_interface_size);
 struct zpk_contract {
-    char kind[8];                  /* descriptive only */
+    struct zpk_kind kind;          /* descriptive only */
     uint32_t init;                 /* TEXT offset, ~0u if absent */
     uint32_t retire;               /* TEXT offset, ~0u if absent */
     const uint8_t *interfaces;      /* borrowed wire declarations, even when empty */
     uint16_t provides, requires;
 };
 
-/* Validated metadata, returned only on success. Names are exactly eight bytes
- * (zero padded if shorter). contract.interfaces borrows the original prefix,
- * which must remain unchanged while in use. The checksum is the declared
- * value, not verified until zpk_load has the full package. */
+/* Validated metadata, returned only on success. contract.interfaces borrows
+ * the original prefix, which must remain unchanged while in use. The checksum
+ * is the declared value, not verified until zpk_load has the full package. */
 struct zpk_metadata {
     unsigned size, image_size, checksum, nblock, nfix, nhook;
-    char name[ZPK_NAME_SIZE];
+    struct zpk_name name;
     struct zpk_contract contract;
 };
 
 /* Canonical ZPK name: 1..8 uppercase ASCII letters, digits, '_' or '-',
- * zero padded to eight bytes. The caller supplies all eight readable bytes. */
-int zpk_valid_name(const char name[ZPK_NAME_SIZE]);
+ * zero padded to eight bytes. */
+int zpk_valid_name(const struct zpk_name *name);
 
 /* A kind is 1..8 printable ASCII bytes, zero padded to eight bytes. */
-int zpk_valid_kind(const char kind[8]);
+int zpk_valid_kind(const struct zpk_kind *kind);
 
 /* Declared u32 file and image sizes and offsets from the start of the file.
  * These extents describe the wire layout, not whether the image fits in RAM. */
@@ -84,7 +119,7 @@ static inline void zpk_interface_at(const uint8_t *interfaces, unsigned index, s
 {
     const uint8_t *id = interfaces + index * ZPK_INTERFACE_SIZE;
     for (unsigned i = 0; i < ZPK_NAME_SIZE; ++i) {
-        out->name[i] = (char)id[i];
+        out->name.text[i] = (char)id[i];
     }
     uint32_t abi = zpk_word(id + ZPK_NAME_SIZE);
     out->version = (uint16_t)abi;
@@ -93,8 +128,8 @@ static inline void zpk_interface_at(const uint8_t *interfaces, unsigned index, s
 
 static inline void zpk_read_contract(const uint8_t *file, struct zpk_contract *out)
 {
-    for (unsigned i = 0; i < sizeof out->kind; ++i) {
-        out->kind[i] = (char)file[ZPK_HEADER + i];
+    for (unsigned i = 0; i < ZPK_KIND_SIZE; ++i) {
+        out->kind.text[i] = (char)file[ZPK_HEADER + i];
     }
     out->init = zpk_word(file + 72);
     out->retire = zpk_word(file + 76);

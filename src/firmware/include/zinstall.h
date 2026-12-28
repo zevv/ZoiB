@@ -4,9 +4,11 @@
 #define ZINSTALL_H
 #include "zoia.h"
 #include "zoib_result.h"
+#include "zpk/zpk.h"
 
 struct zoib_active {
-    char name[8], kind[8];
+    struct zpk_name name;
+    struct zpk_kind kind;
     uint32_t base, size;             /* RAM extent, including BSS */
     uint32_t checksum, crc;          /* Original file Adler and CRC32 */
 };
@@ -41,7 +43,7 @@ struct zoib_INSTALL_v4 {
     /* Zero-based index or exact canonical padded name. ENOENT for absence,
      * EINVAL for invalid arguments. Write one record only on success. */
     zoib_result (*active)(unsigned index, struct zoib_active *out);
-    zoib_result (*find)(const char name[8], struct zoib_active *out);
+    zoib_result (*find)(const struct zpk_name *name, struct zoib_active *out);
     /* EINVAL for null output. On success, report fixed identity and bounds,
      * independent of placement and temporary capacity limits. */
     zoib_result (*runtime_info)(struct zoib_runtime_info *out);

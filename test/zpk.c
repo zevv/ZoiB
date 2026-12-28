@@ -68,8 +68,8 @@ static uint8_t *record(uint8_t *r, uint32_t a, uint32_t b, uint32_t c)
 static uint8_t *declare(uint8_t *r, const struct iface *id)
 {
     memcpy(r, id->name, strlen(id->name));
-    zput_le(r + 8, id->version, 2);
-    zput_le(r + 10, id->slots, 2);
+    zput_le(r + ZPK_NAME_SIZE, id->version, 2);
+    zput_le(r + ZPK_NAME_SIZE + 2, id->slots, 2);
     return r + ZPK_INTERFACE_SIZE;
 }
 
@@ -174,24 +174,24 @@ static zoib_result load(const struct pkg *p)
 
 TEST names_are_upper_case_digits_and_marks(void)
 {
-    ASSERT(zpk_valid_name("A\0\0\0\0\0\0\0"));
-    ASSERT(zpk_valid_name("ZOIB_1-X"));
-    ASSERT_FALSE(zpk_valid_name("\0\0\0\0\0\0\0\0"));
-    ASSERT_FALSE(zpk_valid_name("a\0\0\0\0\0\0\0"));
-    ASSERT_FALSE(zpk_valid_name("A B\0\0\0\0\0"));
-    ASSERT_FALSE(zpk_valid_name("A\0B\0\0\0\0\0"));
-    ASSERT_FALSE(zpk_valid_name("A.B\0\0\0\0\0"));
+    ASSERT(zpk_valid_name(&(struct zpk_name){ "A" }));
+    ASSERT(zpk_valid_name(&(struct zpk_name){ "ZOIB_1-X" }));
+    ASSERT_FALSE(zpk_valid_name(&(struct zpk_name){ "" }));
+    ASSERT_FALSE(zpk_valid_name(&(struct zpk_name){ "a" }));
+    ASSERT_FALSE(zpk_valid_name(&(struct zpk_name){ "A B" }));
+    ASSERT_FALSE(zpk_valid_name(&(struct zpk_name){ "A\0B" }));
+    ASSERT_FALSE(zpk_valid_name(&(struct zpk_name){ "A.B" }));
     PASS();
 }
 
 TEST kinds_are_printable_and_zero_padded(void)
 {
-    ASSERT(zpk_valid_kind("module\0\0"));
-    ASSERT(zpk_valid_kind("a b~!@#$"));
-    ASSERT_FALSE(zpk_valid_kind("\0\0\0\0\0\0\0\0"));
-    ASSERT_FALSE(zpk_valid_kind("a\0b\0\0\0\0\0"));
-    ASSERT_FALSE(zpk_valid_kind("a\x7f\0\0\0\0\0\0"));
-    ASSERT_FALSE(zpk_valid_kind("a\n\0\0\0\0\0\0"));
+    ASSERT(zpk_valid_kind(&(struct zpk_kind){ "module" }));
+    ASSERT(zpk_valid_kind(&(struct zpk_kind){ "a b~!@#$" }));
+    ASSERT_FALSE(zpk_valid_kind(&(struct zpk_kind){ "" }));
+    ASSERT_FALSE(zpk_valid_kind(&(struct zpk_kind){ "a\0b" }));
+    ASSERT_FALSE(zpk_valid_kind(&(struct zpk_kind){ "a\x7f" }));
+    ASSERT_FALSE(zpk_valid_kind(&(struct zpk_kind){ "a\n" }));
     PASS();
 }
 
@@ -207,8 +207,8 @@ TEST built_package_parses(void)
     ASSERT_EQ(2u, m.nblock);
     ASSERT_EQ(4u, m.nfix);
     ASSERT_EQ(0u, m.nhook);
-    ASSERT_MEM_EQ("PLAIN\0\0\0", m.name, 8);
-    ASSERT_MEM_EQ("test\0\0\0\0", m.contract.kind, 8);
+    ASSERT_MEM_EQ("PLAIN\0\0\0", m.name.text, ZPK_NAME_SIZE);
+    ASSERT_MEM_EQ("test\0\0\0\0", m.contract.kind.text, ZPK_KIND_SIZE);
     ASSERT_EQ(~0u, m.contract.init);
     ASSERT_EQ(1, m.contract.provides);
     ASSERT_EQ(0, m.contract.requires);

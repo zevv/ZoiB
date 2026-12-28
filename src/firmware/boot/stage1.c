@@ -3,7 +3,6 @@
 #include "install.h"
 #include "zoib_sd.h"
 
-ZOIB_ASSERT(ZOIB_SD_NAME_BYTES == ZPK_NAME_SIZE, zoib_name_size);
 ZOIB_ASSERT(ZOIB_BASE % sizeof(unsigned) == 0, zoib_plan_alignment);
 
 volatile int zoib_stage1_status = ZOIB_STAGE1_WAITING;
@@ -108,7 +107,7 @@ static zoib_result plan_package(struct sd_boot *boot, struct zgraph_node *node)
     if (result != ZOIB_OK) {
         goto reject;
     }
-    if (!equal_bytes(file->name, prefix + ZPK_NAME_OFFSET, ZPK_NAME_SIZE)) {
+    if (!zpk_same_name(&file->name, zpk_name_at(prefix + ZPK_NAME_OFFSET))) {
         result = ZOIB_EBADMSG;
         goto reject;
     }

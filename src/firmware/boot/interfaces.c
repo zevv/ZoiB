@@ -4,17 +4,17 @@
 
 const struct zoib_provider zoib_builtins[] = {
     {
-        .id = { .name = "INSTALL", .version = 4,
+        .id = { .name = { "INSTALL" }, .version = 4,
                 .slots = sizeof zoib_exports.install / sizeof(void (*)(void)) },
         .table = &zoib_exports.install,
     },
     {
-        .id = { .name = "SCHED", .version = 1,
+        .id = { .name = { "SCHED" }, .version = 1,
                 .slots = sizeof zoib_exports.sched / sizeof(void (*)(void)) },
         .table = &zoib_exports.sched,
     },
     {
-        .id = { .name = "SDFS", .version = 2,
+        .id = { .name = { "SDFS" }, .version = 2,
                 .slots = sizeof zoib_exports.fs / sizeof(void (*)(void)) },
         .table = &zoib_exports.fs,
     },
@@ -25,21 +25,10 @@ ZOIB_ASSERT(sizeof(struct zoib_provider) == 16 &&
             __builtin_offsetof(struct zoib_provider, table) == 12, builtin_provider_layout);
 #endif
 
-static int same_name(const char a[ZPK_NAME_SIZE], const char b[ZPK_NAME_SIZE])
-{
-    for (unsigned i = 0; i < ZPK_NAME_SIZE; ++i) {
-        if (a[i] != b[i]) {
-            return 0;
-        }
-    }
-
-    return 1;
-}
-
-zoib_result zoib_find_builtin(const char name[8], struct zoib_provider *out)
+zoib_result zoib_find_builtin(const struct zpk_name *name, struct zoib_provider *out)
 {
     for (unsigned i = 0; i < sizeof zoib_builtins / sizeof zoib_builtins[0]; ++i) {
-        if (same_name(name, zoib_builtins[i].id.name)) {
+        if (zpk_same_name(name, &zoib_builtins[i].id.name)) {
             *out = zoib_builtins[i];
             return ZOIB_OK;
         }
@@ -67,7 +56,7 @@ zoib_result zoib_resolve(struct zgraph_node *nodes, unsigned count, unsigned ind
         int abi_matches = 0;
 
         zpk_interface_at(pkg.interfaces, i, &id);
-        zoib_result rv = zoib_find_builtin(id.name, &builtin);
+        zoib_result rv = zoib_find_builtin(&id.name, &builtin);
         if (rv == ZOIB_OK) {
             if (i < pkg.provides) {
                 return ZOIB_EPROVIDER;
@@ -94,7 +83,7 @@ zoib_result zoib_resolve(struct zgraph_node *nodes, unsigned count, unsigned ind
                 struct zpk_interface offer;
 
                 zpk_interface_at(other.interfaces, k, &offer);
-                if (!same_name(id.name, offer.name)) {
+                if (!zpk_same_name(&id.name, &offer.name)) {
                     continue;
                 }
                 /* Reject all competing declarations, irrespective of version. */
@@ -143,7 +132,7 @@ zoib_result zoib_bind(const struct zoib_publication *publication, const struct z
         struct zpk_interface id;
 
         zpk_interface_at(pkg->interfaces, i, &id);
-        zoib_result rv = zoib_find_provider(id.name, &provider);
+        zoib_result rv = zoib_find_provider(&id.name, &provider);
 
         if (rv != ZOIB_OK && rv != ZOIB_ENOENT) {
             return rv;
@@ -180,7 +169,7 @@ zoib_result zoib_bind(const struct zoib_publication *publication, const struct z
         struct zpk_interface id;
 
         zpk_interface_at(pkg->interfaces, i, &id);
-        zoib_result rv = zoib_find_provider(id.name, &provider);
+        zoib_result rv = zoib_find_provider(&id.name, &provider);
 
         if (rv != ZOIB_OK) {
             return rv == ZOIB_ENOENT ? ZOIB_EMISSING : rv;

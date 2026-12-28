@@ -23,8 +23,8 @@ static int fits(unsigned at, unsigned n, unsigned lo, unsigned hi)
 void zpk_read_retained(const void *file, struct zpk_retained *out)
 {
     const uint8_t *h = file;
-    out->name = (const char *)h + ZPK_NAME_OFFSET;
-    out->kind = (const char *)h + ZPK_HEADER;
+    out->name = zpk_name_at(h + ZPK_NAME_OFFSET);
+    out->kind = zpk_kind_at(h + ZPK_HEADER);
     out->interfaces = h + ZPK_CONTRACT_HEADER;
     out->image_size = zpk_word(h + 12);
     out->checksum = zpk_word(h + ZPK_SUM_OFFSET);

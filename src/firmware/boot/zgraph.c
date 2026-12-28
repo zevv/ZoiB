@@ -4,9 +4,12 @@
 
 static int cmp_name(const struct zgraph_node *a, const struct zgraph_node *b)
 {
-    for (unsigned i = 0; i < ZOIB_SD_NAME_BYTES; ++i) {
-        if (a->file.name[i] != b->file.name[i]) {
-            return (int)a->file.name[i] - (int)b->file.name[i];
+    const unsigned char *p = (const unsigned char *)a->file.name.text;
+    const unsigned char *q = (const unsigned char *)b->file.name.text;
+
+    for (unsigned i = 0; i < ZPK_NAME_SIZE; ++i) {
+        if (p[i] != q[i]) {
+            return (int)p[i] - (int)q[i];
         }
     }
 
@@ -20,7 +23,7 @@ void zgraph_index(struct zgraph_node *nodes, unsigned count)
             continue;
         }
         for (unsigned j = i + 1; j < count; ++j) {
-            if (!cmp_name(&nodes[i], &nodes[j])) {
+            if (zpk_same_name(&nodes[i].file.name, &nodes[j].file.name)) {
                 nodes[i].result = nodes[j].result = ZGRAPH_DUPLICATE_NAME;
             }
         }

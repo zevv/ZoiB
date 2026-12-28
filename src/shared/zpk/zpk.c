@@ -7,8 +7,9 @@ ZOIB_ASSERT(ZPK_INTERFACE_SIZE == ZPK_NAME_SIZE + 4, interface_words);
 ZOIB_ASSERT(ZPK_RECORD == 3 * 4, record_words);
 
 
-int zpk_valid_name(const char p[ZPK_NAME_SIZE])
+int zpk_valid_name(const struct zpk_name *name)
 {
+    const char *p = name->text;
     unsigned i = 0;
 
     for (; i < ZPK_NAME_SIZE && p[i]; ++i) {
@@ -32,15 +33,15 @@ int zpk_valid_name(const char p[ZPK_NAME_SIZE])
     return 1;
 }
 
-int zpk_valid_kind(const char kind[8])
+int zpk_valid_kind(const struct zpk_kind *kind)
 {
-    const uint8_t *p = (const uint8_t *)kind;
+    const uint8_t *p = (const uint8_t *)kind->text;
 
     if (!p[0]) {
         return 0;
     }
 
-    for (unsigned i = 0; i < 8; ++i) {
+    for (unsigned i = 0; i < ZPK_KIND_SIZE; ++i) {
         unsigned c = p[i];
         if (c && (c < 32 || c > 126 || (i && !p[i - 1]))) {
             return 0;
@@ -50,17 +51,6 @@ int zpk_valid_kind(const char kind[8])
     return 1;
 }
 
-static int name_cmp(const char *a, const char *b)
-{
-    for (unsigned i = 0; i < ZPK_NAME_SIZE; ++i) {
-        if (a[i] != b[i]) {
-            return a[i] - b[i];
-        }
-    }
-
-    return 0;
-}
-
 
 /* Package metadata */
 
@@ -68,17 +58,18 @@ static int valid_contract(const uint8_t *h, const uint8_t *end)
 {
     const uint8_t *ids = h + ZPK_CONTRACT_HEADER;
 
-    if (!zpk_valid_kind((const char *)h + ZPK_HEADER)) {
+    if (!zpk_valid_kind(zpk_kind_at(h + ZPK_HEADER))) {
         return 0;
     }
 
     for (const uint8_t *id = ids; id < end; id += ZPK_INTERFACE_SIZE) {
-        if (!zpk_valid_name((const char *)id) || !zpk_u16(id + 8) || !zpk_u16(id + 10)) {
+        if (!zpk_valid_name(zpk_name_at(id)) || !zpk_u16(id + ZPK_NAME_SIZE) ||
+            !zpk_u16(id + ZPK_NAME_SIZE + 2)) {
             return 0;
         }
 
         for (const uint8_t *p = ids; p < id; p += ZPK_INTERFACE_SIZE) {
-            if (!name_cmp((const char *)p, (const char *)id)) {
+            if (zpk_same_name(zpk_name_at(p), zpk_name_at(id))) {
                 return 0;
             }
         }
@@ -115,7 +106,7 @@ static zoib_result parse_geometry(const uint8_t *h, unsigned available, unsigned
     unsigned ninterface = zpk_u16(h + 60) + zpk_u16(h + 62);
 
     if (!image_size || !nblock || nblock > 2 ||
-        zpk_word(h + 56) != ZPK_INTERFACES_ABI || !zpk_valid_name((const char *)h + ZPK_NAME_OFFSET)) {
+        zpk_word(h + 56) != ZPK_INTERFACES_ABI || !zpk_valid_name(zpk_name_at(h + ZPK_NAME_OFFSET))) {
         return ZOIB_EBADMSG;
     }
 
@@ -206,7 +197,7 @@ zoib_result zpk_parse_metadata(const void *prefix, unsigned available, unsigned 
         metadata->nhook = zpk_word(h + 44);
 
         for (unsigned i = 0; i < ZPK_NAME_SIZE; ++i) {
-            metadata->name[i] = (char)h[ZPK_NAME_OFFSET + i];
+            metadata->name.text[i] = (char)h[ZPK_NAME_OFFSET + i];
         }
 
         zpk_read_contract(h, &metadata->contract);

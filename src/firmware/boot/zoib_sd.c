@@ -290,11 +290,12 @@ static const struct fw_volume *mounted_volume(void)
     return v->cluster_count <= data_clusters ? v : 0;
 }
 
-static unsigned short_basename(const unsigned char *p, unsigned char *name)
+/* The SFN basename has the width of a package name. */
+static unsigned short_basename(const unsigned char *p, struct zpk_name *name)
 {
     unsigned n = 0;
 
-    while (n < ZOIB_SD_NAME_BYTES && p[n] != ' ') {
+    while (n < ZPK_NAME_SIZE && p[n] != ' ') {
         unsigned c = p[n];
 
         if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
@@ -306,12 +307,12 @@ static unsigned short_basename(const unsigned char *p, unsigned char *name)
     if (!n)
         return 0;
 
-    for (unsigned i = n; i < ZOIB_SD_NAME_BYTES; ++i)
+    for (unsigned i = n; i < ZPK_NAME_SIZE; ++i)
         if (p[i] != ' ')
             return 0;
 
-    for (unsigned i = 0; i < ZOIB_SD_NAME_BYTES; ++i)
-        name[i] = i < n ? p[i] : 0;
+    for (unsigned i = 0; i < ZPK_NAME_SIZE; ++i)
+        name->text[i] = i < n ? (char)p[i] : 0;
 
     return n;
 }
@@ -459,7 +460,7 @@ static zoib_result scan_directory(const struct fw_volume *v, unsigned *scratch, 
                 } else if (pending != LFN_REJECT && !(attr & ~0x21u) && p[8] == 'Z' &&
                            p[9] == 'P' && p[10] == 'K') {
                     struct zoib_sd_file file;
-                    const unsigned stem = short_basename(p, file.name);
+                    const unsigned stem = short_basename(p, &file.name);
 
                     if (!stem || (pending == LFN_SINGLE && !case_lfn_matches(slot, p, stem))) {
                         continue;

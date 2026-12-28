@@ -16,11 +16,12 @@ struct zpk_platform {
 };
 
 /* Trusted view of a successfully loaded file's unchanged prefix. The name
- * and kind are eight-byte fields, not C strings. Interfaces point to the
- * original wire declarations, exports before imports. DATA is relative to
- * the image base, or equals image_size when absent. */
+ * and kind point into the header. Interfaces point to the original wire
+ * declarations, exports before imports. DATA is relative to the image base,
+ * or equals image_size when absent. */
 struct zpk_retained {
-    const char *name, *kind;
+    const struct zpk_name *name;
+    const struct zpk_kind *kind;
     const uint8_t *interfaces;
     unsigned body_offset, image_size, data_offset, checksum, nhook, init, retire, provides, requires;
 };

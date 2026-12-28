@@ -49,8 +49,8 @@ static uint8_t zmon_decoded[ZTRANSFER_CHUNK];
 
 static void zmon_encode_active(uint8_t *out, const struct zoib_active *a)
 {
-    memcpy(out, a->name, 8);
-    memcpy(out + 8, a->kind, 8);
+    memcpy(out, &a->name, ZPK_NAME_SIZE);
+    memcpy(out + ZPK_NAME_SIZE, &a->kind, ZPK_KIND_SIZE);
     zput_le(out + 16, a->base, 4);
     zput_le(out + 20, a->size, 4);
     zput_le(out + 24, a->checksum, 4);
@@ -89,7 +89,7 @@ static zoib_result zmon_inventory(uint8_t *payload, int by_name,
 
     while (used + ZMON_ACTIVE_BYTES <= ZL_MAX_PAYLOAD) {
         struct zoib_active a;
-        zoib_result rv = by_name ? zmon.install->find((const char *)arg, &a)
+        zoib_result rv = by_name ? zmon.install->find(zpk_name_at(arg), &a)
                                  : zmon.install->active(index, &a);
         if (rv == ZOIB_ENOENT) {
             break;

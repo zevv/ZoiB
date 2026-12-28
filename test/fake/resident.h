@@ -44,12 +44,12 @@ const struct zpk_platform zoib_package_platform = {
 };
 
 /* Built-in names first, as the installer does. */
-zoib_result zoib_find_provider(const char name[8], struct zoib_provider *out)
+zoib_result zoib_find_provider(const struct zpk_name *name, struct zoib_provider *out)
 {
     zoib_result rc = zoib_find_builtin(name, out);
     if (rc != ZOIB_ENOENT) return rc;
     for (unsigned i = 0; i < fake_resident.nprovider; ++i) {
-        if (!memcmp(fake_resident.providers[i].id.name, name, ZPK_NAME_SIZE)) {
+        if (zpk_same_name(&fake_resident.providers[i].id.name, name)) {
             *out = fake_resident.providers[i];
             return ZOIB_OK;
         }
@@ -67,7 +67,7 @@ static void fake_resident_provide(const char *name, unsigned version, unsigned s
 {
     struct zoib_provider *p = &fake_resident.providers[fake_resident.nprovider++];
     memset(p, 0, sizeof *p);
-    memcpy(p->id.name, name, strlen(name));
+    memcpy(p->id.name.text, name, strlen(name));
     p->id.version = version;
     p->id.slots = slots;
     p->table = table;

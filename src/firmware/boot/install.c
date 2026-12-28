@@ -67,13 +67,13 @@ static const uint8_t *node_file(const struct zoib_node *node)
 }
 
 /* The matching node's incoming link, or the terminal link for an absent name. */
-static uint32_t *find_link(const char name[ZPK_NAME_SIZE])
+static uint32_t *find_link(const struct zpk_name *name)
 {
     uint32_t *link = &head;
 
     while (*link) {
         struct zoib_node *node = node_at(*link);
-        if (equal(node_file(node) + ZPK_NAME_OFFSET, name, ZPK_NAME_SIZE)) {
+        if (zpk_same_name(zpk_name_at(node_file(node) + ZPK_NAME_OFFSET), name)) {
             break;
         }
         link = &node->next;
@@ -81,7 +81,7 @@ static uint32_t *find_link(const char name[ZPK_NAME_SIZE])
     return link;
 }
 
-zoib_result zoib_find_provider(const char name[8], struct zoib_provider *out)
+zoib_result zoib_find_provider(const struct zpk_name *name, struct zoib_provider *out)
 {
     if (!low) {
         return ZOIB_ENOENT;
@@ -100,7 +100,7 @@ zoib_result zoib_find_provider(const char name[8], struct zoib_provider *out)
         for (unsigned i = 0; i < view.provides; ++i) {
             struct zpk_interface id;
             zpk_retained_interface(&view, i, &id);
-            if (equal(id.name, name, ZPK_NAME_SIZE)) {
+            if (zpk_same_name(&id.name, name)) {
                 *out = (struct zoib_provider){ id, file + offset };
                 return ZOIB_OK;
             }
@@ -201,8 +201,8 @@ static void describe(const struct zoib_node *node, struct zoib_active *out)
     const uint8_t *file = node_file(node);
     struct zpk_retained view;
     zpk_read_retained(file, &view);
-    memcpy(out->name, view.name, sizeof out->name);
-    memcpy(out->kind, view.kind, sizeof out->kind);
+    memcpy(&out->name, view.name, sizeof out->name);
+    memcpy(&out->kind, view.kind, sizeof out->kind);
     out->base = (uint32_t)(address_t)(file + view.body_offset);
     out->size = view.image_size;
     out->checksum = view.checksum;
@@ -250,7 +250,7 @@ static zoib_result install(const struct zoib_package *pkg, const uint32_t *expec
         return fail(failure_stage, ZOIB_DETAIL_LOAD, ZOIB_EINTEGRITY);
     }
 
-    uint32_t *link = find_link(m->name);
+    uint32_t *link = find_link(&m->name);
     struct zoib_node *old = node_at(*link);
     if (old) {
         const uint8_t *old_file = node_file(old);
@@ -348,7 +348,7 @@ static zoib_result begin(const uint8_t *bytes, unsigned length, uint32_t crc)
         return ZOIB_EINVAL;
     }
 
-    const struct zoib_node *old = node_at(*find_link((const char *)bytes + ZPK_NAME_OFFSET));
+    const struct zoib_node *old = node_at(*find_link(zpk_name_at(bytes + ZPK_NAME_OFFSET)));
     if (old && old->crc == crc && equal(node_file(old), bytes, ZPK_HEADER)) {
         /* The header authorizes a read-only retry, not success. The rest of
          * the retained prefix and both original checksums must still match. */
@@ -464,7 +464,7 @@ static zoib_result active(unsigned index, struct zoib_active *out)
     return read_active(address, out);
 }
 
-static zoib_result find(const char name[8], struct zoib_active *out)
+static zoib_result find(const struct zpk_name *name, struct zoib_active *out)
 {
     if (!name || !out || !zpk_valid_name(name)) {
         return ZOIB_EINVAL;

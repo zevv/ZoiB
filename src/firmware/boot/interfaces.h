@@ -12,9 +12,9 @@ struct zoib_provider {
 struct zoib_publication;
 
 /* Find an exact built-in name, even before installer start. ENOENT leaves out untouched. */
-zoib_result zoib_find_builtin(const char name[8], struct zoib_provider *out);
+zoib_result zoib_find_builtin(const struct zpk_name *name, struct zoib_provider *out);
 /* Find an exact active provider name; ENOENT leaves out untouched. */
-zoib_result zoib_find_provider(const char name[8], struct zoib_provider *out);
+zoib_result zoib_find_provider(const struct zpk_name *name, struct zoib_provider *out);
 /* Commit prepared runtime bookkeeping; infallible and calls no package code. */
 void zoib_publish(const struct zoib_publication *publication);
 
