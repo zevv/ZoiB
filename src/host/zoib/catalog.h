@@ -11,13 +11,13 @@ struct option_spec {
 struct port_spec {
     const char *name;
     unsigned index, input, audio, knob;
-    uint64_t when[8]; /* zero: independent; otherwise allowed option values */
+    uint64_t when[ZOIB_OPTIONS]; /* zero: independent; otherwise allowed option values */
 };
 
 struct module_spec {
     const char *name;
     unsigned count;
-    struct option_spec options[8];
+    struct option_spec options[ZOIB_OPTIONS];
     const struct port_spec *ports;
     const char *help; /* native modules only */
 };

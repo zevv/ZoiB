@@ -4,8 +4,8 @@
 #include <stdlib.h>
 #include <zlib.h>
 
-_Static_assert(sizeof(zoib_string) >= ZSD_NAME_SIZE, "file name size");
-_Static_assert(ZOIB_SD_LIMIT == ZSD_MAX_SIZE, "file limit");
+_Static_assert(sizeof(zoib_string) >= ZNAME_SIZE, "file name size");
+_Static_assert(ZOIB_SD_LIMIT == ZFILE_MAX_SIZE, "file limit");
 
 struct zoib_sd {
     zoib_session *session;

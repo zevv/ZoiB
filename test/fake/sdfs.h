@@ -23,7 +23,7 @@ static struct {
     unsigned value;             /* completion value of open, read and write */
     zsd_fs_entry *entries;
     unsigned first, capacity;
-    char suffix[ZSD_FS_NAME_SIZE];  /* of the last list */
+    char suffix[ZNAME_SIZE];    /* of the last list */
     zsd_fs_entry *file;         /* the open file, or 0 */
     zsd_fs_mode mode;
     uint8_t data[FAKE_SDFS_BYTES];

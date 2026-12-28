@@ -81,17 +81,17 @@ static void build(struct pkg *p, const struct spec *s)
 
     memset(p, 0, sizeof *p);
     uint8_t *h = p->b;
-    put32(h, ZPK_MAGIC);
-    put32(h + 4, ZPK_VERSION);
-    memcpy(h + 16, zoib_info.build_id, 16);
-    put32(h + 36, 2);
+    put32(h + ZPK_MAGIC_OFFSET, ZPK_MAGIC);
+    put32(h + ZPK_VERSION_OFFSET, ZPK_VERSION);
+    memcpy(h + ZPK_BUILD_OFFSET, zoib_info.build_id, ZPK_BUILD_SIZE);
+    put32(h + ZPK_NBLOCK_OFFSET, 2);
     memcpy(h + ZPK_NAME_OFFSET, s->name, strlen(s->name));
-    put32(h + 56, ZPK_INTERFACES_ABI);
-    zput_le(h + 60, np, 2);
-    zput_le(h + 62, nr, 2);
-    memcpy(h + ZPK_HEADER, "test", 4);
-    put32(h + 72, ~0u);
-    put32(h + 76, ~0u);
+    put32(h + ZPK_ABI_OFFSET, ZPK_INTERFACES_ABI);
+    zput_le(h + ZPK_PROVIDES_OFFSET, np, 2);
+    zput_le(h + ZPK_REQUIRES_OFFSET, nr, 2);
+    memcpy(h + ZPK_KIND_OFFSET, "test", 4);
+    put32(h + ZPK_INIT_OFFSET, ~0u);
+    put32(h + ZPK_RETIRE_OFFSET, ~0u);
 
     uint8_t *r = h + ZPK_CONTRACT_HEADER;
     for (unsigned i = 0; i < np; ++i) r = declare(r, &s->provides[i]);
@@ -113,10 +113,10 @@ static void build(struct pkg *p, const struct spec *s)
         for (unsigned j = 0; j < 4; ++j) put32(r + 4 * j, s->hooks[i][j]);
     p->body = r - h;
     p->size = p->body + TEXT + backed;
-    put32(h + 8, p->size);
-    put32(h + 12, p->image);
-    put32(h + 40, (p->hooks - p->fixups) / ZPK_RECORD);
-    put32(h + 44, s->nhook);
+    put32(h + ZPK_SIZE_OFFSET, p->size);
+    put32(h + ZPK_IMAGE_SIZE_OFFSET, p->image);
+    put32(h + ZPK_NFIX_OFFSET, (p->hooks - p->fixups) / ZPK_RECORD);
+    put32(h + ZPK_NHOOK_OFFSET, s->nhook);
 
     for (unsigned i = 10; i < TEXT; ++i) r[i] = (uint8_t)(0x80 + i);
     zput_le(r + 2, 0xe100, 2);
@@ -218,10 +218,10 @@ TEST built_package_parses(void)
 
 TEST other_magic_or_version_is_bad_message(void)
 {
-    rewrite(&pkg, 0, ZPK_MAGIC + 1);
+    rewrite(&pkg, ZPK_MAGIC_OFFSET, ZPK_MAGIC + 1);
     ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
     build(&pkg, &plain);
-    rewrite(&pkg, 4, ZPK_VERSION - 1);
+    rewrite(&pkg, ZPK_VERSION_OFFSET, ZPK_VERSION - 1);
     ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
     PASS();
 }
@@ -229,7 +229,7 @@ TEST other_magic_or_version_is_bad_message(void)
 TEST other_resident_is_wrong_resident(void)
 {
     struct zpk_geometry g;
-    pkg.b[31] ^= 1;
+    pkg.b[ZPK_BUILD_OFFSET + ZPK_BUILD_SIZE - 1] ^= 1;
     seal(&pkg);
     ASSERT_RC(ZOIB_ERESIDENT, parse(pkg.size, pkg.size));
     ASSERT_RC(ZOIB_ERESIDENT, zpk_parse_geometry(pkg.b, ZPK_HEADER, zoib_info.build_id, &g));
@@ -257,9 +257,9 @@ TEST prefix_shorter_than_header_or_contract_is_bad_message(void)
 
 TEST block_count_other_than_one_or_two_is_bad_message(void)
 {
-    rewrite(&pkg, 36, 0);
+    rewrite(&pkg, ZPK_NBLOCK_OFFSET, 0);
     ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
-    rewrite(&pkg, 36, 3);
+    rewrite(&pkg, ZPK_NBLOCK_OFFSET, 3);
     ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
     PASS();
 }
@@ -268,7 +268,8 @@ TEST block_count_other_than_one_or_two_is_bad_message(void)
 TEST counts_beyond_the_file_are_bad_message(void)
 {
     static const struct { unsigned offset; uint32_t value; } counts[] = {
-        { 40, 0x55555556 }, { 44, 0x10000000 }, { 60, 0xffffffff },
+        { ZPK_NFIX_OFFSET, 0x55555556 }, { ZPK_NHOOK_OFFSET, 0x10000000 },
+        { ZPK_PROVIDES_OFFSET, 0xffffffff },
     };
     for (unsigned i = 0; i < sizeof counts / sizeof counts[0]; ++i) {
         build(&pkg, &plain);
@@ -277,24 +278,24 @@ TEST counts_beyond_the_file_are_bad_message(void)
     }
     struct zpk_geometry g;
     build(&pkg, &plain);
-    rewrite(&pkg, 12, 0xffffffff);
-    rewrite(&pkg, 60, 0xffffffff);
+    rewrite(&pkg, ZPK_IMAGE_SIZE_OFFSET, 0xffffffff);
+    rewrite(&pkg, ZPK_PROVIDES_OFFSET, 0xffffffff);
     ASSERT_RC(ZOIB_EBADMSG, zpk_parse_geometry(pkg.b, ZPK_HEADER, zoib_info.build_id, &g));
     PASS();
 }
 
 TEST body_larger_than_the_image_is_bad_message(void)
 {
-    rewrite(&pkg, 12, pkg.size - pkg.body - 1);
+    rewrite(&pkg, ZPK_IMAGE_SIZE_OFFSET, pkg.size - pkg.body - 1);
     ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
-    rewrite(&pkg, 12, 0);
+    rewrite(&pkg, ZPK_IMAGE_SIZE_OFFSET, 0);
     ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
     PASS();
 }
 
 TEST other_interface_abi_or_bad_name_is_bad_message(void)
 {
-    rewrite(&pkg, 56, ZPK_INTERFACES_ABI - 1);
+    rewrite(&pkg, ZPK_ABI_OFFSET, ZPK_INTERFACES_ABI - 1);
     ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
     build(&pkg, &plain);
     pkg.b[ZPK_NAME_OFFSET] = 'p';
@@ -319,7 +320,7 @@ TEST bad_contract_is_bad_message(void)
         ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
     }
     build(&pkg, &plain);
-    pkg.b[ZPK_HEADER] = 0;
+    pkg.b[ZPK_KIND_OFFSET] = 0;
     seal(&pkg);
     ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
     PASS();
@@ -468,9 +469,9 @@ TEST padding_before_data_is_zero(void)
 
 TEST export_slots_need_a_relocation_each(void)
 {
-    rewrite(&pkg, ZPK_CONTRACT_HEADER + 8, 1 | 3 << 16);    /* the third word has none */
+    rewrite(&pkg, ZPK_CONTRACT_HEADER + ZPK_NAME_SIZE, 1 | 3 << 16); /* the third word has none */
     ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
-    rewrite(&pkg, ZPK_CONTRACT_HEADER + 8, 1 | 4 << 16);    /* past the export capacity */
+    rewrite(&pkg, ZPK_CONTRACT_HEADER + ZPK_NAME_SIZE, 1 | 4 << 16); /* past the export capacity */
     ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
     build(&pkg, &plain);
     rewrite(&pkg, pkg.fixups + 2 * ZPK_RECORD + 8, 1);   /* odd entry */
@@ -485,7 +486,7 @@ TEST imports_inside_the_file_are_bad_message(void)
 {
     static const struct spec consumer = { .name = "USER", .requires = { { "FOO", 1, 1 } } };
     build(&pkg, &consumer);
-    rewrite(&pkg, 12, pkg.image - 4);
+    rewrite(&pkg, ZPK_IMAGE_SIZE_OFFSET, pkg.image - 4);
     rewrite(&pkg, pkg.blocks + ZPK_RECORD + 8, pkg.image - 4 - TEXT);
     ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
     PASS();
@@ -493,14 +494,14 @@ TEST imports_inside_the_file_are_bad_message(void)
 
 TEST entries_outside_text_are_bad_message(void)
 {
-    rewrite(&pkg, 72, 0);
+    rewrite(&pkg, ZPK_INIT_OFFSET, 0);
     ASSERT_RC(ZOIB_OK, load(&pkg));
-    rewrite(&pkg, 72, 3);
+    rewrite(&pkg, ZPK_INIT_OFFSET, 3);
     ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
-    rewrite(&pkg, 72, TEXT);
+    rewrite(&pkg, ZPK_INIT_OFFSET, TEXT);
     ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
-    rewrite(&pkg, 72, ~0u);
-    rewrite(&pkg, 76, TEXT - 1);
+    rewrite(&pkg, ZPK_INIT_OFFSET, ~0u);
+    rewrite(&pkg, ZPK_RETIRE_OFFSET, TEXT - 1);
     ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
     PASS();
 }

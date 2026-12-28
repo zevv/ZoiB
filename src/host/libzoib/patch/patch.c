@@ -9,6 +9,7 @@ _Static_assert(sizeof(struct zoib_port) == 3, "port triple");
 _Static_assert(ZOIB_INSERT == ZPM_INSERT && ZOIB_DELETE == ZPM_DELETE && ZOIB_MOVE == ZPM_MOVE &&
                ZOIB_CONFIGURE == ZPM_CONFIGURE && ZOIB_CONNECT == ZPM_CONNECT &&
                ZOIB_DISCONNECT == ZPM_DISCONNECT, "wire operation codes");
+_Static_assert(ZOIB_OPTIONS == ZPM_OPTIONS, "option bytes");
 struct zoib_patch {
     zoib_session *session;
     uint8_t block[ZTRANSFER_CHUNK];

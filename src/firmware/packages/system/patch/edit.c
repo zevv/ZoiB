@@ -6,6 +6,8 @@
 #include "live.h"
 #include "zpackage.h"
 
+ZOIB_ASSERT(ZPATCH_OPTIONS == ZOIA_NOPTS, patch_options);
+
 /* The allocator can immediately reuse a freed instance, even at the same
  * location. Retire its identity at destruction, not on the next host scan. */
 static struct identity {
@@ -470,7 +472,7 @@ static zoib_result configure(const struct zpatch_edit *e, zinst_t *old, word wor
         return ZOIB_EOPTIONS;
     }
 
-    uint8_t opts[8] = { 0 };
+    uint8_t opts[ZOIA_NOPTS] = { 0 };
 
     if (old) {
         memcpy(opts, old->opt, sizeof opts);

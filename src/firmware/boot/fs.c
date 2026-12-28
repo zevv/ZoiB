@@ -67,10 +67,10 @@ static struct {
     const unsigned char *src;
     unsigned char *dst;
 
-    char name[ZSD_FS_NAME_SIZE]; /* stock keeps the pointer until its callback */
+    char name[ZNAME_SIZE]; /* stock keeps the pointer until its callback */
     char key[11];             /* the short slot that stock makes, when slots is 1 */
     unsigned slots;           /* directory slots that stock create takes */
-    char suffix[ZSD_FS_NAME_SIZE];
+    char suffix[ZNAME_SIZE];
     struct fw_entry **entries;
     zsd_fs_entry *out;
     unsigned count;
@@ -354,7 +354,7 @@ zoib_result zsd_fs_list(const void *owner, const char *suffix, unsigned first,
     if (r != ZOIB_OK) {
         return r;
     }
-    if ((capacity && !entries) || n == ZSD_FS_NAME_SIZE) {
+    if ((capacity && !entries) || n == ZNAME_SIZE) {
         return ZOIB_EINVAL;
     }
 
@@ -396,7 +396,7 @@ zoib_result zsd_fs_open(const void *owner, const char *name, zsd_fs_mode mode)
 
     unsigned n = zname_length(name);
 
-    if (n == ZSD_FS_NAME_SIZE) {
+    if (n == ZNAME_SIZE) {
         return ZOIB_ELIMIT;
     }
     if (!zname_ok(name, n)) {
@@ -458,7 +458,7 @@ zoib_result zsd_fs_write(const void *owner, const void *src, unsigned length)
     if (length && !src) {
         return ZOIB_EINVAL;
     }
-    if (length > ZSD_FS_MAX_SIZE - s.file->size - s.tail) {
+    if (length > ZFILE_MAX_SIZE - s.file->size - s.tail) {
         return ZOIB_ELIMIT;
     }
 
@@ -703,7 +703,7 @@ static zoib_result replace_found(void)
     if (s.mode == ZSD_FS_CREATE || s.matches != 1 || s.taken || s.unknown) {
         return ZOIB_EEXIST;
     }
-    if (s.file_size > ZSD_FS_MAX_SIZE) {
+    if (s.file_size > ZFILE_MAX_SIZE) {
         return ZOIB_ELIMIT;
     }
     if ((s.file_cluster || s.file_size) && !valid_cluster(s.file_cluster)) {
@@ -972,7 +972,7 @@ static zoib_result poll_step(void)
         if (s.status) {
             return quarantine();
         }
-        if (s.file->size > ZSD_FS_MAX_SIZE) {
+        if (s.file->size > ZFILE_MAX_SIZE) {
             return release(ZOIB_ELIMIT);
         }
         if (s.file->slot >= SECTOR / 32) {

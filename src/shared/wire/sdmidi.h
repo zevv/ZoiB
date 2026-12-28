@@ -18,8 +18,6 @@
 #define ZSD_FRAGMENT ZTRANSFER_FRAGMENT
 #define ZSD_PAGE 5u
 #define ZSD_LAST_INDEX 65535u
-#define ZSD_NAME_SIZE 64u              /* 63 wire bytes plus local NUL (zname.h) */
-#define ZSD_MAX_SIZE (16u * 1024u * 1024u)
 
 /* OPEN_*, LIST, CLOSE, READ, COMMIT and their STATUS replies use
  * [DONE][result...] or [PENDING][ticket:u32]. Only matching STATUS advances

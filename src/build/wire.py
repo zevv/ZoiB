@@ -9,10 +9,15 @@ import base
 
 C = dict(MAGIC=0x024b505a, VERSION=3, INTERFACES_ABI=3,
          HOOK_SIZE=16, NO_TRAMP=0xffffffff,
-         CONTRACT_HEADER=80, INTERFACE_SIZE=12, HEADER=64, SUM_OFFSET=32,
-         NAME_OFFSET=48, NAME_SIZE=8, KIND_SIZE=8, RECORD=12,
+         CONTRACT_HEADER=80, INTERFACE_SIZE=12, HEADER=64,
+         NAME_SIZE=8, KIND_SIZE=8, RECORD=12,
          ALIGN=32, TEXT=1, DATA=2, ABS32=1, LUIMM16=2,
-         HUIMM16=3, TRAMP_SIZE=18)
+         HUIMM16=3, TRAMP_SIZE=18,
+         MAGIC_OFFSET=0, VERSION_OFFSET=4, SIZE_OFFSET=8, IMAGE_SIZE_OFFSET=12,
+         BUILD_OFFSET=16, BUILD_SIZE=16, SUM_OFFSET=32, NBLOCK_OFFSET=36,
+         NFIX_OFFSET=40, NHOOK_OFFSET=44, NAME_OFFSET=48, ABI_OFFSET=56,
+         PROVIDES_OFFSET=60, REQUIRES_OFFSET=62,
+         KIND_OFFSET=64, INIT_OFFSET=72, RETIRE_OFFSET=76)
 # The package arena ends at the start of ZBX (firmware/boot/zoib.h and firmware/boot/stage1.h).
 SD_BASE, SD_LOAD_MIN, SD_END = 0xff0000, 0xef0000, 0x1000000
 ARENA_BYTES = SD_BASE - SD_LOAD_MIN
@@ -20,6 +25,9 @@ _U32_MAX = 0xffffffff
 HEADER = struct.Struct('<4I16s4I8sI2H')
 DEP = struct.Struct('<8s')
 CONTRACT = struct.Struct('<8sII')
+# The fields of HEADER, then of CONTRACT, in wire order. C holds their offsets.
+FIELDS = ('MAGIC', 'VERSION', 'SIZE', 'IMAGE_SIZE', 'BUILD', 'SUM', 'NBLOCK', 'NFIX',
+          'NHOOK', 'NAME', 'ABI', 'PROVIDES', 'REQUIRES', 'KIND', 'INIT', 'RETIRE')
 INTERFACE = struct.Struct('<8sHH')
 RECORD = struct.Struct('<3I')
 HOOK = struct.Struct('<4I')

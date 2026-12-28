@@ -5,10 +5,9 @@
 #include "zname.h"
 
 typedef enum { ZSD_FS_READ, ZSD_FS_CREATE, ZSD_FS_TRUNCATE } zsd_fs_mode;
-enum { ZSD_FS_NAME_SIZE = ZNAME_SIZE, ZSD_FS_MAX_SIZE = 16 * 1024 * 1024 };
 
 typedef struct {
-    char name[ZSD_FS_NAME_SIZE];
+    char name[ZNAME_SIZE];
     unsigned size;
 } zsd_fs_entry;
 
@@ -30,7 +29,7 @@ struct zoib_SDFS_v2 {
     zoib_result (*list)(const void *owner, const char *suffix, unsigned first,
                         zsd_fs_entry *entries, unsigned capacity);
     /* READ matches the display name without ASCII case: ZOIB_ENOENT if
-     * absent or not a regular file. A name of ZSD_FS_NAME_SIZE bytes or more
+     * absent or not a regular file. A name of ZNAME_SIZE bytes or more
      * is ZOIB_ELIMIT, another invalid name ZOIB_EINVAL. CREATE is exclusive.
      * TRUNCATE is not atomic. */
     zoib_result (*open)(const void *owner, const char *name, zsd_fs_mode mode);

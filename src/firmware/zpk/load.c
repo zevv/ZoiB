@@ -24,20 +24,21 @@ void zpk_read_retained(const void *file, struct zpk_retained *out)
 {
     const uint8_t *h = file;
     out->name = zpk_name_at(h + ZPK_NAME_OFFSET);
-    out->kind = zpk_kind_at(h + ZPK_HEADER);
+    out->kind = zpk_kind_at(h + ZPK_KIND_OFFSET);
     out->interfaces = h + ZPK_CONTRACT_HEADER;
-    out->image_size = zpk_word(h + 12);
+    out->image_size = zpk_word(h + ZPK_IMAGE_SIZE_OFFSET);
     out->checksum = zpk_word(h + ZPK_SUM_OFFSET);
-    out->nhook = zpk_word(h + 44);
-    out->init = zpk_word(h + 72);
-    out->retire = zpk_word(h + 76);
-    out->provides = zpk_u16(h + 60);
-    out->requires = zpk_u16(h + 62);
+    out->nhook = zpk_word(h + ZPK_NHOOK_OFFSET);
+    out->init = zpk_word(h + ZPK_INIT_OFFSET);
+    out->retire = zpk_word(h + ZPK_RETIRE_OFFSET);
+    out->provides = zpk_u16(h + ZPK_PROVIDES_OFFSET);
+    out->requires = zpk_u16(h + ZPK_REQUIRES_OFFSET);
 
     /* The loader has already checked these extents and strict block order. */
-    unsigned block_end = zpk_records_offset(out->provides + out->requires) + zpk_word(h + 36) * ZPK_RECORD;
+    unsigned block_end = zpk_records_offset(out->provides + out->requires) +
+                         zpk_word(h + ZPK_NBLOCK_OFFSET) * ZPK_RECORD;
     const uint8_t *last = h + block_end - ZPK_RECORD;
-    out->body_offset = block_end + zpk_word(h + 40) * ZPK_RECORD + out->nhook * ZPK_HOOK_SIZE;
+    out->body_offset = block_end + zpk_word(h + ZPK_NFIX_OFFSET) * ZPK_RECORD + out->nhook * ZPK_HOOK_SIZE;
     out->data_offset = zpk_word(last) == ZPK_DATA ? zpk_word(last + 4) : out->image_size;
 }
 
@@ -63,10 +64,10 @@ static int __attribute__((noinline)) valid_exports(const uint8_t *h, unsigned te
 {
     unsigned slots = 0;
     unsigned capacity = (imports - data) / 4;
-    unsigned provides = zpk_u16(h + 60);
+    unsigned provides = zpk_u16(h + ZPK_PROVIDES_OFFSET);
 
     for (unsigned i = 0; i < provides; ++i) {
-        unsigned n = zpk_u16(h + ZPK_CONTRACT_HEADER + i * ZPK_INTERFACE_SIZE + 10);
+        unsigned n = zpk_u16(h + ZPK_CONTRACT_HEADER + i * ZPK_INTERFACE_SIZE + ZPK_NAME_SIZE + 2);
         if (n > capacity - slots) {
             return 0;
         }
@@ -92,7 +93,7 @@ static int __attribute__((noinline)) valid_exports(const uint8_t *h, unsigned te
     return 1;
 }
 
-zoib_result zpk_load(const void *src, unsigned len, const uint8_t build_id[16], void *dst,
+zoib_result zpk_load(const void *src, unsigned len, const uint8_t build_id[ZPK_BUILD_SIZE], void *dst,
                      unsigned capacity, uint32_t base, const struct zpk_platform *ops,
                      struct zpk_layout *layout)
 {
@@ -110,8 +111,8 @@ zoib_result zpk_load(const void *src, unsigned len, const uint8_t build_id[16], 
     }
 
     unsigned size = g.image_size;
-    unsigned nblock = zpk_word(h + 36);
-    unsigned nhook = zpk_word(h + 44);
+    unsigned nblock = zpk_word(h + ZPK_NBLOCK_OFFSET);
+    unsigned nhook = zpk_word(h + ZPK_NHOOK_OFFSET);
     unsigned backed = len - g.body_offset;
     const uint8_t *body = h + g.body_offset;
 
@@ -176,7 +177,7 @@ zoib_result zpk_load(const void *src, unsigned len, const uint8_t build_id[16], 
 
     /* The final import words must be aligned, writable, and zero-filled.
      * Their size is bounded by the validated interface count. */
-    unsigned import_bytes = 4 * zpk_u16(h + 62);
+    unsigned import_bytes = 4 * zpk_u16(h + ZPK_REQUIRES_OFFSET);
     unsigned imports = size;
     if (import_bytes) {
         if (import_bytes > size - data) {
@@ -191,7 +192,8 @@ zoib_result zpk_load(const void *src, unsigned len, const uint8_t build_id[16], 
     const uint8_t *fixups = r;
     const uint8_t *hooks = body - nhook * ZPK_HOOK_SIZE;
 
-    if (!valid_entry(zpk_word(h + 72), text) || !valid_entry(zpk_word(h + 76), text) ||
+    if (!valid_entry(zpk_word(h + ZPK_INIT_OFFSET), text) ||
+        !valid_entry(zpk_word(h + ZPK_RETIRE_OFFSET), text) ||
         !valid_exports(h, text, data, imports, fixups, hooks)) {
         return ZOIB_EBADMSG;
     }

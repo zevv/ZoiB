@@ -195,7 +195,7 @@ TEST wrong_argument_lengths_are_invalid(void)
     ASSERT_RC(ZOIB_EINVAL, send(ZSD_DATA, a, 6));
     ASSERT_RC(ZOIB_EINVAL, send(ZSD_DATA, a, 6 + ZSD_FRAGMENT + 1));
     ASSERT_RC(ZOIB_EINVAL, send(ZSD_OPEN_R, a, 0));
-    ASSERT_RC(ZOIB_EINVAL, send(ZSD_OPEN_X, a, ZSD_NAME_SIZE));
+    ASSERT_RC(ZOIB_EINVAL, send(ZSD_OPEN_X, a, ZNAME_SIZE));
     ASSERT_EQ(0, fake_sdfs.lists);
     ASSERT_EQ(0, fake_sdfs.files);
     PASS();
@@ -208,7 +208,7 @@ TEST names_outside_the_rule_are_invalid_up_to_63_bytes_reach_sdfs(void)
         ASSERT_RC(ZOIB_EINVAL, open_file(ZSD_OPEN_R, names[i]));
     ASSERT_RC(ZOIB_EINVAL, send(ZSD_OPEN_W, (const uint8_t *)"A\0B", 3));
     ASSERT_EQ(0, fake_sdfs.files);
-    char name[ZSD_NAME_SIZE];
+    char name[ZNAME_SIZE];
     memset(name, 'N', sizeof name - 1);
     name[sizeof name - 1] = 0;
     ASSERT_RC(ZOIB_ENOENT, open_file(ZSD_OPEN_R, name));

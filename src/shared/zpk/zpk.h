@@ -13,8 +13,6 @@
 #define ZPK_CONTRACT_HEADER 80
 #define ZPK_INTERFACE_SIZE 12
 #define ZPK_HEADER      64
-#define ZPK_SUM_OFFSET  32
-#define ZPK_NAME_OFFSET 48
 #define ZPK_NAME_SIZE   8
 #define ZPK_KIND_SIZE   8
 #define ZPK_RECORD      12
@@ -24,6 +22,27 @@
 #define ZPK_ABS32       1
 #define ZPK_LUIMM16     2
 #define ZPK_HUIMM16     3
+
+/* Byte offsets of the header fields, then of the contract that follows
+ * it. All fields are u32 except the build ID, name, kind and the two u16
+ * declaration counts. */
+#define ZPK_MAGIC_OFFSET        0
+#define ZPK_VERSION_OFFSET      4
+#define ZPK_SIZE_OFFSET         8
+#define ZPK_IMAGE_SIZE_OFFSET   12
+#define ZPK_BUILD_OFFSET        16
+#define ZPK_BUILD_SIZE          16
+#define ZPK_SUM_OFFSET          32
+#define ZPK_NBLOCK_OFFSET       36
+#define ZPK_NFIX_OFFSET         40
+#define ZPK_NHOOK_OFFSET        44
+#define ZPK_NAME_OFFSET         48
+#define ZPK_ABI_OFFSET          56
+#define ZPK_PROVIDES_OFFSET     60
+#define ZPK_REQUIRES_OFFSET     62
+#define ZPK_KIND_OFFSET         64
+#define ZPK_INIT_OFFSET         72
+#define ZPK_RETIRE_OFFSET       76
 
 /* Package names, interface names and package kinds are fixed-width fields,
  * zero padded, with no terminator when full ("SYNC_LFO"). Compare all bytes.
@@ -100,13 +119,13 @@ struct zpk_geometry {
  * the declared file size, inclusive. All arguments are required; out is
  * written only on success. The contract, records and body are not checked. */
 zoib_result zpk_parse_geometry(const void *src, unsigned available,
-                               const uint8_t build_id[16], struct zpk_geometry *out);
+                               const uint8_t build_id[ZPK_BUILD_SIZE], struct zpk_geometry *out);
 
 /* Read only the header and declared contract. available may include more
  * bytes up to total, the actual file length, not a header value. metadata
  * may be NULL; otherwise it must be disjoint from the inputs. */
 zoib_result zpk_parse_metadata(const void *prefix, unsigned available, unsigned total,
-                               const uint8_t build_id[16], struct zpk_metadata *metadata);
+                               const uint8_t build_id[ZPK_BUILD_SIZE], struct zpk_metadata *metadata);
 
 static inline uint32_t zpk_word(const uint8_t *p)
 {
@@ -129,12 +148,12 @@ static inline void zpk_interface_at(const uint8_t *interfaces, unsigned index, s
 static inline void zpk_read_contract(const uint8_t *file, struct zpk_contract *out)
 {
     for (unsigned i = 0; i < ZPK_KIND_SIZE; ++i) {
-        out->kind.text[i] = (char)file[ZPK_HEADER + i];
+        out->kind.text[i] = (char)file[ZPK_KIND_OFFSET + i];
     }
-    out->init = zpk_word(file + 72);
-    out->retire = zpk_word(file + 76);
+    out->init = zpk_word(file + ZPK_INIT_OFFSET);
+    out->retire = zpk_word(file + ZPK_RETIRE_OFFSET);
     out->interfaces = file + ZPK_CONTRACT_HEADER;
-    uint32_t counts = zpk_word(file + 60);
+    uint32_t counts = zpk_word(file + ZPK_PROVIDES_OFFSET); /* both u16 counts */
     out->provides = (uint16_t)counts;
     out->requires = (uint16_t)(counts >> 16);
 }

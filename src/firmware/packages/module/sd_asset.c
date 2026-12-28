@@ -20,7 +20,7 @@ static struct {
     zinst_t *owner;
     volatile int *status;
     int valid;
-    char name[ZSD_FS_NAME_SIZE]; /* empty for an invalid reference */
+    char name[ZNAME_SIZE]; /* empty for an invalid reference */
     void *buffer;
     unsigned bytes;
     zoib_result error;
@@ -63,12 +63,12 @@ const char *asset_label(int instance, int index, int value)
 /* ZBASE keeps the reference. An invalid one gives the empty name. */
 static void file_name(char *out)
 {
-    if (asset_api->name(job.owner, out, ZSD_FS_NAME_SIZE) != ZOIB_OK) *out = 0;
+    if (asset_api->name(job.owner, out, ZNAME_SIZE) != ZOIB_OK) *out = 0;
 }
 
 static int current(void)
 {
-    char name[ZSD_FS_NAME_SIZE];
+    char name[ZNAME_SIZE];
     if (!job.owner || !job.valid) return 0;
     file_name(name);
     for (unsigned i = 0; name[i] == job.name[i]; ++i)

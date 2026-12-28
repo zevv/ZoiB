@@ -23,6 +23,7 @@ enum op {
 #define ZPM_OBSERVE_DSP 1 /* optional request byte: append meter u16 and block cycles u32 */
 /* Type codes are u16le; sizes below exclude labels and optional fields. */
 #define ZPM_TYPE_SIZE 3u
+#define ZPM_OPTIONS 8u /* option bytes in node and EDIT records */
 #define ZPM_NODE_SIZE 18u /* includes node tag */
 #define ZPM_EDIT_CODE_OFFSET 11u /* relative to arguments after the EDIT opcode */
 #define ZPM_EDIT_SIZE 22u /* optional trailing colour u8 or CONNECT strength u16 */

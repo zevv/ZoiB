@@ -283,10 +283,10 @@ TEST list_first_counts_listed_files(void)
 
 TEST list_rejects_long_suffix(void)
 {
-    char suffix[ZSD_FS_NAME_SIZE + 1];
+    char suffix[ZNAME_SIZE + 1];
     zsd_fs_entry out[1];
-    memset(suffix, 'Z', ZSD_FS_NAME_SIZE);
-    suffix[ZSD_FS_NAME_SIZE] = 0;
+    memset(suffix, 'Z', ZNAME_SIZE);
+    suffix[ZNAME_SIZE] = 0;
     CHECK_CALL(warm());
     ASSERT_RC(ZOIB_EINVAL, zsd_fs_list(&midi, suffix, 0, out, 1));
     PASS();
@@ -341,13 +341,13 @@ TEST read_of_dotdot_is_invalid(void)
 
 TEST read_name_limit_is_63_bytes(void)
 {
-    char name[ZSD_FS_NAME_SIZE + 1];
-    memset(name, 'N', ZSD_FS_NAME_SIZE);
-    name[ZSD_FS_NAME_SIZE] = 0;
+    char name[ZNAME_SIZE + 1];
+    memset(name, 'N', ZNAME_SIZE);
+    name[ZNAME_SIZE] = 0;
     CHECK_CALL(warm());
     long_dir();
     ASSERT_RC(ZOIB_ELIMIT, zsd_fs_open(&midi, name, ZSD_FS_READ));
-    name[ZSD_FS_NAME_SIZE - 1] = 0;
+    name[ZNAME_SIZE - 1] = 0;
     ASSERT_RC(ZOIB_OK, zsd_fs_open(&midi, name, ZSD_FS_READ));
     ASSERT_RC(ZOIB_ENOENT, run(&midi, NULL));
     ASSERT_EQ(1, opens);
@@ -444,9 +444,9 @@ TEST long_truncate_of_absent_name_creates(void)
 
 TEST long_create_of_63_bytes_takes_6_slots(void)
 {
-    char name[ZSD_FS_NAME_SIZE];
-    memset(name, 'N', ZSD_FS_NAME_SIZE - 1);
-    name[ZSD_FS_NAME_SIZE - 1] = 0;
+    char name[ZNAME_SIZE];
+    memset(name, 'N', ZNAME_SIZE - 1);
+    name[ZNAME_SIZE - 1] = 0;
     fill(0, 10);
     CHECK_CALL(create(name, ZSD_FS_CREATE, ZOIB_OK));
     CHECK_CALL(created_at(name, 2, 15));

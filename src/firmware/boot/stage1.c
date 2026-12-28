@@ -73,7 +73,7 @@ static zoib_result plan_package(struct sd_boot *boot, struct zgraph_node *node)
     stage = ZOIB_DETAIL_METADATA;
     /* Geometry doesn't take an actual size. Reject a mismatch before its
      * build check, in the same order as metadata parsing. */
-    if (len != sizeof header || zpk_word(header + 8) != file->size) {
+    if (len != sizeof header || zpk_word(header + ZPK_SIZE_OFFSET) != file->size) {
         result = ZOIB_EBADMSG;
         goto reject;
     }
@@ -85,8 +85,9 @@ static zoib_result plan_package(struct sd_boot *boot, struct zgraph_node *node)
     }
 
     /* The prefix and slot counts are derived from u16 declarations, so
-     * their sum fits unsigned. Commit the reservation only for a valid prefix. */
-    unsigned bytes = geometry.records_offset + 4 * (zpk_word(header + 60) >> 16);
+     * their sum fits unsigned. Commit the reservation only for a valid prefix.
+     * The requires count is the high half of the word at the provides count. */
+    unsigned bytes = geometry.records_offset + 4 * (zpk_word(header + ZPK_PROVIDES_OFFSET) >> 16);
     address_t high = boot->high;
     uint8_t *prefix = plan_reserve(&high, bytes);
     if (!prefix) {

@@ -68,7 +68,7 @@ static void print_module(const struct topology *g, const struct zoib_node *m)
     printf("module @%u %u:%u %u ", m->id, m->page, m->key, (unsigned)m->code);
     print_label(m->name.text);
     printf(" color %u options", m->color);
-    for (unsigned j = 0; j < 8; ++j) {
+    for (unsigned j = 0; j < ZOIB_OPTIONS; ++j) {
         printf(" %u", m->options[j]);
     }
     putchar('\n');
@@ -129,7 +129,8 @@ static void modules(const struct topology *old, const struct topology *now)
     for (size_t i = 0; i < now->count; ++i) {
         const struct zoib_node *m = now->nodes + i, *prev = node(old, m->id);
         if (!prev || prev->page != m->page || prev->key != m->key || prev->color != m->color ||
-            prev->code != m->code || strcmp(prev->name.text, m->name.text) || memcmp(prev->options, m->options, 8)) {
+            prev->code != m->code || strcmp(prev->name.text, m->name.text) ||
+            memcmp(prev->options, m->options, sizeof m->options)) {
             print_module(now, m);
         }
     }

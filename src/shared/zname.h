@@ -1,10 +1,14 @@
 /* Names that ZoiB reads from /ZOIB: the stock display name of an entry,
  * the VFAT long name where one exists. Firmware and host use the same rule.
- * Writes take the same names; boot/fs.c adds the rules of stock create. */
+ * Writes take the same names; boot/fs.c adds the rules of stock create.
+ * Files of /ZOIB and SDMIDI transfers share one size limit. */
 #ifndef ZNAME_H
 #define ZNAME_H
 
-enum { ZNAME_SIZE = 64 };   /* 63 bytes and the NUL */
+enum {
+    ZNAME_SIZE = 64,                    /* 63 bytes and the NUL */
+    ZFILE_MAX_SIZE = 16 * 1024 * 1024   /* largest file ZoiB reads or writes */
+};
 
 static inline char zname_upper(char c)
 {

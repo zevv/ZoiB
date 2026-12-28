@@ -10,9 +10,8 @@ ZOIB_QUALITY(ZOIB_BAD);
 const struct zoib_MIDI_v2 *zsd_midi ZOIB_IMPORTS;
 const struct zoib_SDFS_v2 *zsd_fs ZOIB_IMPORTS;
 
-ZOIB_ASSERT(ZSD_NAME_SIZE == ZSD_FS_NAME_SIZE && ZSD_MAX_SIZE == ZSD_FS_MAX_SIZE, zsd_fs_limits);
 ZOIB_ASSERT(2 + 6 + ZSD_FRAGMENT <= ZL_MAX_PAYLOAD, zsd_data_request_fit);
-ZOIB_ASSERT(ZSD_LIST_HEADER + 5 + ZSD_NAME_SIZE - 1 <= ZL_MAX_PAYLOAD, zsd_list_record_fit);
+ZOIB_ASSERT(ZSD_LIST_HEADER + 5 + ZNAME_SIZE - 1 <= ZL_MAX_PAYLOAD, zsd_list_record_fit);
 ZOIB_ASSERT(ZSD_PAGE < 256, zsd_list_count_fit);
 
 enum phase {
@@ -50,7 +49,7 @@ static struct state {
     uint8_t writable;
     uint8_t write_failed;
 
-    char name[ZSD_FS_NAME_SIZE];
+    char name[ZNAME_SIZE];
     zsd_fs_entry entries[ZSD_PAGE];
 } s = { 0 };
 
@@ -176,7 +175,7 @@ static zoib_result poll(uint8_t *p, unsigned *reply_length)
     switch (phase) {
     case OPENING_R:
     case OPENING_WRITE:
-        if (value > ZSD_FS_MAX_SIZE || (phase == OPENING_WRITE && value)) {
+        if (value > ZFILE_MAX_SIZE || (phase == OPENING_WRITE && value)) {
             s.phase = DEAD;
             return ZOIB_EIO;
         }
@@ -284,7 +283,7 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
     case ZSD_OPEN_R:
     case ZSD_OPEN_X:
     case ZSD_OPEN_W:
-        if (!len || len >= ZSD_FS_NAME_SIZE) {
+        if (!len || len >= ZNAME_SIZE) {
             return ZOIB_EINVAL;
         }
         break;
@@ -423,7 +422,7 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
         if (s.write_failed) {
             return ZOIB_ESTALE;
         }
-        if (raw > ZSD_FS_MAX_SIZE - s.position) {
+        if (raw > ZFILE_MAX_SIZE - s.position) {
             return ZOIB_ELIMIT;
         }
 

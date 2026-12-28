@@ -54,7 +54,7 @@ const char *zasset_label(const zinst_t *inst, int index, int value);
 void zasset_codec(zinst_t *inst, void **buf, unsigned *size, int save);
 
 /* The current file of a bound instance, NUL-terminated. size at least
- * ZSD_FS_NAME_SIZE (zfs.h). ZOIB_ENOENT if unbound, ZOIB_EOPTIONS for an
+ * ZNAME_SIZE (zname.h). ZOIB_ENOENT if unbound, ZOIB_EOPTIONS for an
  * invalid stored reference, ZOIB_EINVAL for a short buffer. out is
  * written only on success. */
 zoib_result zasset_name(const zinst_t *inst, char *out, unsigned size);

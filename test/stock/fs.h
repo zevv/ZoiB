@@ -30,7 +30,7 @@ static struct fw_dir dir = { .cluster = 2 };
 static struct fw_file file;   /* stock create */
 static struct fw_file rfile;  /* stock open */
 static int init, mounts, unmounts, writes, fail_mount;
-static char created[ZSD_FS_NAME_SIZE];
+static char created[ZNAME_SIZE];
 static unsigned creates, skew; /* skew: added to the slot that create returns */
 /* What the stock parser lists: the display name and the short slot, as a
  * slot number from the start of /ZOIB. */

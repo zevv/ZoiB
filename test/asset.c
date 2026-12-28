@@ -79,7 +79,7 @@ static unsigned save_bytes(codec_fn *codec, zinst_t *i, uint8_t *out)
 
 static enum greatest_test_res name_is(zinst_t *i, const char *want)
 {
-    char name[ZSD_FS_NAME_SIZE];
+    char name[ZNAME_SIZE];
     ASSERT_RC(ZOIB_OK, zasset_name(i, name, sizeof name));
     ASSERT_STR_EQ(want, name);
     PASS();
@@ -405,7 +405,7 @@ TEST codec_load_of_an_empty_name_is_the_default(void)
 TEST codec_load_of_another_size(void)
 {
     uint8_t bytes[200] = { 1, 'A', '.', 'Z', 'I', 'R' };
-    char name[ZSD_FS_NAME_SIZE];
+    char name[ZNAME_SIZE];
     ASSERT_RC(ZOIB_OK, zasset_bind(&inst, &ir, changed));
     load_bytes(&inst, bytes, 6);
     CHECK_CALL(name_is(&inst, "A.ZIR"));
@@ -445,7 +445,7 @@ TEST long_name_round_trip(void)
  * save writes it back unchanged. */
 static enum greatest_test_res invalid_record(const uint8_t *record)
 {
-    char name[ZSD_FS_NAME_SIZE] = "x";
+    char name[ZNAME_SIZE] = "x";
     uint8_t out[128];
     ASSERT_RC(ZOIB_OK, zasset_bind(&inst, &ir, changed));
     load_bytes(&inst, record, ZASSET_RECORD_SIZE);
@@ -516,7 +516,7 @@ TEST unknown_module_keeps_its_record(void)
 
 TEST name_needs_binding_and_room(void)
 {
-    char name[ZSD_FS_NAME_SIZE];
+    char name[ZNAME_SIZE];
     ASSERT_RC(ZOIB_ENOENT, zasset_name(&inst, name, sizeof name));
     ASSERT_RC(ZOIB_OK, zasset_bind(&inst, &ir, changed));
     ASSERT_RC(ZOIB_EINVAL, zasset_name(&inst, name, sizeof name - 1));

@@ -8,6 +8,7 @@
 
 #define ZPATCH_WORDS 8192u
 #define ZPATCH_MIN 8u
+#define ZPATCH_OPTIONS 8 /* option bytes in a module instance */
 
 /* Locations, not handles. A knob has one endpoint; a cable is directed. */
 struct zpatch_port { uint8_t page, key, jack; }; /* module key, file jack */
@@ -45,13 +46,13 @@ struct zpatch_type {
     uint16_t code;
     uint8_t count;
     const char *name;
-    struct zpatch_option options[8];
+    struct zpatch_option options[ZPATCH_OPTIONS];
 };
 typedef zoib_result (*zpatch_catalog)(const struct zpatch_type *, void *);
 struct zpatch_node {
     unsigned id; /* instance lifetime, not a memory address or a file ID */
     uint16_t code;
-    uint8_t page, key, color, options[8];
+    uint8_t page, key, color, options[ZPATCH_OPTIONS];
     const char *name;
 };
 struct zpatch_visitor {
@@ -66,7 +67,7 @@ struct zpatch_edit {
     enum zpatch_operation op;
     struct zpatch_port first, second;
     uint16_t code; /* INSERT only */
-    uint8_t mask, options[8]; /* mask selects options to change */
+    uint8_t mask, options[ZPATCH_OPTIONS]; /* mask selects options to change */
     uint8_t color; /* INSERT/CONFIGURE: 1..15, zero keeps panel/current colour */
     uint16_t strength; /* CONNECT: centidB + 10000, including zero */
 };

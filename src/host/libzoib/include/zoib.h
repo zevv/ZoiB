@@ -347,12 +347,13 @@ ZOIB_API zoib_result zoib_patch_params(zoib_patch *, zoib_param_fn, void *);
  * the number of values. Values are zero based. Only named options have
  * choices[0..count). Numeric options may have 256 values and no labels. */
 #define ZOIB_CUSTOM_TYPE 0x100u
+#define ZOIB_OPTIONS 8 /* option bytes in a module */
 struct zoib_option { zoib_string name; unsigned count; int named; zoib_string choices[16]; };
 struct zoib_type {
     zoib_string name;
     uint16_t code;
     uint8_t count;
-    struct zoib_option options[8];
+    struct zoib_option options[ZOIB_OPTIONS];
 };
 typedef zoib_result (*zoib_type_fn)(void *, const struct zoib_type *);
 ZOIB_API zoib_result zoib_patch_types(zoib_patch *, zoib_type_fn, void *);
@@ -364,7 +365,7 @@ struct zoib_node {
     zoib_string name;
     uint32_t id; /* instance lifetime only */
     uint16_t code;
-    uint8_t page, key, color, options[8];
+    uint8_t page, key, color, options[ZOIB_OPTIONS];
 };
 struct zoib_jack {
     zoib_string name;
@@ -418,7 +419,7 @@ struct zoib_edit {
     int operation;
     struct zoib_port first, second;
     uint16_t code; /* INSERT only */
-    uint8_t mask, options[8];
+    uint8_t mask, options[ZOIB_OPTIONS];
     uint8_t color; /* INSERT/CONFIGURE: 1..15, zero keeps panel/current colour */
 };
 ZOIB_API zoib_result zoib_patch_edit(zoib_patch *, const struct zoib_edit *);

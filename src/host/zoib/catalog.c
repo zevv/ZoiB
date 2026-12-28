@@ -101,9 +101,9 @@ unsigned class_color(const struct zoib_type *t)
     }
 }
 
-static int enabled(const struct port_spec *j, const uint8_t opts[8])
+static int enabled(const struct port_spec *j, const uint8_t opts[ZOIB_OPTIONS])
 {
-    for (unsigned i = 0; i < 8; ++i)
+    for (unsigned i = 0; i < ZOIB_OPTIONS; ++i)
         if (j->when[i] && (opts[i] >= 64 || !(j->when[i] >> opts[i] & 1))) return 0;
     return 1;
 }
@@ -115,7 +115,7 @@ enum curve { RAW, TEMPO, PITCH, CUTOFF, FILTER, LFO, LINEAR_LFO, TIME, LINEAR_TI
              DRIVE_OUT, TILT, DELAY_LINE, ECHO, HALL_DECAY, HALL_LPF, INTERVAL,
              KEY, BASIC_SCALE, EXTENDED_SCALE };
 
-static enum curve curve(uint16_t code, unsigned jack, const uint8_t opts[8])
+static enum curve curve(uint16_t code, unsigned jack, const uint8_t opts[ZOIB_OPTIONS])
 {
     switch (code) {
     case 0: return jack == 1 ? CUTOFF : jack == 2 ? RESONANCE : RAW;
@@ -180,7 +180,7 @@ static const char *units(enum curve c)
 
 unsigned preview(const struct module_spec *s, const struct zoib_edit *edit, int print)
 {
-    uint8_t opts[8] = {0};
+    uint8_t opts[ZOIB_OPTIONS] = {0};
     for (unsigned i = 0; i < s->count; ++i) {
         const struct option_spec *o = s->options + i;
         opts[i] = edit->mask & (1u << i) ? edit->options[i] : o->initial;

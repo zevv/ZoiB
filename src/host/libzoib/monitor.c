@@ -245,7 +245,7 @@ static zoib_result inspect(const struct zoib_blob *blob, struct plan *plan)
     const uint8_t *p = blob->bytes;
     unsigned n = (unsigned)blob->size;
     struct zpk_metadata m;
-    zoib_result rv = zpk_parse_metadata(p, n, n, p + 16, &m);
+    zoib_result rv = zpk_parse_metadata(p, n, n, p + ZPK_BUILD_OFFSET, &m);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -261,7 +261,7 @@ static zoib_result inspect(const struct zoib_blob *blob, struct plan *plan)
     struct zoib_package_info *info = &plan->info;
     to_string(&info->name, m.name.text, sizeof m.name.text);
     to_string(&info->kind, m.contract.kind.text, sizeof m.contract.kind.text);
-    memcpy(info->build_id, p + 16, sizeof info->build_id);
+    memcpy(info->build_id, p + ZPK_BUILD_OFFSET, sizeof info->build_id);
     info->size = n;
     info->image_size = m.image_size;
     info->checksum = m.checksum;

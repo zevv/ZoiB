@@ -16,7 +16,7 @@ enum { MAX_LISTED = 128, ROW = 20, WORD = 16, SUFFIX = 5, NOTICE = 40 };
 enum { RECORD_VERSION = 1 };
 struct record {
     uint8_t version;
-    char name[ZSD_FS_NAME_SIZE];    /* NUL-terminated, NUL-padded */
+    char name[ZNAME_SIZE]; /* NUL-terminated, NUL-padded */
     uint8_t pad[3];
 };
 ZOIB_ASSERT(sizeof(struct record) == ZASSET_RECORD_SIZE, asset_record_size);
@@ -42,7 +42,7 @@ static struct {
     zinst_t *inst;              /* 0 once the instance is freed */
     zasset_changed changed;
     uint8_t opts[ZOIA_NOPTS];
-    char current[ZSD_FS_NAME_SIZE]; /* the file at open, for the cursor */
+    char current[ZNAME_SIZE];   /* the file at open, for the cursor */
     struct scan *scan;
     int count, pending, cancelled;
     int scanning;               /* the scan item is armed or SDFS borrows files */
@@ -100,7 +100,7 @@ static void set_file(struct binding *b, const char *name)
 zoib_result zasset_bind(zinst_t *inst, const struct zasset_type *type, zasset_changed changed)
 {
     if (!inst || !type || !changed || !type->busy || !fits(type->title, WORD) ||
-        !fits(type->suffix, SUFFIX) || !fits(type->def, ZSD_FS_NAME_SIZE) || !fits(type->plural, WORD))
+        !fits(type->suffix, SUFFIX) || !fits(type->def, ZNAME_SIZE) || !fits(type->plural, WORD))
         return ZOIB_EINVAL;
     struct binding *b = find(inst);
     if (!b) {
@@ -132,7 +132,7 @@ void zasset_release(zinst_t *inst)
 zoib_result zasset_name(const zinst_t *inst, char *out, unsigned size)
 {
     const struct binding *b = find(inst);
-    if (!out || size < ZSD_FS_NAME_SIZE) return ZOIB_EINVAL;
+    if (!out || size < ZNAME_SIZE) return ZOIB_EINVAL;
     if (!b) return ZOIB_ENOENT;
     const char *name = file_of(b);
     if (!name) return ZOIB_EOPTIONS;

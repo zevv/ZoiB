@@ -13,7 +13,7 @@ import zoib
 import zmods
 
 from wire import (C, HEADER, DEP, RECORD, HOOK, Hook, InterfaceManifest, Interface,
-                  CONTRACT, INTERFACE, Package, parse_package, align, fits, value_bytes,
+                  CONTRACT, FIELDS, INTERFACE, Package, parse_package, align, fits, value_bytes,
                   checksum, check_base, SD_BASE, SD_LOAD_MIN, SD_END, ARENA_BYTES)
 
 FW = Path(__file__).resolve().parents[1]
@@ -99,12 +99,24 @@ def header_constants(path, prefix):
                                               path.read_text(), re.M)}
 
 
+def field_offsets(*layouts):
+    """Byte offset of each field of packed little-endian structs, end to end."""
+    at, offsets = 0, []
+    for layout in layouts:
+        for count, code in re.findall(r'(\d*)([a-zA-Z])', layout.format[1:]):
+            for field in [count + code] if code == 's' else [code] * int(count or 1):
+                offsets.append(at)
+                at += struct.calcsize('<' + field)
+    return offsets
+
+
 if (C != (header_constants(FW / 'shared/zpk/zpk.h', 'ZPK_') |
           header_constants(FW / 'firmware/zpk/load.h', 'ZPK_')) or
         (SD_BASE, SD_LOAD_MIN, SD_END, C['ALIGN']) != (zoib.BASE, zoib.LOAD_MIN, zoib.END, zoib.LOAD_ALIGN) or
-        HEADER.size != C['HEADER'] or RECORD.size != C['RECORD'] or HOOK.size != C['HOOK_SIZE'] or C['SUM_OFFSET'] != 32 or
+        HEADER.size != C['HEADER'] or RECORD.size != C['RECORD'] or HOOK.size != C['HOOK_SIZE'] or
         HEADER.size + CONTRACT.size != C['CONTRACT_HEADER'] or INTERFACE.size != C['INTERFACE_SIZE'] or
-        DEP.size != C['NAME_SIZE'] or C['NAME_OFFSET'] != 48):
+        DEP.size != C['NAME_SIZE'] or C['BUILD_SIZE'] != C['SUM_OFFSET'] - C['BUILD_OFFSET'] or
+        field_offsets(HEADER, CONTRACT) != [C[f + '_OFFSET'] for f in FIELDS]):
     raise ValueError('host and stage1 ZPK layouts differ')
 
 

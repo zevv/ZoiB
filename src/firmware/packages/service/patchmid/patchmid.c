@@ -20,6 +20,7 @@ ZOIB_ASSERT(ZPATCH_INSERT == ZPM_INSERT &&
             ZPATCH_DELETE == ZPM_DELETE && ZPATCH_MOVE == ZPM_MOVE &&
             ZPATCH_CONFIGURE == ZPM_CONFIGURE && ZPATCH_CONNECT == ZPM_CONNECT &&
             ZPATCH_DISCONNECT == ZPM_DISCONNECT, patch_wire_operations);
+ZOIB_ASSERT(ZPATCH_OPTIONS == ZPM_OPTIONS, patch_wire_options);
 
 enum phase { IDLE, DOWNLOAD, UPLOAD, ACTIVATING };
 
@@ -191,7 +192,7 @@ static zoib_result node_record(const struct zpatch_node *m, void *ctx)
     p[7] = m->page;
     p[8] = m->key;
     p[9] = m->color;
-    memcpy(p + 10, m->options, 8);
+    memcpy(p + 10, m->options, ZPM_OPTIONS);
     return ZOIB_OK;
 }
 
@@ -485,7 +486,7 @@ static zoib_result edit_graph(uint8_t *p, const uint8_t *a, unsigned len, unsign
     };
     memcpy(&edit.first, a + 5, 3);
     memcpy(&edit.second, a + 8, 3);
-    memcpy(edit.options, a + ZPM_EDIT_CODE_OFFSET + 3, 8);
+    memcpy(edit.options, a + ZPM_EDIT_CODE_OFFSET + 3, ZPM_OPTIONS);
 
     zoib_result r = start_ready();
     if (r != ZOIB_OK) {

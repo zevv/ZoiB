@@ -169,7 +169,7 @@ static zoib_result module_ok(const word *r)
         }
 
         /* Callbacks take menu indices, not file indices (sequencer, sampler). */
-        uint8_t menu[8];
+        uint8_t menu[ZOIA_NOPTS];
 
         fw_decode_opts(opts, menu, d);
 
