@@ -1,4 +1,4 @@
-/* SDMIDI v2. Requests are [version, op, args...] (at most 89 bytes).
+/* SDMIDI v3. Requests are [version, op, args...] (at most 89 bytes).
  * Check version and arguments before effects. Missing fields or invalid
  * arguments are ZOIB_EINVAL, a present wrong version is ZOIB_EVERSION even
  * without an op, and unknown op is ZOIB_ENOTSUP. Errors use the shared
@@ -8,16 +8,17 @@
 
 #include "zint.h"
 #include "zchunk.h"
+#include "zname.h"
 
 #define ZSD_SERVICE 0x31
-#define ZSD_PROTO 2
+#define ZSD_PROTO 3
 #define ZSD_DONE 0
 #define ZSD_PENDING 1
 #define ZSD_CHUNK ZTRANSFER_CHUNK
 #define ZSD_FRAGMENT ZTRANSFER_FRAGMENT
 #define ZSD_PAGE 5u
 #define ZSD_LAST_INDEX 65535u
-#define ZSD_NAME_SIZE 13u              /* 12 wire bytes plus local NUL */
+#define ZSD_NAME_SIZE 64u              /* 63 wire bytes plus local NUL (zname.h) */
 #define ZSD_MAX_SIZE (16u * 1024u * 1024u)
 
 /* OPEN_*, LIST, CLOSE, READ, COMMIT and their STATUS replies use
@@ -28,9 +29,9 @@
  * are not reused; stale IDs are ZOIB_ETICKET. Other ops return their
  * result directly without a discriminator. */
 enum zsd_op {
-    ZSD_OPEN_R      = 1,  /* name bytes -> fd:u32, file size:u32 */
-    ZSD_OPEN_X      = 2,  /* as OPEN_R; exclusive create */
-    ZSD_LIST        = 3,  /* first:u16 -> scanned:u8, complete (size:u32, len:u8, name) records */
+    ZSD_OPEN_R      = 1,  /* name bytes (zname_ok) -> fd:u32, file size:u32 */
+    ZSD_OPEN_X      = 2,  /* 8.3 name bytes (short_name_ok) -> as OPEN_R; exclusive create */
+    ZSD_LIST        = 3,  /* first:u16 -> count:u8, end:u8, count (size:u32, len:u8, name) records */
     ZSD_CLOSE       = 4,  /* fd:u32 -> empty result */
     ZSD_SEEK        = 5,  /* fd:u32, offset:u32 -> empty ACK */
     ZSD_READ        = 6,  /* fd:u32, offset:u32, len:u16 -> transfer:u32, len:u16, Adler:u32 */
@@ -39,17 +40,23 @@ enum zsd_op {
     ZSD_DATA        = 9,  /* transfer:u32, offset:u16, 1..ZSD_FRAGMENT bytes -> empty ACK */
     ZSD_COMMIT      = 10, /* transfer:u32 -> committed raw len:u16 */
     ZSD_STATUS      = 11, /* ticket:u32 -> pending or completed operation result */
-    ZSD_OPEN_W      = 12, /* as OPEN_R; create or truncate */
+    ZSD_OPEN_W      = 12, /* as OPEN_X; create or truncate */
 };
 
-/* A strict subset of ASCII 8.3, no FAT alias/escape/wildcard spellings.
- * Writes uppercase bytes without a terminating NUL. */
-static inline int name_ok(const uint8_t *p, unsigned n, char *out)
+/* LIST returns the files from index first while their records fit one
+ * reply, at least one unless none is left. end is 1 when no file follows
+ * the last record. The next page starts at first + count. */
+#define ZSD_LIST_HEADER 3u            /* DONE, count, end */
+
+/* Names for create and write: a strict subset of ASCII 8.3, no FAT
+ * alias/escape/wildcard spellings. Writes uppercase bytes without a
+ * terminating NUL. */
+static inline int short_name_ok(const uint8_t *p, unsigned n, char *out)
 {
     unsigned part = 0;
     unsigned limit = 8;
 
-    if (!n || n >= ZSD_NAME_SIZE) {
+    if (!n || n > 12) {
         return 0;
     }
 

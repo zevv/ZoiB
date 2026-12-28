@@ -1,11 +1,16 @@
 /* Bind ZBASE's registries and export its package interfaces. */
 
 #include "zbase_private.h"
+#include "zasset_api.h"
+#include "zfs.h"
 #include "zpackage.h"
+#include "zsched.h"
 
 ZOIB_QUALITY(ZOIB_GOOD);
 
 struct zreg zmod_registry;      /* zero-filled by the package loader */
+const struct zoib_SCHED_v1 *zasset_sched ZOIB_IMPORTS;
+const struct zoib_SDFS_v2 *zasset_fs ZOIB_IMPORTS;
 
 zoib_result zoib_init(const void *previous)
 {
@@ -28,6 +33,7 @@ struct {
     struct zoib_ZTIME_v2 time;
     struct zoib_ZLOOKUP_v3 lookup;
     struct zoib_ZCLOCK_v2 clock;
+    struct zoib_ASSET_v2 asset;
 } zoib_exports ZOIB_EXPORTS = {
     .zmod = {
         .register_module = zmod_register,
@@ -51,5 +57,14 @@ struct {
         .enter = zmod_time_enter,
         .publish = zmod_time_publish,
         .read = zmod_time_read,
+    },
+    .asset = {
+        .bind = zasset_bind,
+        .special = zasset_special,
+        .pick = zasset_pick,
+        .label = zasset_label,
+        .codec = zasset_codec,
+        .name = zasset_name,
+        .browsing = zasset_browsing,
     },
 };

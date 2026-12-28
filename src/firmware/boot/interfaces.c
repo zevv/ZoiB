@@ -14,7 +14,7 @@ const struct zoib_provider zoib_builtins[] = {
         .table = &zoib_exports.sched,
     },
     {
-        .id = { .name = "SDFS", .version = 1,
+        .id = { .name = "SDFS", .version = 2,
                 .slots = sizeof zoib_exports.fs / sizeof(void (*)(void)) },
         .table = &zoib_exports.fs,
     },

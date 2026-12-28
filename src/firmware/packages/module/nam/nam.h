@@ -74,8 +74,4 @@ static inline struct nam_file *nam_storage(struct nam_state *s)
     return (struct nam_file *)(s+1);
 }
 
-typedef void (*nam_done)(const uint8_t *opts);
-int nam_special(zinst_t *inst, int index);
-void nam_pick(zinst_t *inst, int index, nam_done done);
-const char *nam_label(int instance, int index, int value);
 #endif

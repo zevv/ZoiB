@@ -100,6 +100,7 @@ fw_inst_preview                0x00080c34  void @(uint8_t *opts, const zdesc_t *
 fw_edit_active                 0x00040854  int @(void)
 fw_edit_commit                 0x00040c3c  void @(void)
 fw_edit_draw                   0x00035370  void @(void)
+fw_edit_leave                  0x000351e8  void @(void)
 fw_patch_load_module           0x000402e4  unsigned @(zinst_t **, unsigned *, uint8_t *)
 fw_graph_tick                  0x0002d510  void @(void)
 fw_load_state                  0x01128938  volatile unsigned @

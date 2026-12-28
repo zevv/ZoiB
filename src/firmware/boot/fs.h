@@ -2,7 +2,7 @@
 #define ZOIB_RUNTIME_FS_H
 #include "zfs.h"
 
-zoib_result zsd_fs_list(const void *, unsigned, zsd_fs_entry *, unsigned);
+zoib_result zsd_fs_list(const void *, const char *, unsigned, zsd_fs_entry *, unsigned);
 zoib_result zsd_fs_open(const void *, const char *, zsd_fs_mode);
 zoib_result zsd_fs_read(const void *, unsigned, void *, unsigned);
 zoib_result zsd_fs_write(const void *, const void *, unsigned);

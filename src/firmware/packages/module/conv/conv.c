@@ -102,4 +102,4 @@ static const struct zmod_spec conv = {
     .callbacks = { .init = room_init, .process = room_process, .free = room_free },
 };
 
-ZMOD_REGISTER_EDITOR(conv, room_label, room_special, room_pick);
+ZASSET_REGISTER(conv);

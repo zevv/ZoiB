@@ -2,7 +2,6 @@
  * buffer; the instance owns only the DSP state. A new owner can attach
  * while we drain a previous transfer, even at the same instance address. */
 #include "zasset.h"
-#include "zstem.h"
 #include "zoia.h"
 #include "zfs.h"
 #include "zmod.h"
@@ -10,8 +9,8 @@
 #include "zsched.h"
 
 const struct zoib_SCHED_v1 *asset_sched ZOIB_IMPORTS;
-const struct zoib_SDFS_v1 *asset_fs ZOIB_IMPORTS;
-ZOIB_ASSERT(1 + ZSTEM_BYTES == ZMOD_ID_BYTE, asset_option_layout);
+const struct zoib_SDFS_v2 *asset_fs ZOIB_IMPORTS;
+const struct zoib_ASSET_v2 *asset_api ZOIB_IMPORTS;
 
 enum phase { IDLE, WATCH, OPEN, WAIT_OPEN, READ, WAIT_READ, CLOSE, WAIT_CLOSE, BUILD, STOPPED };
 static void advance(struct zsched_work *work);
@@ -21,31 +20,60 @@ static struct {
     zinst_t *owner;
     volatile int *status;
     int valid;
-    uint8_t key[ZSTEM_BYTES];
-    char name[ZSD_FS_NAME_SIZE];
+    char name[ZSD_FS_NAME_SIZE]; /* empty for an invalid reference */
     void *buffer;
     unsigned bytes;
     zoib_result error;
     uint64_t deadline;
 } job;
 
-int asset_can_pick(void)
+int asset_busy(void)
 {
-    return job.phase == WATCH || job.phase == IDLE;
+    return job.phase != WATCH && job.phase != IDLE;
 }
 
-void asset_selected(void)
+static void selected(zinst_t *inst)
 {
+    (void)inst;
     /* Allow an explicit retry of the same file, never a polling retry loop. */
     if (job.phase == WATCH && *job.status < 0) job.valid = 0;
 }
 
+int asset_special(zinst_t *inst, int index)
+{
+    return asset_api->special(inst, index);
+}
+
+void asset_pick(zinst_t *inst, int index, zasset_done done)
+{
+    asset_api->pick(inst, index, done);
+}
+
+void asset_codec(zinst_t *inst, void **buf, unsigned *size, int save)
+{
+    asset_api->codec(inst, buf, size, save);
+}
+
+const char *asset_label(int instance, int index, int value)
+{
+    /* 0x352a8 passes the edited instance in R0. */
+    return asset_api->label((const zinst_t *)(uintptr_t)instance, index, value);
+}
+
+/* ZBASE keeps the reference. An invalid one gives the empty name. */
+static void file_name(char *out)
+{
+    if (asset_api->name(job.owner, out, ZSD_FS_NAME_SIZE) != ZOIB_OK) *out = 0;
+}
+
 static int current(void)
 {
+    char name[ZSD_FS_NAME_SIZE];
     if (!job.owner || !job.valid) return 0;
-    for (unsigned i = 0; i < ZSTEM_BYTES; ++i)
-        if (job.key[i] != job.owner->opt[1+i]) return 0;
-    return 1;
+    file_name(name);
+    for (unsigned i = 0; name[i] == job.name[i]; ++i)
+        if (!name[i]) return 1;
+    return 0;
 }
 
 static void drop_file(void)
@@ -138,13 +166,13 @@ static void advance(struct zsched_work *item)
     switch (job.phase) {
     case WATCH:
         /* Follow the surviving instance's options, including editor Back. */
-        if (asset_format.browsing() || current()) break;
-        memcpy(job.key, job.owner->opt+1, sizeof job.key);
+        if (asset_api->browsing() || current()) break;
+        file_name(job.name);
         job.valid = 1;
         job.error = ZOIB_OK;
         *job.status = READING;
         if (asset_format.reset) asset_format.reset(job.owner);
-        if (!asset_format.filename(job.key, job.name)) finish(ZOIB_EOPTIONS);
+        if (!job.name[0]) finish(ZOIB_EOPTIONS);
         else enter(OPEN);
         break;
     case OPEN:
@@ -186,6 +214,8 @@ static void advance(struct zsched_work *item)
 
 zoib_result asset_attach(zinst_t *inst, volatile int *status)
 {
+    zoib_result bound = asset_api->bind(inst, &asset_format.type, selected);
+    if (bound != ZOIB_OK) return bound;
     if (job.phase == STOPPED) return ZOIB_EQUARANTINED;
     if (job.owner) return ZOIB_EBUSY;
     if (!status) return ZOIB_EINVAL;

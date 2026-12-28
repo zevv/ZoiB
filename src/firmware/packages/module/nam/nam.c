@@ -69,4 +69,4 @@ static const struct zmod_spec nam = {
     ),
     .callbacks = { .init = init, .process = process, .free = drop }
 };
-ZMOD_REGISTER_EDITOR(nam, nam_label, nam_special, nam_pick);
+ZASSET_REGISTER(nam);

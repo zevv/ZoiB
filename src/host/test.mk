@@ -45,6 +45,7 @@ $(eval $(call host-test,clock,../test/clock.c,-std=c11 -Ihost/libzoib/include,$(
 $(eval $(call host-test,graph,../test/graph.c host/libzoib/patch/graph.c,-std=c11 -Ihost/libzoib -Ihost/libzoib/include -Ihost/libzoib/patch,))
 $(eval $(call host-test,ir,../test/ir.c host/libzoib/ir.c,-std=c11 -Ihost/libzoib -Ihost/libzoib/include,-lm))
 $(eval $(call host-test,sd,../test/sd.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/native,))
+$(eval $(call host-test,asset,../test/asset.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/lib -Ifirmware/native,))
 $(eval $(call host-test,reset,../test/reset.c host/libzoib/session.c host/libzoib/monitor.c shared/wire/zlink.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/native -Ihost/libzoib/include -Ihost/libzoib -ffunction-sections,$(TEST_GC)))
 $(eval $(call host-test,iq,../test/iq.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/native,$(TEST_ZHOST) -lm))
 $(eval $(call host-test,conv,../test/conv.c ../test/conv-cache.c,-std=c11 -DZOIB_HOST -Ifirmware/include -Ifirmware/lib -Ifirmware/native -Ifirmware/packages/module/conv,-lm,../test/conv.c:-fsanitize=thread))

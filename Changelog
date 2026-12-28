@@ -7,6 +7,8 @@
 - chg: IR convolution perf improvements, requires compile first
 - new: moved dpy rendering and compilation from cli into libzoib
 - fix: SD card browsers handle hot plugging
+- chg: improved storage of asset file names in patches
+- chg: unified file picker over modules
 
 # 2026-12-24: v2.4.0
 

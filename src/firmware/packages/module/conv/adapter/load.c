@@ -2,7 +2,6 @@
  * lifetime, not the editor's temporary instance or the audio interrupt.
  * The engine reads the taps in place: the file is borrowed until release. */
 #include "room.h"
-#include "file.h"
 
 enum { CRC_STEP = 8192 };
 static struct {
@@ -55,7 +54,8 @@ static zoib_result step(zinst_t *inst, int *done)
 static void release(void) { memset(&load, 0, sizeof load); }
 
 const struct asset_format asset_format = {
-    .browsing = room_browsing, .filename = room_filename, .accept = accept,
+    .type = { .title = "IR", .suffix = ".ZIR", .def = "ROOM.ZIR", .plural = "IRs", .busy = asset_busy },
+    .accept = accept,
     .reset = reset, .begin = begin, .step = step, .release = release
 };
 

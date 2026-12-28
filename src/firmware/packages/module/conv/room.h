@@ -18,12 +18,5 @@ struct room {
 };
 
 zoib_result room_attach(zinst_t *inst, room_prepare prepare);
-int room_browsing(void);
-
-/* Stock Edit Module callbacks. */
-typedef void (*room_edit_done)(const uint8_t *opts);
-int room_special(zinst_t *inst, int index);
-void room_pick(zinst_t *inst, int index, room_edit_done done);
-const char *room_label(int instance, int index, int value);
 
 #endif

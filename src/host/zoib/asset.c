@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "asset.h"
+#include "zname.h"
 #include "result.h"
 #include "files.h"
 #include "platform.h"
@@ -9,11 +10,13 @@
 int asset_filename(enum zoib_asset asset, const char *example, struct invocation *cmd, int index)
 {
     const struct zoib_asset_kind *kind = zoib_asset_kind(asset);
-    const char *name = local_name(cmd->argv[index]), *p = name, *e = kind->extension;
-    while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
-           *p == '-' || *p == '_') ++p;
-    if (p == name || p-name > 8 || strlen(p) != 4 || p[0] != '.' || (p[1] | 32) != (e[0] | 32) ||
-        (p[2] | 32) != (e[1] | 32) || (p[3] | 32) != (e[2] | 32)) {
+    const char *name = local_name(cmd->argv[index]);
+    char suffix[8];
+    size_t n = strlen(name);
+    snprintf(suffix, sizeof suffix, ".%s", kind->extension);
+    /* The pedal lists and reads the name (zname.h); the stem is not empty. */
+    if (n >= ZNAME_SIZE || !zname_ok(name, (unsigned)n) || n <= strlen(suffix) ||
+        !zname_suffix(name, (unsigned)n, suffix)) {
         fprintf(stderr, "%s: expected a short filename such as %s\n", kind->name, example);
         return 0;
     }

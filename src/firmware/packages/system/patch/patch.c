@@ -101,11 +101,19 @@ static word private_size(word id, const uint8_t *opts)
     }
 }
 
+/* Private bytes of a sub-module instance: the registered module of its
+ * function id. An unknown function gives 0; capture refuses it anyway. */
+static word custom_size(const zinst_t *m)
+{
+    const struct zmod *custom;
+    return patch_lookup(m->opt[ZMOD_ID_BYTE], &custom) == ZOIB_OK ? custom->private_size : 0;
+}
+
 /* Current SAVE sizes, without invoking any private serialization callbacks.
  * Includes the extended color word and counts only present CV inputs. */
 word patch_module_words(const zinst_t *m)
 {
-    word bytes = m->desc->id == ZMOD_VENDOR_ID ? 0 : private_size(m->desc->id, m->opt);
+    word bytes = m->desc->id == ZMOD_VENDOR_ID ? custom_size(m) : private_size(m->desc->id, m->opt);
     word words = 15 + (bytes + 3) / 4;
 
     for (zlist_t *n = m->jacks; n; n = n->next) {
@@ -147,7 +155,7 @@ static zoib_result module_ok(const word *r)
             }
         }
 
-        if (knobs != r[6] || r[7] || r[3] == 127) {
+        if (knobs != r[6] || r[7] != m->private_size || r[3] == 127) {
             return ZOIB_EOPTIONS;
         }
     } else {

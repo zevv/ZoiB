@@ -3,11 +3,15 @@
  *
  * Init reads the function id from opt[7] and installs the descriptor
  * used for editing, processing and saving. An unknown id leaves all eight
- * option bytes intact in a silent one-jack instance the user can delete.
+ * option bytes and the saveable data intact in a silent one-jack instance
+ * the user can delete.
  */
 
 #include "zoia.h"
 #include "zbase_private.h"
+#ifndef ZOIB_HOST
+#include "zasset_api.h"
+#endif
 
 /* Module registry */
 
@@ -48,7 +52,8 @@ zoib_result zmod_register(const struct zmod *m, const struct zmod *previous)
 {
     if (!m || m->magic != ZMOD_MAGIC || m->fid > ZMOD_MAX_FID ||
         m->vdesc.id != ZMOD_VENDOR_ID || m->nopts > ZMOD_MAX_OPTS ||
-        m->vdesc.nopts != m->nopts || !m->callbacks.process) {
+        m->vdesc.nopts != m->nopts || !m->callbacks.process ||
+        !m->private_size != !m->vdesc.cb[6]) {
         return ZOIB_EINVAL;
     }
 
@@ -192,6 +197,7 @@ static void add_jack(zinst_t *inst, int dir, int type, const char *name)
 
 static const zdesc_t proxy_desc;
 static const zdesc_t unknown_desc;
+static void zmod_codec(zinst_t *inst, void **buf, unsigned *size, int save);
 
 /* The jack list of a sub-module has one item per entry of its jack table;
  * an optional jack that the options leave out is a 0 item (as stock). */
@@ -203,6 +209,7 @@ int zmod_init(zinst_t *inst, const uint8_t *opts)
     memcpy(inst->opt, opts, ZOIA_NOPTS);
     if (rv != ZOIB_OK) {
         inst->desc = &unknown_desc;
+        inst->state = 0;    /* struct raw, after a load with saveable data */
         add_jack(inst, ZJACK_IN, ZJACK_CV, unknown_desc.name);
         return 1;
     }
@@ -290,6 +297,9 @@ void zmod_free(zinst_t *inst)
         return;
     if (r && r->live)
         --r->live;
+#ifndef ZOIB_HOST
+    zasset_release(inst);   /* the native runner has no ASSET */
+#endif
     if (m->callbacks.free)
         m->callbacks.free(inst);
 }
@@ -306,6 +316,41 @@ void zmod_defaults(const struct zmod *m, uint8_t *opts)
 
 
 /* Proxy and unknown function descriptors */
+
+/* The saveable data of an unknown instance, raw, at inst->state (stock
+ * fw_inst_free frees it). */
+struct raw {
+    unsigned size;
+    uint8_t bytes[];
+};
+enum { RAW_MAX = 32768 };   /* the patch image */
+
+/* Descriptor cb[6]. Stock loads through the template, which is the proxy
+ * for every instance of ZMOD_VENDOR_ID: by then init has installed the
+ * instance descriptor. An unknown instance keeps the bytes and writes
+ * them back on save; a sub-module instance hands them to ASSET, the only
+ * owner of saveable data. Save of a sub-module runs its own cb[6]. */
+static void zmod_codec(zinst_t *inst, void **buf, unsigned *size, int save)
+{
+    if (!inst || !buf || !size) return;
+    if (inst->desc == &unknown_desc) {
+        struct raw *r = inst->state;
+        if (save) {
+            *buf = r ? fw_alloc(ZALLOC_SDRAM, r->size) : 0;
+            *size = *buf ? r->size : 0;
+            if (*buf) memcpy(*buf, r->bytes, r->size);
+        } else if (!r && *buf && *size && *size <= RAW_MAX &&
+                   (r = fw_alloc(ZALLOC_SDRAM, sizeof *r + *size))) {
+            r->size = *size;
+            memcpy(r->bytes, *buf, *size);
+            inst->state = r;
+        }
+        return;
+    }
+#ifndef ZOIB_HOST
+    zasset_codec(inst, buf, size, save);   /* the native runner has no ASSET */
+#endif
+}
 
 static void proxy_process(zinst_t *inst)
 {
@@ -354,7 +399,8 @@ static const char *p_opt_value_name(int u, int o, int v)
         .jack_help = p_jack_help,           \
         .opt_count = p_opt_count,           \
         .opt_value_name = p_opt_value_name, \
-        .cb = { [5] = (void *)zmod_free },  \
+        .cb = { [5] = (void *)zmod_free,    \
+                [6] = (void *)zmod_codec }, \
         .defaults = (defaults_),            \
         .help = (help_),                    \
     }

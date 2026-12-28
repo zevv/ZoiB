@@ -86,10 +86,14 @@ struct zmod {
     const struct zmod_jackdef *jacks;   /* by jack index */
     uint32_t njacks;            /* entries of jacks */
     struct zmod_callbacks callbacks;
+    /* Bytes of saveable data per instance: the patch record carries them
+     * after the parameters, and vdesc.cb[6] writes them. 0: none. PATCH
+     * validates the record size against it. */
+    uint32_t private_size;
 };
 
 #define ZMOD_MAGIC      0x444f4d5a      /* "ZMOD" */
-#define ZMOD_SIZE       0x80
+#define ZMOD_SIZE       0x84
 #ifndef ZOIB_HOST
 ZOIB_ASSERT(sizeof(struct zmod) == ZMOD_SIZE, zmod_size);
 /* Also read directly by the package validator (build/zmods.py). */
@@ -99,6 +103,7 @@ ZOIB_ASSERT(__builtin_offsetof(struct zmod, callbacks.process) == 0x78, zmod_pro
 ZOIB_ASSERT(__builtin_offsetof(struct zmod, opts) == 0x68, zmod_options_offset);
 ZOIB_ASSERT(__builtin_offsetof(struct zmod, jacks) == 0x6c, zmod_jacks_offset);
 ZOIB_ASSERT(__builtin_offsetof(struct zmod, njacks) == 0x70, zmod_njacks_offset);
+ZOIB_ASSERT(__builtin_offsetof(struct zmod, private_size) == 0x80, zmod_private_size_offset);
 ZOIB_ASSERT(sizeof(struct zmod_opt) == 76 && __builtin_offsetof(struct zmod_opt, values) == 12, zmod_option_layout);
 ZOIB_ASSERT(sizeof(struct zmod_jackdef) == 12 && __builtin_offsetof(struct zmod_jackdef, name) == 4, zmod_jack_layout);
 #endif
@@ -166,11 +171,14 @@ struct zmod_spec {
 #endif
 
 /* Ordinary modules use the option table for labels and have no editor hooks. */
-#define ZMOD_REGISTER(c) ZMOD_REGISTER_EDITOR(c, 0, 0, 0)
+#define ZMOD_REGISTER(c) ZMOD_REGISTER_EDITOR(c, 0, 0, 0, 0, 0)
 
 /* Firmware 5.41 special-option callbacks at descriptor offsets +0x24/+0x28.
- * The editor passes the edited instance as the label's first argument. */
-#define ZMOD_REGISTER_EDITOR(c, label, special, pick) \
+ * The editor passes the edited instance as the label's first argument.
+ * codec is the saveable-data callback at +0x3c for SAVE and Undo; stock
+ * loads through the proxy descriptor (zbase/proxy.c). size is the bytes it
+ * writes (struct zmod.private_size). */
+#define ZMOD_REGISTER_EDITOR(c, label, special, pick, codec, size) \
     ZOIB_QUALITY((c).quality); \
     static const struct zmod zmod_rec_##c; \
     static const char *c##_v_opt_name(int o) { return zmod_opt_name(&zmod_rec_##c, o); } \
@@ -188,12 +196,13 @@ struct zmod_spec {
             .name = (c).name, .process = zmod_process, .init = zmod_init, \
             .opt_name = c##_v_opt_name, .opt_help = c##_v_opt_help, .jack_help = c##_v_jack_help, \
             .opt_count = c##_v_opt_count, .opt_value_name = c##_v_opt_value_name, \
-            .cb = { [0] = (void *)special, [1] = (void *)pick, [5] = (void *)zmod_free }, .help = (c).help, \
+            .cb = { [0] = (void *)special, [1] = (void *)pick, [5] = (void *)zmod_free, \
+                    [6] = (void *)codec }, .help = (c).help, \
         }, \
         .magic = ZMOD_MAGIC, .fid = (c).fid, \
         .opts = (c).options.items, .nopts = (c).options.count, \
         .jacks = (c).jacks.items, .njacks = (c).jacks.count, \
-        .callbacks = (c).callbacks, \
+        .callbacks = (c).callbacks, .private_size = (size), \
     }
 
 #endif

@@ -2,9 +2,10 @@
 #define ZOIB_ZFS_H
 
 #include "zoib_result.h"
+#include "zname.h"
 
 typedef enum { ZSD_FS_READ, ZSD_FS_CREATE, ZSD_FS_TRUNCATE } zsd_fs_mode;
-enum { ZSD_FS_NAME_SIZE = 13, ZSD_FS_MAX_SIZE = 16 * 1024 * 1024 };
+enum { ZSD_FS_NAME_SIZE = ZNAME_SIZE, ZSD_FS_MAX_SIZE = 16 * 1024 * 1024 };
 
 typedef struct {
     char name[ZSD_FS_NAME_SIZE];
@@ -15,11 +16,19 @@ typedef struct {
  * A successful start borrows the buffers until poll returns done or error.
  * List owns the card until completion; open retains it through close. Other
  * clients get EBUSY. Only a fresh list/open can recover an idle card. Never
- * use stock SD menus during a transaction. Quarantine lasts until reboot. */
-struct zoib_SDFS_v1 {
-    /* /ZOIB, regular short names, starting at qualifying index first. */
-    zoib_result (*list)(const void *owner, unsigned first, zsd_fs_entry *entries, unsigned capacity);
-    /* One 8.3 component. CREATE is exclusive. TRUNCATE is not atomic. */
+ * use stock SD menus during a transaction. Quarantine lasts until reboot.
+ * Names follow zname.h for list and READ; CREATE and TRUNCATE take one 8.3
+ * component. */
+struct zoib_SDFS_v2 {
+    /* Regular files of /ZOIB in stock order, from the qualifying index
+     * first. Omits directories, deleted slots and names outside zname_ok.
+     * suffix: tail filter without ASCII case, copied at start; null for all. */
+    zoib_result (*list)(const void *owner, const char *suffix, unsigned first,
+                        zsd_fs_entry *entries, unsigned capacity);
+    /* READ matches the display name without ASCII case: ZOIB_ENOENT if
+     * absent or not a regular file. A name of ZSD_FS_NAME_SIZE bytes or more
+     * is ZOIB_ELIMIT, another invalid name ZOIB_EINVAL. CREATE is exclusive.
+     * TRUNCATE is not atomic. */
     zoib_result (*open)(const void *owner, const char *name, zsd_fs_mode mode);
     zoib_result (*read)(const void *owner, unsigned offset, void *dst, unsigned length);
     zoib_result (*write)(const void *owner, const void *src, unsigned length);

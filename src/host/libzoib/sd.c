@@ -132,25 +132,31 @@ zoib_result zoib_sd_list(zoib_sd *sd, zoib_file_fn visit, void *ctx)
         if (rv != ZOIB_OK) {
             return rv;
         }
-        if (!r.size || r.data[0] > ZSD_PAGE) {
+        /* count and end; DONE is gone. A page without end has a record. */
+        if (r.size < 2 || r.data[0] > ZSD_PAGE || r.data[1] > 1 || (!r.data[0] && !r.data[1])) {
             return ZOIB_EBADMSG;
         }
         struct zoib_file files[ZSD_PAGE] = {0};
-        /* LIST counts scanned slots; the service omits unrepresentable names. */
-        unsigned scanned = r.data[0], count = 0, pos = 1;
+        unsigned total = r.data[0], count = 0, pos = 2;
         while (pos < r.size) {
-            if (count == scanned || r.size - pos < 5) {
+            if (count == total || r.size - pos < 5) {
                 return ZOIB_EBADMSG;
             }
             struct zoib_file *file = &files[count++];
             file->size = get32(r.data + pos);
             unsigned len = r.data[pos + 4];
             pos += 5;
-            if (len > r.size - pos || !name_ok(r.data + pos, len, file->name.text) ||
-                memcmp(file->name.text, r.data + pos, len)) {
+            if (len > r.size - pos || len >= sizeof file->name.text) {
+                return ZOIB_EBADMSG;
+            }
+            memcpy(file->name.text, r.data + pos, len);
+            if (!zname_ok(file->name.text, len)) {
                 return ZOIB_EBADMSG;
             }
             pos += len;
+        }
+        if (count != total) {
+            return ZOIB_EBADMSG;
         }
         for (unsigned i = 0; i < count; ++i) {
             rv = visit(ctx, files + i);
@@ -158,10 +164,10 @@ zoib_result zoib_sd_list(zoib_sd *sd, zoib_file_fn visit, void *ctx)
                 return rv;
             }
         }
-        if (scanned < ZSD_PAGE) {
+        if (r.data[1]) {
             return ZOIB_OK;
         }
-        first += scanned;
+        first += count;
     }
     return ZOIB_ELIMIT;
 }
@@ -184,8 +190,17 @@ static zoib_result open_file(zoib_session *s, const char *name, enum zsd_op op, 
                              struct zoib_file *file)
 {
     *file = (struct zoib_file){0};
+    /* Reads take a long name (zname.h); writes keep 8.3. */
     size_t len = name ? strlen(name) : 0;
-    if (!len || len >= ZSD_NAME_SIZE || !name_ok((const uint8_t *)name, len, file->name.text)) {
+    if (len >= ZSD_NAME_SIZE) {
+        return ZOIB_ELIMIT;
+    }
+    if (op == ZSD_OPEN_R) {
+        if (!zname_ok(name, len)) {
+            return ZOIB_EINVAL;
+        }
+        memcpy(file->name.text, name, len);
+    } else if (!short_name_ok((const uint8_t *)name, len, file->name.text)) {
         return ZOIB_EINVAL;
     }
     struct reply r;

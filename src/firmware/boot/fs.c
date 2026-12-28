@@ -30,6 +30,8 @@ enum phase {
     LIST_ENTRY,
     WAIT_SCAN,
     WAIT_OPEN,
+    WAIT_OPEN_READ,
+    WAIT_VERIFY,
     WAIT_CREATE,
     WAIT_TRUNCATE,
     READ_NEXT,
@@ -67,8 +69,9 @@ static struct {
     const unsigned char *src;
     unsigned char *dst;
 
-    char name[ZSD_FS_NAME_SIZE];
-    char key[11];             /* padded DOS name */
+    char name[ZSD_FS_NAME_SIZE]; /* stock keeps the pointer until its callback */
+    char key[11];             /* padded DOS name, CREATE and TRUNCATE */
+    char suffix[ZSD_FS_NAME_SIZE];
     struct fw_entry **entries;
     zsd_fs_entry *out;
     unsigned count;
@@ -218,8 +221,7 @@ static int same(const char *a, const char *b, unsigned len)
 }
 
 /* Parsed uppercase, padded DOS name used only for identity checks. */
-static int short_key(const char *name, char key[11], char text[ZSD_FS_NAME_SIZE],
-                     int stock_display)
+static int short_key(const char *name, char key[11], char text[ZSD_FS_NAME_SIZE])
 {
     static const char extra[] = "!#$%&'()-@^_`{}~";
     unsigned start = 0;
@@ -275,11 +277,7 @@ static int short_key(const char *name, char key[11], char text[ZSD_FS_NAME_SIZE]
     }
 
     if (pos == start) {
-        if (!stock_display || !start) {
-            return 0;
-        }
-
-        --i; /* Stock renders a trailing dot for extensionless short files. */
+        return 0;
     }
 
     for (; i < ZSD_FS_NAME_SIZE; ++i) {
@@ -370,16 +368,20 @@ static zoib_result begin(const void *owner, enum operation op)
     return ZOIB_OK;
 }
 
-zoib_result zsd_fs_list(const void *owner, unsigned first, zsd_fs_entry *entries, unsigned capacity)
+zoib_result zsd_fs_list(const void *owner, const char *suffix, unsigned first,
+                        zsd_fs_entry *entries, unsigned capacity)
 {
     zoib_result r = available(owner, 0);
+    unsigned n = suffix ? zname_length(suffix) : 0;
 
     if (r != ZOIB_OK) {
         return r;
     }
-    if (capacity && !entries) {
+    if ((capacity && !entries) || n == ZSD_FS_NAME_SIZE) {
         return ZOIB_EINVAL;
     }
+
+    copy(s.suffix, suffix ? suffix : "", n + 1);
 
     s.out = entries;
     s.capacity = capacity;
@@ -403,7 +405,21 @@ zoib_result zsd_fs_open(const void *owner, const char *name, zsd_fs_mode mode)
     if (r != ZOIB_OK) {
         return r;
     }
-    if (!short_key(name, s.key, s.name, 0) || (mode == ZSD_FS_CREATE && !creatable())) {
+    if (!name) {
+        return ZOIB_EINVAL;
+    }
+
+    unsigned n = zname_length(name);
+
+    if (n == ZSD_FS_NAME_SIZE) {
+        return ZOIB_ELIMIT;
+    }
+    if (mode == ZSD_FS_READ) {
+        if (!zname_ok(name, n)) {
+            return ZOIB_EINVAL;
+        }
+        copy(s.name, name, n + 1);
+    } else if (!short_key(name, s.key, s.name) || (mode == ZSD_FS_CREATE && !creatable())) {
         return ZOIB_EINVAL;
     }
 
@@ -516,7 +532,7 @@ static int valid_file_chain(void)
 
 /* Use stock's shared cache and cluster lookup for a read-only identity check.
  * Stock omits hidden/system entries and may display an LFN instead of its DOS
- * alias. Verify the real short slot before creating or opening anything. */
+ * alias. Verify the real short slot before creating or truncating anything. */
 static zoib_result scan_sector(void)
 {
     if (++s.scans > SCAN_SECTORS) {
@@ -613,11 +629,9 @@ static zoib_result scan_entries(void)
                 return ZOIB_EEXIST;
             }
 
-            unsigned allowed = s.mode == ZSD_FS_READ ? 0x21u : 0x20u;
-
-            if ((attr & ~allowed) ||
+            if ((attr & ~0x20u) ||
                 (s.lfn != LFN_NONE && (s.lfn != LFN_SINGLE || !case_lfn_name(e)))) {
-                return s.mode == ZSD_FS_READ ? ZOIB_ENOENT : ZOIB_EINVAL;
+                return ZOIB_EINVAL;
             }
 
             s.slot = i;
@@ -646,7 +660,7 @@ static zoib_result scan_entries(void)
 
         /* A hidden LFN could itself shadow a requested short spelling. Stock
          * would omit it; conservatively refuse create rather than add an alias. */
-        if (s.mode != ZSD_FS_READ && s.lfn != LFN_NONE && (attr & 6u)) {
+        if (s.lfn != LFN_NONE && (attr & 6u)) {
             return ZOIB_EINVAL;
         }
 
@@ -667,9 +681,6 @@ static zoib_result scan_entries(void)
     return scan_sector();
 
 absent:
-    if (s.mode == ZSD_FS_READ) {
-        return ZOIB_ENOENT;
-    }
     if (!creatable()) {
         return ZOIB_EINVAL;
     }
@@ -699,15 +710,16 @@ static zoib_result list_entry(void)
     }
 
     struct fw_entry *e = s.entries[s.index++];
-    char key[11];
-    char name[ZSD_FS_NAME_SIZE];
+    unsigned char mark = e->short_name[0];
+    unsigned n = e->name ? zname_length(e->name) : 0;
 
-    if (s.transferred < s.capacity && !e->is_dir && short_key(e->name, key, name, 1) &&
-        same(key, e->short_name, 11)) {
+    if (s.transferred < s.capacity && !e->is_dir && mark && mark != 0xe5 &&
+        zname_ok(e->name, n) && zname_suffix(e->name, n, s.suffix)) {
         if (s.first) {
             --s.first;
         } else {
-            copy(s.out->name, name, sizeof name);
+            copy(s.out->name, e->name, n);
+            s.out->name[n] = 0;
             s.out++->size = e->size;
             ++s.transferred;
         }
@@ -800,6 +812,11 @@ static zoib_result poll_step(void)
             return finish(ZOIB_EIO);
         }
 
+        if (s.op == OPEN_FILE && s.mode == ZSD_FS_READ) {
+            arm(WAIT_OPEN_READ);
+            return submit(fw_fs_open(s.dir, s.name, file_done));
+        }
+
         if (s.op == OPEN_FILE) {
             s.scans = s.in_cluster = 0;
             s.lfn = LFN_NONE;
@@ -859,9 +876,6 @@ static zoib_result poll_step(void)
         if (!s.sector) {
             return release(ZOIB_ENOMEM);
         }
-        if (s.mode == ZSD_FS_READ) {
-            return opened();
-        }
         if (!valid_file_chain()) {
             return release(ZOIB_EIO);
         }
@@ -871,6 +885,47 @@ static zoib_result poll_step(void)
 
         arm(WAIT_TRUNCATE);
         return submit(fw_fs_truncate(s.file, io_done));
+
+    /* Stock matched a display name, directories included, last match wins. */
+    case WAIT_OPEN_READ:
+        s.file = s.result;
+        if (!s.file) {
+            /* 3 is "not found" (emulator, 2026-12-27); the lookup of /ZOIB uses 4. */
+            return s.status ? finish(s.status == 3 ? ZOIB_ENOENT : ZOIB_EIO) : quarantine();
+        }
+        if (s.status) {
+            return quarantine();
+        }
+        if (s.file->size > ZSD_FS_MAX_SIZE) {
+            return release(ZOIB_ELIMIT);
+        }
+        if (s.file->slot >= SECTOR / 32) {
+            return quarantine();
+        }
+
+        arm(WAIT_VERIFY);
+        fw_cache_read(s.file->lba, cache_done);
+        return ZOIB_OK;
+
+    /* The slot must still be a live regular file with this size and chain:
+     * refuse a directory, "..", or a deleted entry under an orphan LFN. */
+    case WAIT_VERIFY: {
+        const unsigned char *e = fw_sd_cache + 32 * s.file->slot;
+
+        if (fw_sd_cache_lba != s.file->lba) {
+            return quarantine();
+        }
+        if (!e[0] || e[0] == 0xe5 || (e[11] & ~0x21u) || le(e + 28, 4) != s.file->size ||
+            ((le(e + 20, 2) << 16) | le(e + 26, 2)) != s.file->cluster) {
+            return release(ZOIB_ENOENT);
+        }
+        if (!valid_file_chain()) {
+            return release(ZOIB_EIO);
+        }
+
+        s.sector = fw_alloc(2, SECTOR);
+        return s.sector ? opened() : release(ZOIB_ENOMEM);
+    }
 
     case WAIT_TRUNCATE:
         if (s.status || s.file->size || s.file->cluster || s.file->lba != s.lba ||

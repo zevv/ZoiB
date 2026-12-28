@@ -8,11 +8,12 @@
 ZOIB_QUALITY(ZOIB_BAD);
 
 const struct zoib_MIDI_v2 *zsd_midi ZOIB_IMPORTS;
-const struct zoib_SDFS_v1 *zsd_fs ZOIB_IMPORTS;
+const struct zoib_SDFS_v2 *zsd_fs ZOIB_IMPORTS;
 
 ZOIB_ASSERT(ZSD_NAME_SIZE == ZSD_FS_NAME_SIZE && ZSD_MAX_SIZE == ZSD_FS_MAX_SIZE, zsd_fs_limits);
 ZOIB_ASSERT(2 + 6 + ZSD_FRAGMENT <= ZL_MAX_PAYLOAD, zsd_data_request_fit);
-ZOIB_ASSERT(2 + ZSD_PAGE * (5 + ZSD_NAME_SIZE - 1) <= ZL_MAX_PAYLOAD, zsd_list_reply_fit);
+ZOIB_ASSERT(ZSD_LIST_HEADER + 5 + ZSD_NAME_SIZE - 1 <= ZL_MAX_PAYLOAD, zsd_list_record_fit);
+ZOIB_ASSERT(ZSD_PAGE < 256, zsd_list_count_fit);
 
 enum phase {
     IDLE,
@@ -90,31 +91,36 @@ static zoib_result read_info(uint8_t *p, unsigned ticket, unsigned n, unsigned s
     return done(p, zput_le(zput_le(zput_le(p + 1, ticket, 4), n, 2), sum, 4), reply_length);
 }
 
+/* SDFS returns only valid names. Records that do not fit go to the next
+ * page; the first record always fits. */
 static zoib_result list_info(uint8_t *p, unsigned count, unsigned *reply_length)
 {
-    uint8_t *out = p + 2;
+    uint8_t *out = p + ZSD_LIST_HEADER;
+    unsigned sent = 0;
 
     if (count > ZSD_PAGE) {
         return ZOIB_EIO;
     }
 
-    p[1] = count;
-    for (unsigned i = 0; i < count; ++i) {
-        const uint8_t *name = (const uint8_t *)s.entries[i].name;
-        unsigned n = 0;
+    for (; sent < count; ++sent) {
+        const char *name = s.entries[sent].name;
+        unsigned n = zname_length(name);
 
-        while (n < ZSD_FS_NAME_SIZE && name[n]) {
-            ++n;
+        if (!zname_ok(name, n)) {
+            return ZOIB_EIO;
+        }
+        if (out + 5 + n > p + ZL_MAX_PAYLOAD) {
+            break;
         }
 
-        /* Count skipped names against the backend index as well. */
-        if (name_ok(name, n, (char *)out + 5)) {
-            out = zput_le(out, s.entries[i].size, 4);
-            *out++ = n;
-            out += n;
-        }
+        out = zput_le(out, s.entries[sent].size, 4);
+        *out++ = n;
+        copy(out, (const uint8_t *)name, n);
+        out += n;
     }
 
+    p[1] = sent;
+    p[2] = sent == count && count < ZSD_PAGE;
     return done(p, out, reply_length);
 }
 
@@ -383,7 +389,12 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
     case ZSD_OPEN_X:
     case ZSD_OPEN_W: {
         char name[ZSD_FS_NAME_SIZE];
-        if (!name_ok(a, len, name)) {
+        if (op == ZSD_OPEN_R) {
+            copy((uint8_t *)name, a, len);
+            if (!zname_ok(name, len)) {
+                return ZOIB_EINVAL;
+            }
+        } else if (!short_name_ok(a, len, name)) {
             return ZOIB_EINVAL;
         }
 
@@ -395,7 +406,7 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
                                                                  : ZSD_FS_TRUNCATE));
     }
     case ZSD_LIST:
-        return start(p, reply_length, LISTING, zsd_fs->list(&s, zget_le(a, 2), s.entries, ZSD_PAGE));
+        return start(p, reply_length, LISTING, zsd_fs->list(&s, 0, zget_le(a, 2), s.entries, ZSD_PAGE));
     case ZSD_CLOSE:
         return start(p, reply_length, CLOSING, zsd_fs->close(&s));
     case ZSD_READ: {
