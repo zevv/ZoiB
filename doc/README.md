@@ -35,8 +35,8 @@ Ever tried syncing multiple loopers? There are workarounds for some of these,
 but some others are virtually impossible.
 
 One other thing is that not all of the stock modules fit everybody's taste:
-some would really love to have a higher quality pitch shifter that is not so
-granular as the stock one, for example.
+some would really love to have a [higher quality pitch shifter](packages/repitch.md)
+that is not so granular as the stock one, for example.
 
 
 ### Bring in ZoiB
@@ -60,7 +60,7 @@ additional new modules from the SD card. This is how it works:
   code, inside the same box's chip.
 
 - Once the first stage bootloader is in and has control, it goes out and looks
-  on the SD card for "ZoiB packages" in the `\zoib` directory. A package is a
+  on the SD card for "[ZoiB packages](packages/README.md)" in the `\zoib` directory. A package is a
   file that pulls in some code into the running system and then can "hook" it
   into the running firmware in various places: it can register new modules,
   hook into the MIDI receive path, register itself to the main event loop. It
@@ -72,8 +72,8 @@ additional new modules from the SD card. This is how it works:
   days, speeding up the process beyond what was thought possible.
 
 - ZoiB packages can have dependenies on each other packages: for example one
-  package can bring in the MIDI-remote-control hook, while another one allows
-  SD card access over midi, or updating live patches over MIDI. The latter two
+  package can bring in the [MIDI-remote-control hook](packages/monitor.md), while another one allows
+  [SD card access over midi](packages/sdmidi.md), or [updating live patches over MIDI](packages/patchmid.md). The latter two
   depend on the first, so the system will make sure the MIDI hook gets loaded
   first before the other two.
 
@@ -106,7 +106,7 @@ copy the ZoiB files on your SD card so the firmware can find them.
 
 - Copy `sdcard/zoib/` to `/ZOIB/` on the card. Keep `boot.zbx` there:
   the firmware runs it to load the `.zpk` packages into RAM. To enable an
-  optional package, copy it from `extras/` into `/ZOIB/` alongside its
+  [optional package](packages/README.md), copy it from `extras/` into `/ZOIB/` alongside its
   dependencies. Use files from the same release.
 
 - The last step is using the new modules in your patches. For this, you pop in
@@ -132,8 +132,8 @@ all the functionaltiy of the ZoiB firmware. This includes things like
 - Read and write files on SD card (currently limited to the `\zoib` directory
   for safety reasons)
 
-- Pre-cooking impulse response files for the convolution module, and NANv2
-  module files for the NAN module.
+- Pre-cooking impulse response files for the [convolution module](packages/conv.md), and NANv2
+  module files for the [NAN module](packages/nam.md).
 
 See the zoib command line tool doc [here](zoib.md)
 
@@ -153,4 +153,5 @@ and are certain to be changed, deleted, removed, etc. This is all in the *very*
 early development phase. Expeect nothing to be the same tomorrow.
 
 [Packages](packages/README.md)
-[Zoib](doc/zoib.md)
+[Zoib](zoib.md)
+[Performance](performance.md)
