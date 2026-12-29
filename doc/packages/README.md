@@ -51,6 +51,7 @@ Experiments and work in progress, but might not build, might not work, might eat
 
 ### System
 
+- [powf](powf.md) — This package puts a simple cache on the `powf()` implementation. The blackfin doesn't do native floating point, so every `powf()` call is a lot of work done by the soft float implementation of the C library. A lot of CV operations use this function, so the total time adds up, chewing off from the total patch DSP usage.
 - [SRAM](sram.md) — Increase fast memory heap size
 
 [Documentation](../README.md)

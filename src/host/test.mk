@@ -57,6 +57,7 @@ $(eval $(call host-test,reset,../test/reset.c host/libzoib/session.c host/libzoi
 $(eval $(call host-test,asset,../test/asset.c,$(TEST_FW) -Ifirmware/lib,))
 $(eval $(call host-test,sd,../test/sd.c,$(TEST_FW),))
 $(eval $(call host-test,sdmidi,../test/sdmidi.c,$(TEST_FW),-lz))
+$(eval $(call host-test,powf,../test/powf.c,$(TEST_FW),))
 
 # The loader takes the stock code range from fwlayout.h, generated as for the firmware build.
 $(TEST_DIR)/fwlayout/fwlayout.h: $(ABI) build/syms.py

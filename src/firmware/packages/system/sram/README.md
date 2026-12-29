@@ -12,6 +12,8 @@ With more fast memory available, this module also changes the allocations for
 internal module audio buffers to the SRAM heap, reducing the DSP load a bit
 more.
 
+Loading this package might reduce your DSP usage by a few percent.
+
 This module is very experimental. It seems to work fine for me, tested on my
 own patch library and the stock Zoia patches. Since it tinkers with the
 internals of the zoia memory allocator, there is a risk that it messess up the
