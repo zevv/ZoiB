@@ -12,7 +12,9 @@ import zabi
 import zoib
 import zmods
 
-from wire import (C, HEADER, DEP, RECORD, HOOK, Hook, InterfaceManifest, Interface,
+from wire import (C, HEADER, DEP, RECORD, METRIC, METRIC_VERSION, METRIC_UINT32, PACKAGE_SCOPE,
+                  INSTANCE_SCOPE, HOOK, Hook,
+                  InterfaceManifest, Interface,
                   CONTRACT, FIELDS, INTERFACE, Package, parse_package, align, fits, value_bytes,
                   checksum, check_base, SD_BASE, SD_LOAD_MIN, SD_END, ARENA_BYTES)
 
@@ -118,7 +120,13 @@ if (C != (header_constants(FW / 'shared/zpk/zpk.h', 'ZPK_') |
         HEADER.size != C['HEADER'] or RECORD.size != C['RECORD'] or HOOK.size != C['HOOK_SIZE'] or
         HEADER.size + CONTRACT.size != C['CONTRACT_HEADER'] or INTERFACE.size != C['INTERFACE_SIZE'] or
         DEP.size != C['NAME_SIZE'] or C['BUILD_SIZE'] != C['SUM_OFFSET'] - C['BUILD_OFFSET'] or
-        field_offsets(HEADER, CONTRACT) != [C[f + '_OFFSET'] for f in FIELDS]):
+        field_offsets(HEADER, CONTRACT) != [C[f + '_OFFSET'] for f in FIELDS] or
+        METRIC.size != C['METRIC'] or
+        header_constants(FW / 'firmware/include/zpackage.h', 'ZMETRIC_') !=
+        dict(NAME_SIZE=DEP.size, SIZE=METRIC.size) or
+        {k: header_constants(FW / 'shared/wire/metrics.h', 'ZMET_')[k] for k in
+         ('VERSION', 'UINT32', 'PACKAGE', 'INSTANCE')} !=
+        dict(VERSION=METRIC_VERSION, UINT32=METRIC_UINT32, PACKAGE=PACKAGE_SCOPE, INSTANCE=INSTANCE_SCOPE)):
     raise ValueError('host and stage1 ZPK layouts differ')
 
 
@@ -128,6 +136,8 @@ def check_target(pkg: Package, target: Target) -> zmods.Module | None:
     if (manifest.name, manifest.kind) != (target.name, target.kind):
         raise ValueError(f'{target.filename}: package identity does not match the build target')
     role = target.role
+    if role is not Role.MODULE and any(m.scope == INSTANCE_SCOPE for m in pkg.metrics):
+        raise ValueError(f'{target.filename}: instance metrics outside a module spec')
     if role is Role.MODULE:
         return zmods.validate_module(pkg)
     if pkg.metadata.init is None:
@@ -377,6 +387,19 @@ def hook_records(elf, at, load, meta, mem, vendor):
     return sorted(plans)
 
 
+def metric_table(elf, found, at):
+    """Return (image offset, record count) or (0, 0)."""
+    begin, end = (elf.symbols.get(n, (None,))[0] for n in ('_zpk_metrics', '_zpk_metrics_end'))
+    if begin is None or end is None or end < begin or (end - begin) % METRIC.size:
+        raise ValueError('missing or invalid linked metric table bounds')
+    if begin == end:
+        return 0, 0
+    _, data = found.get('.data', (None, None))
+    if data is None or begin < data[3] or end > data[3] + data[5]:
+        raise ValueError('metric table outside DATA')
+    return begin - at, (end - begin) // METRIC.size
+
+
 def text_entry(elf, found, name, at):
     if name not in elf.symbols:
         if name in elf.local_symbols:
@@ -431,6 +454,7 @@ def linked_package(elf_path, mem, hookmap, vendor, *, target: Target) -> LinkedP
         desc, end = (elf.symbols.get(n, (None,))[0] for n in ('_zpk_descriptors', 'zpk_descriptors_end'))
         if data is None or data[5] < zmods.ZMOD_SIZE or desc != data[3] or end != desc + zmods.ZMOD_SIZE:
             raise ValueError('expected exactly one module descriptor at DATA base')
+    metrics, nmetric = metric_table(elf, found, at)
     init = text_entry(elf, found, '_zoib_init', at)
     retire = text_entry(elf, found, '_zoib_retire', at)
     interfaces = manifest.provides + manifest.requires
@@ -448,7 +472,7 @@ def linked_package(elf_path, mem, hookmap, vendor, *, target: Target) -> LinkedP
     header = HEADER.pack(C['MAGIC'], C['VERSION'], size, image_size, build_id, 0,
                          len(blocks_on_wire), len(fixups), len(plans), manifest.name.encode('ascii'),
                          C['INTERFACES_ABI'], len(manifest.provides), len(manifest.requires))
-    contract = CONTRACT.pack(manifest.kind.encode('ascii'), init, retire)
+    contract = CONTRACT.pack(manifest.kind.encode('ascii'), init, retire, metrics, nmetric)
     declarations = b''.join(INTERFACE.pack(i.name.encode('ascii'), i.version, i.slots) for i in interfaces)
     wire_records = b''.join(RECORD.pack(*r) for r in records) + b''.join(HOOK.pack(*h) for h in plans)
     wire = bytearray(header + contract + declarations + wire_records + body)

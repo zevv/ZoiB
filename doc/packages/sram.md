@@ -4,8 +4,6 @@
 
 **Ugly** · `extras/sram.zpk`
 
-Requires: [Monitor](monitor.md)
-
 Increase fast memory heap size
 
 This module patches the zoia firmware and adds two seemingly unused fast memory

@@ -514,6 +514,7 @@ static const struct zmod_spec transport = {
             .help = "Press the encoder or send a rising gate at 0.5 to return to zero and apply the requested meter.",
         ),
     ),
+    .metrics = ZMOD_NONE,
 
     .callbacks = {
         .init = transport_init,

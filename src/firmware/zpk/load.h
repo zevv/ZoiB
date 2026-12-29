@@ -18,12 +18,13 @@ struct zpk_platform {
 /* Trusted view of a successfully loaded file's unchanged prefix. The name
  * and kind point into the header. Interfaces point to the original wire
  * declarations, exports before imports. DATA is relative to the image base,
- * or equals image_size when absent. */
+ * or equals image_size when absent. Metrics use the same image base. */
 struct zpk_retained {
     const struct zpk_name *name;
     const struct zpk_kind *kind;
     const uint8_t *interfaces;
     unsigned body_offset, image_size, data_offset, checksum, nhook, init, retire, provides, requires;
+    unsigned text_size, metrics, nmetric;
 };
 
 /* Neither reader checks its input. Outputs must be separate from the prefix

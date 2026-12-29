@@ -755,6 +755,7 @@ static const struct zmod_spec repitch = {
             .help = "Pitch shifted mono output.",
         ),
     ),
+    .metrics = ZMOD_NONE,
 
     .callbacks = {
         .init = repitch_init,

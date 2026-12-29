@@ -33,13 +33,17 @@ void zpk_read_retained(const void *file, struct zpk_retained *out)
     out->retire = zpk_word(h + ZPK_RETIRE_OFFSET);
     out->provides = zpk_u16(h + ZPK_PROVIDES_OFFSET);
     out->requires = zpk_u16(h + ZPK_REQUIRES_OFFSET);
+    out->metrics = zpk_word(h + ZPK_METRICS_OFFSET);
+    out->nmetric = zpk_word(h + ZPK_NMETRIC_OFFSET);
 
     /* The loader has already checked these extents and strict block order. */
     unsigned block_end = zpk_records_offset(out->provides + out->requires) +
                          zpk_word(h + ZPK_NBLOCK_OFFSET) * ZPK_RECORD;
+    const uint8_t *first = h + block_end - zpk_word(h + ZPK_NBLOCK_OFFSET) * ZPK_RECORD;
     const uint8_t *last = h + block_end - ZPK_RECORD;
     out->body_offset = block_end + zpk_word(h + ZPK_NFIX_OFFSET) * ZPK_RECORD + out->nhook * ZPK_HOOK_SIZE;
     out->data_offset = zpk_word(last) == ZPK_DATA ? zpk_word(last + 4) : out->image_size;
+    out->text_size = zpk_word(first) == ZPK_TEXT ? zpk_word(first + 8) : 0;
 }
 
 void zpk_retained_interface(const struct zpk_retained *view, unsigned index, struct zpk_interface *out)
@@ -187,6 +191,12 @@ zoib_result zpk_load(const void *src, unsigned len, const uint8_t build_id[ZPK_B
         if ((imports & 3) || backed > imports) {
             return ZOIB_EBADMSG;
         }
+    }
+
+    unsigned metrics = zpk_word(h + ZPK_METRICS_OFFSET);
+    unsigned nmetric = zpk_word(h + ZPK_NMETRIC_OFFSET);
+    if (nmetric && (metrics < data || metrics > backed || nmetric > (backed - metrics) / ZPK_METRIC)) {
+        return ZOIB_EBADMSG;
     }
 
     const uint8_t *fixups = r;

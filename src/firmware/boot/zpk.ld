@@ -8,9 +8,16 @@ SECTIONS
 {
     . = ZPK_BASE;
     .text : { *(.text .text.*) *(.rodata .rodata.*) }
-    /* Align writable storage even when only BSS is present. Export tables start DATA. */
+    /* Align even BSS-only images. Exports come first; metric pointers need DATA relocations. */
     . = ALIGN(32);
-    .data : { *(.data.zoib_exports) *(.data .data.*) }
+    .data : {
+        *(.data.zoib_exports)
+        . = ALIGN(4);
+        _zpk_metrics = .;
+        KEEP(*(SORT_BY_INIT_PRIORITY(.zmetrics.*)))
+        _zpk_metrics_end = .;
+        *(.data .data.*)
+    }
     /* Keep the input type: the packer rejects initialized bytes in the tail. */
     .bss : { *(.bss .bss.* COMMON) }
     .zoib_imports ALIGN(4) : {

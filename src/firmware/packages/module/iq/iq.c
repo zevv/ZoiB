@@ -101,6 +101,7 @@ static const struct zmod_spec iq = {
         [OUT_I] = ZMOD_AUDIO_OUT(.name = "I", .help = ""),
         [OUT_Q] = ZMOD_AUDIO_OUT(.name = "Q", .help = ""),
     ),
+    .metrics = ZMOD_NONE,
     .callbacks = { .init = iq_init, .process = iq_process },
 };
 

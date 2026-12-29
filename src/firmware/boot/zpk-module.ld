@@ -15,6 +15,10 @@ SECTIONS
         _zpk_descriptors = .;
         KEEP(*(.zmods))
         zpk_descriptors_end = .;
+        . = ALIGN(4);
+        _zpk_metrics = .;
+        KEEP(*(SORT_BY_INIT_PRIORITY(.zmetrics.*)))
+        _zpk_metrics_end = .;
         *(.rodata .rodata.*) *(.data .data.*)
     }
     /* Keep the input type: the packer rejects initialized bytes in the tail. */

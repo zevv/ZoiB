@@ -181,6 +181,16 @@ def validate_module(pkg: Package) -> Module:
             raise ValueError(f'{module}: jack[{i}].mask {mask:#x} selects undeclared option[{when}] values')
         jacks.append(Jack(jack_name, jack_help, 'in' if direction else 'out',
                           'audio' if kind else 'cv', when if mask else None, mask))
+
+    # The spec's metric slice holds exactly the package's instance metrics.
+    nmetrics, = struct.unpack_from('<I', body, desc + 0x88)
+    table = pkg.metadata.metrics
+    first, rest = divmod(refs.get(desc + 0x84, -1) - table, zpk.METRIC.size)
+    if nmetrics and (first < 0 or rest or first + nmetrics > pkg.metadata.nmetric):
+        raise ValueError(f'{module}: module metrics outside the package metric table')
+    owned = set(range(first, first + nmetrics)) if nmetrics else set()
+    if owned != {i for i, m in enumerate(pkg.metrics) if m.scope == zpk.INSTANCE_SCOPE}:
+        raise ValueError(f'{module}: instance metrics must be the module spec metrics')
     return Module(fid, name, help_text, tuple(options), tuple(jacks))
 
 

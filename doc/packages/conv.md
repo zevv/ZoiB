@@ -26,7 +26,5 @@ modules - a three or four second impulse response is the max you can get.
 - **send** (audio input) — Mono send. Leave headroom.
 - **wet L** (audio output) — Left wet return.
 - **wet R** (audio output) — Right wet return.
-- **status** (CV output) — 0 read, .5 prepare, 1 ready, negative error / 32.
-- **peak** (CV output) — Max render cycles / 524288 for this IR.
 
 [Back to packages](README.md#the-ugly)

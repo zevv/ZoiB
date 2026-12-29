@@ -5,20 +5,12 @@
  */
 
 #include "zoia.h"
-#include "zmon.h"
 #include "zpackage.h"
-#include "wire/powf.h"
-#include "wire/zbytes.h"
-#include "wire/zlink.h"
 
 ZOIB_QUALITY(ZOIB_UGLY);
 
 #define SLOTS 64
 #define LINK_30 0x000ce800u /* bytes 00 e8 0c 00: LINK 0x30 */
-
-ZOIB_ASSERT(ZPOWF_REPLY <= ZL_MAX_PAYLOAD, powf_stats_fit);
-
-const struct zoib_MIDI_v2 *powf_midi ZOIB_IMPORTS;
 
 struct cache {
     uint32_t cursor, hits, misses, overflows, bypass, blocks;
@@ -26,6 +18,13 @@ struct cache {
 };
 static struct cache cache;
 static void (*powf_next)(void);
+
+/* Audio ISR only. Bypassed calls consume no slot; overflow means none left. */
+ZMETRIC_VAR(blocks, cache.blocks);
+ZMETRIC_VAR(hits, cache.hits);
+ZMETRIC_VAR(misses, cache.misses);
+ZMETRIC_VAR(overflow, cache.overflows);
+ZMETRIC_VAR(bypass, cache.bypass);
 
 /* Stock powf from its second word: the replaced LINK 0x30, then a jump
  * with R0, R1 and RETS as the caller left them. Bit patterns in and out. */
@@ -81,18 +80,7 @@ static void powf_block(void)
     powf_next();
 }
 
-#ifdef ZOIB_HOST
-/* The host test runs single-threaded. */
-static uint32_t irq_off(void)
-{
-    return 0;
-}
-
-static void irq_on(uint32_t mask)
-{
-    (void)mask;
-}
-#else
+#ifndef ZOIB_HOST
 static uint32_t irq_off(void)
 {
     uint32_t mask;
@@ -121,23 +109,6 @@ static uint32_t jump_l(uint32_t site, uint32_t target)
 }
 #endif
 
-static zoib_result powf_request(uint8_t *p, unsigned length, unsigned *reply_length)
-{
-    if (length != 1 || p[0] != ZPOWF_STATS) {
-        return length ? ZOIB_ENOTSUP : ZOIB_EINVAL;
-    }
-    uint32_t mask = irq_off();
-    uint32_t v[] = { cache.blocks, cache.hits, cache.misses, cache.overflows, cache.bypass };
-    irq_on(mask);
-
-    uint8_t *q = p;
-    for (unsigned i = 0; i < sizeof v / sizeof v[0]; ++i) {
-        q = zput_le(q, v[i], 4);
-    }
-    *reply_length = q - p;
-    return ZOIB_OK;
-}
-
 #ifndef ZOIB_HOST
 zoib_result zoib_init(const void *previous)
 {
@@ -157,11 +128,6 @@ zoib_result zoib_init(const void *previous)
     if (!stock) {
         return ZOIB_EGUARD;
     }
-    zoib_result rv = powf_midi->subscribe(ZPOWF_SERVICE, powf_request);
-    if (rv != ZOIB_OK) {
-        return rv;
-    }
-
     /* The cursor reset goes in first, so the first hooked call finds it. */
     mask = irq_off();
     powf_next = fw_dsp_twi_raise;

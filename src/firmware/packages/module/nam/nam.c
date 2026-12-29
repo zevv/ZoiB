@@ -12,7 +12,7 @@ static inline unsigned cycles(void)
 #include "znam_engine.h"
 ZOIB_ASSERT(BLOCK == ZOIA_BLOCK, nam_block_size);
 
-enum { INPUT, OUTPUT, STATUS };
+enum { INPUT, OUTPUT };
 
 static void init(zinst_t *inst, const uint8_t *opts)
 {
@@ -50,8 +50,15 @@ static void process(zinst_t *inst)
     }
     if (status != READY)
         for (int n = 0; n < BLOCK; ++n) out[n] = 0;
-    zmod_cv_out(inst, STATUS, status == READY ? 0x7fffffff : status*0x04000000);
 }
+
+/* READING, READY or -zoib_result. */
+static uint32_t state(zinst_t *inst)
+{
+    const struct nam_state *s = inst->state;
+    return (uint32_t)(s ? s->status : -ZOIB_ENOMEM);
+}
+ZMOD_METRIC_TABLE(nam_metrics, ZMOD_METRIC_FN(state, state));
 
 static const struct zmod_spec nam = {
     .fid = 14,
@@ -64,9 +71,9 @@ static const struct zmod_spec nam = {
     }),
     .jacks = ZMOD_JACKS(
         [INPUT] = ZMOD_AUDIO_IN(.name = "in", .help = "Mono input."),
-        [OUTPUT] = ZMOD_AUDIO_OUT(.name = "out", .help = "Mono capture output."),
-        [STATUS] = ZMOD_CV_OUT(.name = "status", .help = "0 loading, 1 ready, negative error / 32.")
+        [OUTPUT] = ZMOD_AUDIO_OUT(.name = "out", .help = "Mono capture output.")
     ),
+    .metrics = ZMOD_METRICS(nam_metrics),
     .callbacks = { .init = init, .process = process, .free = drop }
 };
 ZASSET_REGISTER(nam);

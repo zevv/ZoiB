@@ -450,18 +450,46 @@ static zoib_result read_active(uint32_t address, struct zoib_active *out)
     return ZOIB_OK;
 }
 
+static uint32_t node_index(unsigned index)
+{
+    uint32_t address = head;
+    while (address && index) {
+        address = node_at(address)->next;
+        --index;
+    }
+    return address;
+}
+
 static zoib_result active(unsigned index, struct zoib_active *out)
 {
     if (!out) {
         return ZOIB_EINVAL;
     }
 
-    uint32_t address = head;
-    while (address && index) {
-        address = node_at(address)->next;
-        --index;
+    return read_active(node_index(index), out);
+}
+
+static zoib_result metrics(unsigned index, struct zoib_metrics *out)
+{
+    if (!out) {
+        return ZOIB_EINVAL;
     }
-    return read_active(address, out);
+
+    uint32_t address = node_index(index);
+    if (!address) {
+        return ZOIB_ENOENT;
+    }
+
+    const struct zoib_node *node = node_at(address);
+    const uint8_t *file = node_file(node);
+    struct zpk_retained view;
+    zpk_read_retained(file, &view);
+    describe(node, &out->active);
+    out->image = file + view.body_offset;
+    out->table = view.nmetric ? (const struct zmetric *)(out->image + view.metrics) : 0;
+    out->text = view.text_size;
+    out->count = view.nmetric;
+    return ZOIB_OK;
 }
 
 static zoib_result find(const struct zpk_name *name, struct zoib_active *out)
@@ -492,6 +520,7 @@ struct zoib_runtime_exports zoib_exports ZOIB_EXPORTS = {
         .active = active,
         .find = find,
         .runtime_info = runtime_info,
+        .metrics = metrics,
     },
     .sched = {
         .now = zoib_clock_now,

@@ -146,6 +146,25 @@ ZOIB_API zoib_result zoib_pkg_install(zoib_session *, const struct zoib_blob *,
                                       struct zoib_install_item *out);
 
 
+/* METRICS: package and instance values
+ * ======================================================================== */
+
+#define ZOIB_METRIC_UINT32 1u
+struct zoib_metric {
+    zoib_string package, name, value; /* raw as decimal for UINT32, 0x%08x otherwise */
+    unsigned type;
+    int instance;                     /* nonzero if module, page and cell are valid */
+    unsigned module, page, cell;      /* saved patch index, page and first grid cell */
+    uint32_t raw;
+};
+
+/* Visit each value in zoib_packages() order, then declaration order.
+ * Optional filter: case-insensitive substring of "PACKAGE.name".
+ * Requires MONITOR. Skips unknown record versions. */
+typedef zoib_result (*zoib_metric_fn)(void *, const struct zoib_metric *);
+ZOIB_API zoib_result zoib_metrics(zoib_session *, const char *filter, zoib_metric_fn, void *);
+
+
 /* SDMIDI: files on the SD card
  * ======================================================================== */
 

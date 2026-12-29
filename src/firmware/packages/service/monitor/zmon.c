@@ -14,10 +14,7 @@ ZOIB_ASSERT(ZOIB_INSTALL_REPLACED == ZMON_REPLACED, monitor_replaced);
 ZOIB_ASSERT(ZOIB_INSTALL_UNCHANGED == ZMON_UNCHANGED, monitor_unchanged);
 
 extern const zinfo_t zoib_info;
-struct {
-    const struct zoib_INSTALL_v4 *install;
-    const struct zoib_SCHED_v1 *sched;
-} zmon ZOIB_IMPORTS;
+struct zmon_imports zmon ZOIB_IMPORTS;
 
 /* Only a new boot clears this result after an accepted request. */
 static zoib_result reset_result;

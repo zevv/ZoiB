@@ -196,13 +196,15 @@ class Commands(unittest.TestCase):
                      'sd put dir/bad*name', 'sd stat file --timeout .501',
                      'sd get name file --timeout .501', 'sd put f --timeout .501',
                      'panel press', 'panel up 1 2', 'panel down', 'panel stomp left right',
-                     'live run -1', 'live run 1 2', 'midi list raw jack', 'nam compile in'):
+                     'live run -1', 'live run 1 2', 'midi list raw jack', 'nam compile in',
+                     'metrics a b'):
             with self.subTest(line=line):
                 p = self.cli(*line.split(), status=2)
                 self.assertIn(b'usage: zoib', p.stderr)
                 self.assertNotIn(bytes(self.device), p.stderr)
         for line in ('sd put dir/file.zna', 'sd put dir/too_long_name file.zna',
-                     'sd stat name', 'patch', 'patch put file', 'install a b'):
+                     'sd stat name', 'patch', 'patch put file', 'install a b',
+                     'metrics', 'metrics sram.'):
             with self.subTest(line=line):
                 p = self.cli(*line.split(), status=1)
                 self.assertIn(bytes(self.device), p.stderr)

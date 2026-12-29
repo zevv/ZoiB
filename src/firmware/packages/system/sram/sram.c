@@ -6,11 +6,7 @@
 
 #include "fwlayout.h"
 #include "zoia.h"
-#include "zmon.h"
 #include "zpackage.h"
-#include "wire/sram.h"
-#include "wire/zbytes.h"
-#include "wire/zlink.h"
 
 ZOIB_QUALITY(ZOIB_UGLY);
 
@@ -27,6 +23,10 @@ ZOIB_QUALITY(ZOIB_UGLY);
 #define KIND2 0x6010u      /* R0 = 0x2 (X) */
 #define KIND1 0x6008u      /* R0 = 0x1 (X) */
 
+#define APPLIED_RANGE(n) (1u << (n))
+#define APPLIED_HOOK 0x40u
+#define APPLIED_JACK 0x80u
+
 static struct range {
     uint32_t base, end;
     int userid;
@@ -38,13 +38,12 @@ static struct range {
 };
 #define RANGES (sizeof ranges / sizeof ranges[0])
 
-ZOIB_ASSERT(ZSRAM_HEADER + RANGES * ZSRAM_RANGE_BYTES <= ZL_MAX_PAYLOAD, sram_stats_fit);
-ZOIB_ASSERT(ZSRAM_RANGE(RANGES - 1) < ZSRAM_HOOK, sram_range_bits);
-
-const struct zoib_MIDI_v2 *sram_midi ZOIB_IMPORTS;
+ZOIB_ASSERT(APPLIED_RANGE(RANGES - 1) < APPLIED_HOOK, sram_range_bits);
 
 static uint32_t applied;
-static volatile uint32_t spilled;
+static volatile uint32_t spilled; /* kind 1 requests no added heap could serve */
+ZMETRIC_VAR(applied, applied);
+ZMETRIC_VAR(spilled, spilled);
 
 void *sram_handler(unsigned size, uint32_t ret);
 extern char sram_entry[];
@@ -146,33 +145,26 @@ static struct heap_use heap_use(int index)
     return u;
 }
 
-static zoib_result sram_request(uint8_t *p, unsigned length, unsigned *reply_length)
+/* Uninstalled ranges report index ~0u and zero usage. */
+static struct heap_use range_use(unsigned n)
 {
-    if (length != 1 || p[0] != ZSRAM_STATS) {
-        return length ? ZOIB_ENOTSUP : ZOIB_EINVAL;
-    }
-    uint32_t mask = irq_off();
-    uint32_t served[RANGES], lost = spilled;
-    for (unsigned i = 0; i < RANGES; ++i) {
-        served[i] = ranges[i].served;
-    }
-    irq_on(mask);
-
-    uint8_t *q = p;
-    *q++ = applied;
-    q = zput_le(q, lost, 4);
-    for (unsigned i = 0; i < RANGES; ++i) {
-        const struct range *r = &ranges[i];
-        struct heap_use u = r->index < 0 ? (struct heap_use){ 0, 0, 0 } : heap_use(r->index);
-        *q++ = (uint8_t)r->index;
-        q = zput_le(q, u.usable, 4);
-        q = zput_le(q, u.live, 4);
-        q = zput_le(q, u.largest, 4);
-        q = zput_le(q, served[i], 4);
-    }
-    *reply_length = q - p;
-    return ZOIB_OK;
+    return ranges[n].index < 0 ? (struct heap_use){ 0, 0, 0 } : heap_use(ranges[n].index);
 }
+
+#define RANGE_METRICS(n) \
+    static uint32_t index##n(void) { return (uint32_t)ranges[n].index; } \
+    static uint32_t usable##n(void) { return range_use(n).usable; } \
+    static uint32_t live##n(void) { return range_use(n).live; } \
+    static uint32_t largest##n(void) { return range_use(n).largest; } \
+    ZMETRIC_FN(index##n, index##n); \
+    ZMETRIC_FN(usable##n, usable##n); \
+    ZMETRIC_FN(live##n, live##n); \
+    ZMETRIC_FN(largest##n, largest##n); \
+    ZMETRIC_VAR(served##n, ranges[n].served)
+
+RANGE_METRICS(0);
+RANGE_METRICS(1);
+ZOIB_ASSERT(RANGES == 2, sram_range_metrics);
 
 /* A heap that the allocator refuses is skipped; heap_install leaves the
  * list unchanged then. Returns the bits of the installed ranges. */
@@ -181,13 +173,13 @@ static uint32_t install_heaps(void)
     uint32_t done = 0;
     for (unsigned i = 0; i < RANGES; ++i) {
         struct range *r = &ranges[i];
-        if (!(SRAM_RANGES & ZSRAM_RANGE(i))) {
+        if (!(SRAM_RANGES & APPLIED_RANGE(i))) {
             continue;
         }
         int next = (int)fw_heap_count;
         if (fw_heap_install((void *)r->base, r->end - r->base, r->userid) == next) {
             r->index = next;
-            done |= ZSRAM_RANGE(i);
+            done |= APPLIED_RANGE(i);
         }
     }
     return done;
@@ -212,22 +204,17 @@ zoib_result zoib_init(const void *previous)
     if (!stock) {
         return ZOIB_EGUARD;
     }
-    zoib_result rv = sram_midi->subscribe(ZSRAM_SERVICE, sram_request);
-    if (rv != ZOIB_OK) {
-        return rv;
-    }
-
     mask = irq_off();
     uint32_t done = install_heaps();
     if (done) {
         *hook_word = branch;
         sync_code(hook);
-        done |= ZSRAM_HOOK;
+        done |= APPLIED_HOOK;
     }
     if (SRAM_JACK_BUFFERS && *kind == KIND2) {
         *kind = KIND1;
         sync_code((uint32_t)kind);
-        done |= ZSRAM_JACK;
+        done |= APPLIED_JACK;
     }
     applied = done;
     irq_on(mask);

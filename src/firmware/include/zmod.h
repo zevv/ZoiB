@@ -90,10 +90,13 @@ struct zmod {
      * after the parameters, and vdesc.cb[6] writes them. 0: none. PATCH
      * validates the record size against it. */
     uint32_t private_size;
+    /* Per-instance metrics: this module's slice of the package metric table. */
+    const struct zmetric *metrics;
+    uint32_t nmetrics;
 };
 
 #define ZMOD_MAGIC      0x444f4d5a      /* "ZMOD" */
-#define ZMOD_SIZE       0x84
+#define ZMOD_SIZE       0x8c
 #ifndef ZOIB_HOST
 ZOIB_ASSERT(sizeof(struct zmod) == ZMOD_SIZE, zmod_size);
 /* Also read directly by the package validator (build/zmods.py). */
@@ -104,6 +107,8 @@ ZOIB_ASSERT(__builtin_offsetof(struct zmod, opts) == 0x68, zmod_options_offset);
 ZOIB_ASSERT(__builtin_offsetof(struct zmod, jacks) == 0x6c, zmod_jacks_offset);
 ZOIB_ASSERT(__builtin_offsetof(struct zmod, njacks) == 0x70, zmod_njacks_offset);
 ZOIB_ASSERT(__builtin_offsetof(struct zmod, private_size) == 0x80, zmod_private_size_offset);
+ZOIB_ASSERT(__builtin_offsetof(struct zmod, metrics) == 0x84, zmod_metrics_offset);
+ZOIB_ASSERT(__builtin_offsetof(struct zmod, nmetrics) == 0x88, zmod_nmetrics_offset);
 ZOIB_ASSERT(sizeof(struct zmod_opt) == 76 && __builtin_offsetof(struct zmod_opt, values) == 12, zmod_option_layout);
 ZOIB_ASSERT(sizeof(struct zmod_jackdef) == 12 && __builtin_offsetof(struct zmod_jackdef, name) == 4, zmod_jack_layout);
 #endif
@@ -141,6 +146,7 @@ struct zmod_spec {
     const char *help;
     struct { const struct zmod_opt *items; unsigned count; } options;
     struct { const struct zmod_jackdef *items; unsigned count; } jacks;
+    struct { const struct zmetric *items; unsigned count; } metrics;
     struct zmod_callbacks callbacks;
 };
 
@@ -152,6 +158,22 @@ struct zmod_spec {
                             .count = ZMOD_COUNT(struct zmod_opt, __VA_ARGS__) }
 #define ZMOD_JACKS(...)   { .items = (const struct zmod_jackdef[]){ __VA_ARGS__ }, \
                             .count = ZMOD_COUNT(struct zmod_jackdef, __VA_ARGS__) }
+/* Per-instance metrics live in the package metric table; the spec points
+ * at them. Declare the table above the spec, the items in it:
+ *   ZMOD_METRIC_TABLE(room_metrics, ZMOD_METRIC_FN(state, state));
+ *   ... .metrics = ZMOD_METRICS(room_metrics), ... */
+#define ZMOD_METRIC_TABLE(table, ...) \
+    static const struct zmetric table[] \
+        __attribute__((section(ZMETRIC_SECTION), used, aligned(4))) = { __VA_ARGS__ }
+#define ZMOD_METRICS(table) { .items = (table), .count = sizeof(table) / sizeof((table)[0]) }
+/* A uint32_t member of the instance state. */
+#define ZMOD_METRIC_VAR(id, type, member) \
+    ZMETRIC_ITEM(id, ZMET_INSTANCE, ZMETRIC_VARIABLE, offset, __builtin_offsetof(type, member), \
+                 __builtin_types_compatible_p(__typeof__(((type *)0)->member), uint32_t) && \
+                 !(__builtin_offsetof(type, member) & 3))
+#define ZMOD_METRIC_FN(id, fn) \
+    ZMETRIC_ITEM(id, ZMET_INSTANCE, ZMETRIC_FUNCTION, instance, fn, \
+                 __builtin_types_compatible_p(__typeof__(fn), uint32_t (struct zinst *)))
 /* Populate both fields of the fixed-size option record. */
 #define ZMOD_VALUES(...) { __VA_ARGS__ }, .nvalues = ZMOD_COUNT(char *, __VA_ARGS__)
 
@@ -203,6 +225,7 @@ struct zmod_spec {
         .opts = (c).options.items, .nopts = (c).options.count, \
         .jacks = (c).jacks.items, .njacks = (c).jacks.count, \
         .callbacks = (c).callbacks, .private_size = (size), \
+        .metrics = (c).metrics.items, .nmetrics = (c).metrics.count, \
     }
 
 #endif

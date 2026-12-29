@@ -1,7 +1,5 @@
-/* SDK reset over a native Z2 loopback: session.c and monitor.c in libzoib
- * talk to the monitor service (router.c, zmon.c) through framed bytes. The
- * scheduler is a single armed item that runs when the SDK delays past its
- * deadline; the reboot itself is simulated by outcome. */
+/* SDK reset over native Z2 loopback. SDK delays advance the mock scheduler;
+ * outcome selects the simulated reboot result. */
 #include <assert.h>
 #include "internal.h"
 #include "zoia.h"
@@ -9,8 +7,10 @@
 #include "fake/transfer.h"
 #include "stock/monitor.h"
 #include "stock/sd_busy.h"
+#include "stock/modules.h"
 #include "../src/firmware/packages/service/monitor/router.c"
 #include "../src/firmware/packages/service/monitor/zmon.c"
+#include "../src/firmware/packages/service/monitor/metrics.c"
 
 const zinfo_t zoib_info = {0};
 static unsigned sends, arms, lost;

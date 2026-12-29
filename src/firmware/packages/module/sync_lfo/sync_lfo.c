@@ -135,6 +135,7 @@ static const struct zmod_spec sync_lfo = {
             .help = "Unipolar CV. Continuous waves hold phase while stopped; trigger stays low. Zero without valid time.",
         ),
     ),
+    .metrics = ZMOD_NONE,
 
     .callbacks = {
         .init = sync_init,

@@ -4,8 +4,6 @@
 
 **Ugly** · `extras/powf.zpk`
 
-Requires: [Monitor](monitor.md)
-
 This package puts a simple cache on the `powf()` implementation.
 
 The blackfin doesn't do native floating point, so every `powf()` call is a lot

@@ -6,7 +6,7 @@
 #include "zfs.h"
 
 struct zoib_runtime_exports {
-    struct zoib_INSTALL_v4 install;
+    struct zoib_INSTALL_v5 install;
     struct zoib_SCHED_v1 sched;
     struct zoib_SDFS_v2 fs;
 };

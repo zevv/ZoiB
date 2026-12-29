@@ -4,6 +4,7 @@
 
 #include "zint.h"
 #include "zoib_result.h"
+#include "wire/metrics.h"
 
 /* Build-only distribution policy. GOOD ships on SD, BAD and UGLY in extras.
  * Each package emits one non-loaded record. Zero is deliberately invalid. */
@@ -22,6 +23,64 @@ enum zoib_quality { ZOIB_GOOD = 1, ZOIB_BAD = 2, ZOIB_UGLY = 3 };
  * without an initializer. The loader binds these fields before zoib_init;
  * the package reads them directly throughout its lifetime. */
 #define ZOIB_IMPORTS __attribute__((section(".zoib_imports"), used))
+
+/* MONITOR reads metrics on demand in the main loop. Names are zero-padded
+ * C identifiers. */
+#define ZMETRIC_NAME_SIZE 8
+#define ZMETRIC_SIZE      16
+
+enum zmetric_form { ZMETRIC_VARIABLE = 1, ZMETRIC_FUNCTION = 2 };
+
+struct zinst;
+struct zmetric {
+    char name[ZMETRIC_NAME_SIZE] __attribute__((nonstring));
+    uint8_t format;             /* ZMET_VERSION | type << 4 */
+    uint8_t scope;              /* ZMET_PACKAGE or ZMET_INSTANCE */
+    uint8_t form;               /* enum zmetric_form */
+    uint8_t spare;              /* zero */
+    union {
+        const volatile uint32_t *variable;  /* package or stock address */
+        uint32_t (*function)(void);
+        uint32_t offset;                    /* bytes from inst->state */
+        uint32_t (*instance)(struct zinst *);
+    } at;
+};
+#ifndef ZOIB_HOST
+ZOIB_ASSERT(sizeof(struct zmetric) == ZMETRIC_SIZE && __alignof__(struct zmetric) == 4, zmetric_layout);
+#endif
+
+/* Native __start/__stop symbols need a C identifier. The pedal linker
+ * sorts numeric suffixes to preserve declaration order within each file. */
+#define ZMETRIC_STR_(x) #x
+#define ZMETRIC_STR(x) ZMETRIC_STR_(x)
+#ifdef ZOIB_HOST
+#define ZMETRIC_SECTION "zmetrics"
+#else
+#define ZMETRIC_SECTION ".zmetrics." ZMETRIC_STR(__COUNTER__)
+#endif
+
+/* A record initializer. ok and the name length are compile-time checks. */
+#define ZMETRIC_CHECK(ok) (0 * sizeof(struct { int zmetric_check : (ok) ? 1 : -1; }))
+#define ZMETRIC_ITEM(id, scope_, form_, field, value, ok) { \
+        .name = #id, .format = ZMET_VERSION | ZMET_UINT32 << 4, \
+        .scope = (scope_), .form = (form_), \
+        .spare = ZMETRIC_CHECK((ok) && sizeof(#id) <= ZMETRIC_NAME_SIZE + 1), \
+        .at = { .field = (value) }, \
+    }
+
+#define ZMETRIC_RECORD(id, form_, field, value, ok) \
+    static const struct zmetric zmetric_rec_##id \
+        __attribute__((section(ZMETRIC_SECTION), used, aligned(4))) = \
+        ZMETRIC_ITEM(id, ZMET_PACKAGE, form_, field, value, ok)
+
+/* Package metrics. Instance metrics belong to a module spec (zmod.h). */
+#define ZMETRIC_VAR(id, var) \
+    ZMETRIC_RECORD(id, ZMETRIC_VARIABLE, variable, &(var), \
+                   __builtin_types_compatible_p(__typeof__(var), uint32_t))
+
+#define ZMETRIC_FN(id, fn) \
+    ZMETRIC_RECORD(id, ZMETRIC_FUNCTION, function, fn, \
+                   __builtin_types_compatible_p(__typeof__(fn), uint32_t (void)))
 
 /* Optional. previous is the prior image's DATA for replacement, otherwise
  * NULL. Reject unsupported replacement. A failing init must publish nothing.

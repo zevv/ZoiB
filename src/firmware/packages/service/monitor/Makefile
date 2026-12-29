@@ -1,1 +1,1 @@
-sources := router.c zmon.c
+sources := metrics.c router.c zmon.c

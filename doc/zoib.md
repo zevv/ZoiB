@@ -40,6 +40,8 @@ the \`zoib install\` command. Note that installing this way only copies
 the files on your device until the next reboot. For a permanent install
 copy the files on SD instead.
 
+* `zoib metrics [options] [<filter>]`: package metrics
+
 ### zoib midi
 
 MIDI ports

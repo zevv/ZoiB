@@ -226,6 +226,30 @@ TEST other_magic_or_version_is_bad_message(void)
     PASS();
 }
 
+/* Keep the version word at the v3 offset so old loaders reject v4 too. */
+ZOIB_ASSERT(ZPK_VERSION_OFFSET == 4 && ZPK_VERSION == 4, zpk_version_word);
+TEST v3_package_is_bad_message(void)
+{
+    struct zpk_geometry g;
+    rewrite(&pkg, ZPK_VERSION_OFFSET, 3);
+    ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
+    ASSERT_RC(ZOIB_EBADMSG, zpk_parse_geometry(pkg.b, ZPK_HEADER, zoib_info.build_id, &g));
+    ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
+    PASS();
+}
+
+TEST metric_table_outside_the_image_is_bad_message(void)
+{
+    const uint32_t bad[][2] = { { TEXT + 2, 1 }, { 4, 0 }, { pkg.image - 12, 1 }, { TEXT, 0x10000000 } };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        build(&pkg, &plain);
+        put32(pkg.b + ZPK_METRICS_OFFSET, bad[i][0]);
+        rewrite(&pkg, ZPK_NMETRIC_OFFSET, bad[i][1]);
+        ASSERT_RC(ZOIB_EBADMSG, parse(pkg.size, pkg.size));
+    }
+    PASS();
+}
+
 TEST other_resident_is_wrong_resident(void)
 {
     struct zpk_geometry g;
@@ -503,6 +527,31 @@ TEST entries_outside_text_are_bad_message(void)
     rewrite(&pkg, ZPK_INIT_OFFSET, ~0u);
     rewrite(&pkg, ZPK_RETIRE_OFFSET, TEXT - 1);
     ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
+    PASS();
+}
+
+/* A 16-byte record fits at just two aligned offsets in 20 bytes of DATA. */
+TEST metric_table_is_file_backed_data(void)
+{
+    static const struct spec wide = { .name = "METRIC", .provides = { { "FOO", 1, 3 } } };
+    const uint32_t good[] = { TEXT, TEXT + 4 }, bad[] = { 0, TEXT - 16, TEXT + 8 };
+    for (unsigned i = 0; i < 2; ++i) {
+        build(&pkg, &wide);
+        put32(pkg.b + ZPK_METRICS_OFFSET, good[i]);
+        rewrite(&pkg, ZPK_NMETRIC_OFFSET, 1);
+        ASSERT_RC(ZOIB_OK, load(&pkg));
+        struct zpk_retained view;
+        zpk_read_retained(pkg.b, &view);
+        ASSERT_EQ(good[i], view.metrics);
+        ASSERT_EQ(1u, view.nmetric);
+        ASSERT_EQ(TEXT, view.text_size);
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        build(&pkg, &wide);
+        put32(pkg.b + ZPK_METRICS_OFFSET, bad[i]);
+        rewrite(&pkg, ZPK_NMETRIC_OFFSET, 1);
+        ASSERT_RC(ZOIB_EBADMSG, load(&pkg));
+    }
     PASS();
 }
 
@@ -803,6 +852,8 @@ SUITE(discovery)
     SET_SETUP(setup, NULL);
     RUN_TEST(built_package_parses);
     RUN_TEST(other_magic_or_version_is_bad_message);
+    RUN_TEST(v3_package_is_bad_message);
+    RUN_TEST(metric_table_outside_the_image_is_bad_message);
     RUN_TEST(other_resident_is_wrong_resident);
     RUN_TEST(size_other_than_the_file_is_bad_message);
     RUN_TEST(prefix_shorter_than_header_or_contract_is_bad_message);
@@ -829,6 +880,7 @@ SUITE(loading)
     RUN_TEST(export_slots_need_a_relocation_each);
     RUN_TEST(imports_inside_the_file_are_bad_message);
     RUN_TEST(entries_outside_text_are_bad_message);
+    RUN_TEST(metric_table_is_file_backed_data);
 }
 
 SUITE(hooks)

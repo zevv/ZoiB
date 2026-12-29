@@ -11,7 +11,7 @@ struct room;
 typedef zoib_result (*room_prepare)(struct room *, const struct room_ir *, int *done);
 struct room {
     volatile int status; /* or negative zoib_result */
-    unsigned peak, clear;
+    uint32_t peak, clear; /* peak render cycles per block for this IR */
     struct engine *dsp;
     struct scratch *fast;
     room_prepare prepare;

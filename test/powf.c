@@ -1,7 +1,4 @@
-/* POWF cache (powf.c), for those who change it: hits, misses, the call
- * past the last slot, the block hook, the arguments that bypass the table,
- * calls outside the audio level and the STATS reply. Stock powf is a fake
- * that records its calls; fw_ipend is a plain word. */
+/* Mock fw_ipend and count calls to the stock powf stub. */
 #include "test.h"
 #include "zint.h"
 
@@ -174,30 +171,17 @@ TEST outside_audio_level(void)
     PASS();
 }
 
-TEST stats_reply(void)
+TEST metrics_name_the_counters(void)
 {
-    CHECK_CALL(call(TWO, HALF, 1));
-    CHECK_CALL(call(TWO, 0, 1));
-    powf_block();
-    CHECK_CALL(call(TWO, HALF, 0));
-    for (uint32_t i = 1; i < SLOTS; ++i) {
-        CHECK_CALL(call(ONE + i, HALF, 1));
-    }
-    CHECK_CALL(call(ONE, HALF, 1));
-
-    uint8_t msg[ZL_MAX_PAYLOAD] = { ZPOWF_STATS };
-    unsigned length = 0;
-    ASSERT_RC(ZOIB_OK, powf_request(msg, 1, &length));
-    ASSERT_EQ_FMT(ZPOWF_REPLY, length, "%u");
-    const uint32_t want[] = { 1, 1, SLOTS, 1, 1 };
+    const struct zmetric *const records[] = { &zmetric_rec_blocks, &zmetric_rec_hits, &zmetric_rec_misses,
+                                              &zmetric_rec_overflow, &zmetric_rec_bypass };
+    const uint32_t *const counters[] = { &cache.blocks, &cache.hits, &cache.misses, &cache.overflows,
+                                         &cache.bypass };
     for (unsigned i = 0; i < 5; ++i) {
-        ASSERT_EQ_FMT(want[i], (uint32_t)zget_le(msg + 4 * i, 4), "%u");
+        ASSERT_EQ(ZMET_PACKAGE, records[i]->scope);
+        ASSERT_EQ(ZMETRIC_VARIABLE, records[i]->form);
+        ASSERT_EQ(counters[i], records[i]->at.variable);
     }
-    msg[0] = ZPOWF_STATS;
-    ASSERT_RC(ZOIB_EINVAL, powf_request(msg, 0, &length));
-    ASSERT_RC(ZOIB_ENOTSUP, powf_request(msg, 2, &length));
-    msg[0] = ZPOWF_STATS + 1;
-    ASSERT_RC(ZOIB_ENOTSUP, powf_request(msg, 1, &length));
     PASS();
 }
 
@@ -211,7 +195,7 @@ SUITE(powf_cache)
     RUN_TEST(block_hook);
     RUN_TEST(bypass_arguments);
     RUN_TEST(outside_audio_level);
-    RUN_TEST(stats_reply);
+    RUN_TEST(metrics_name_the_counters);
 }
 
 GREATEST_MAIN_DEFS();

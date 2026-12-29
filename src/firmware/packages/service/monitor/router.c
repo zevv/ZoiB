@@ -4,6 +4,7 @@
 #include "zoia.h"
 #include "wire/zbytes.h"
 #include "wire/zlink.h"
+#include "wire/metrics.h"
 #include "zpackage.h"
 
 ZOIB_QUALITY(ZOIB_GOOD);
@@ -38,7 +39,8 @@ zoib_result zoib_init(const void *previous)
     if (previous) {
         return ZOIB_ENOTSUP;
     }
-    return router_subscribe(ZMON_SERVICE, zmon_command);
+    zoib_result rv = router_subscribe(ZMON_SERVICE, zmon_command);
+    return rv == ZOIB_OK ? router_subscribe(ZMET_SERVICE, zmet_command) : rv;
 }
 
 /* Enqueue only if the whole frame fits, leaving seven bytes of the usable

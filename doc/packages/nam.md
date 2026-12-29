@@ -30,6 +30,5 @@ The NAM model compiler is available online as well at https://zoib.zevv.nl/
 
 - **in** (audio input) — Mono input.
 - **out** (audio output) — Mono capture output.
-- **status** (CV output) — 0 loading, 1 ready, negative error / 32.
 
 [Back to packages](README.md#the-bad)

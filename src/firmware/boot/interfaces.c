@@ -4,7 +4,7 @@
 
 const struct zoib_provider zoib_builtins[] = {
     {
-        .id = { .name = { "INSTALL" }, .version = 4,
+        .id = { .name = { "INSTALL" }, .version = 5,
                 .slots = sizeof zoib_exports.install / sizeof(void (*)(void)) },
         .table = &zoib_exports.install,
     },

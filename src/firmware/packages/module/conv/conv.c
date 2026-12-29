@@ -2,7 +2,7 @@
 #include "room.h"
 #include "engine.h"
 
-enum { SEND, LEFT, RIGHT, STATUS, PEAK };
+enum { SEND, LEFT, RIGHT };
 
 static zoib_result build_ir(struct room *room, const struct room_ir *ir, int *done)
 {
@@ -74,11 +74,15 @@ static void room_process(zinst_t *inst)
     } else {
         for (int k = 0; k < ZOIA_BLOCK; ++k) left[k] = right[k] = 0;
     }
-    zmod_cv_out(inst, STATUS, status == READY ? 0x7fffffff :
-                status == PREPARING ? 0x40000000 : status*0x04000000);
-    unsigned peak = room ? room->peak : 0;
-    zmod_cv_out(inst, PEAK, peak >= 524288 ? 0x7fffffff : (int32_t)(peak << 12));
 }
+
+/* READING, PREPARING, READY or -zoib_result. */
+static uint32_t state(zinst_t *inst)
+{
+    const struct room *room = inst->state;
+    return (uint32_t)(room ? room->status : -ZOIB_ENOMEM);
+}
+ZMOD_METRIC_TABLE(room_metrics, ZMOD_METRIC_FN(state, state), ZMOD_METRIC_VAR(peak, struct room, peak));
 
 static const struct zmod_spec conv = {
     .fid = 9,
@@ -94,10 +98,9 @@ static const struct zmod_spec conv = {
     .jacks = ZMOD_JACKS(
         [SEND] = ZMOD_AUDIO_IN(.name = "send", .help = "Mono send. Leave headroom."),
         [LEFT] = ZMOD_AUDIO_OUT(.name = "wet L", .help = "Left wet return."),
-        [RIGHT] = ZMOD_AUDIO_OUT(.name = "wet R", .help = "Right wet return."),
-        [STATUS] = ZMOD_CV_OUT(.name = "status", .help = "0 read, .5 prepare, 1 ready, negative error / 32."),
-        [PEAK] = ZMOD_CV_OUT(.name = "peak", .help = "Max render cycles / 524288 for this IR.")
+        [RIGHT] = ZMOD_AUDIO_OUT(.name = "wet R", .help = "Right wet return.")
     ),
+    .metrics = ZMOD_METRICS(room_metrics),
     .callbacks = { .init = room_init, .process = room_process, .free = room_free },
 };
 

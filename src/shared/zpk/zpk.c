@@ -54,11 +54,17 @@ int zpk_valid_kind(const struct zpk_kind *kind)
 
 /* Package metadata */
 
-static int valid_contract(const uint8_t *h, const uint8_t *end)
+/* Check image bounds here; only the loader knows the file-backed DATA bounds. */
+static int valid_contract(const uint8_t *h, const uint8_t *end, unsigned image_size)
 {
     const uint8_t *ids = h + ZPK_CONTRACT_HEADER;
+    unsigned metrics = zpk_word(h + ZPK_METRICS_OFFSET);
+    unsigned nmetric = zpk_word(h + ZPK_NMETRIC_OFFSET);
 
-    if (!zpk_valid_kind(zpk_kind_at(h + ZPK_KIND_OFFSET))) {
+    if (!zpk_valid_kind(zpk_kind_at(h + ZPK_KIND_OFFSET)) ||
+        (nmetric ? (metrics & 3) || metrics > image_size ||
+                       nmetric > (image_size - metrics) / ZPK_METRIC
+                 : metrics != 0)) {
         return 0;
     }
 
@@ -170,7 +176,7 @@ zoib_result zpk_check_metadata(const uint8_t *h, unsigned available, unsigned to
         return rc;
     }
 
-    if (g->records_offset > available || !valid_contract(h, h + g->records_offset)) {
+    if (g->records_offset > available || !valid_contract(h, h + g->records_offset, g->image_size)) {
         return ZOIB_EBADMSG;
     }
 

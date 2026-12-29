@@ -1,10 +1,11 @@
-/* INSTALL v4. One foreground producer at a time; delivery is not reentrant.
+/* INSTALL v5. One foreground producer at a time; delivery is not reentrant.
  * Only committed images enter the inventory. */
 #ifndef ZINSTALL_H
 #define ZINSTALL_H
 #include "zoia.h"
 #include "zoib_result.h"
 #include "zpk/zpk.h"
+#include "zpackage.h"
 
 struct zoib_active {
     struct zpk_name name;
@@ -32,7 +33,16 @@ struct zoib_runtime_info {
 };
 ZOIB_ASSERT(sizeof(struct zoib_runtime_info) == 12, zoib_runtime_info_size);
 
-struct zoib_INSTALL_v4 {
+/* The loader checks table bounds, not record contents. Validate each
+ * target before use. TEXT spans image[0..text). */
+struct zoib_metrics {
+    struct zoib_active active;
+    const uint8_t *image;
+    const struct zmetric *table;
+    uint32_t text, count;
+};
+
+struct zoib_INSTALL_v5 {
     /* Offset zero starts a new file, otherwise continue at the exact next
      * offset with the same original whole-file CRC. Nonempty bytes are
      * disjoint from installer storage and borrowed only for this call.
@@ -47,5 +57,7 @@ struct zoib_INSTALL_v4 {
     /* EINVAL for null output. On success, report fixed identity and bounds,
      * independent of placement and temporary capacity limits. */
     zoib_result (*runtime_info)(struct zoib_runtime_info *out);
+    /* Same index and errors as active(). An empty table is a success. */
+    zoib_result (*metrics)(unsigned index, struct zoib_metrics *out);
 };
 #endif

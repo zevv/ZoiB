@@ -52,12 +52,22 @@ $(eval $(call host-test,conv,../test/conv.c ../test/conv-cache.c,$(TEST_FW) -Ifi
 $(eval $(call host-test,clock,../test/clock.c,$(TEST_SDK),$(TEST_ZOIB)))
 $(eval $(call host-test,graph,../test/graph.c host/libzoib/patch/graph.c,$(TEST_SDK) -Ihost/libzoib/patch,))
 $(eval $(call host-test,display,../test/display.c host/libzoib/panel.c host/libzoib/display.c host/libzoib/render.c host/zoib/display.c host/zoib/render.c,$(TEST_FW) $(TEST_SDK),))
+$(eval $(call host-test,metrics,../test/metrics.c host/libzoib/session.c host/libzoib/metrics.c shared/wire/zlink.c shared/zpk/zpk.c,$(TEST_FW) $(TEST_SDK) -ffunction-sections,$(TEST_GC) -lz))
 $(eval $(call host-test,reset,../test/reset.c host/libzoib/session.c host/libzoib/monitor.c shared/wire/zlink.c,$(TEST_FW) $(TEST_SDK) -ffunction-sections,$(TEST_GC) -lz))
 # SD, services and the package loader.
 $(eval $(call host-test,asset,../test/asset.c,$(TEST_FW) -Ifirmware/lib,))
 $(eval $(call host-test,sd,../test/sd.c,$(TEST_FW),))
 $(eval $(call host-test,sdmidi,../test/sdmidi.c,$(TEST_FW),-lz))
 $(eval $(call host-test,powf,../test/powf.c,$(TEST_FW),))
+
+# Case 0 of ../test/metric-fail.c compiles; every other case must not.
+METRIC_FAIL = $(HOSTCC) $(TEST_FLAGS) $(TEST_FW) -fsyntax-only -DCASE=$(1) $< 2>/dev/null
+.PHONY: test/metric-fail
+test/metric-fail: ../test/metric-fail.c firmware/include/zpackage.h firmware/include/zmod.h
+	$(call step,TEST,metric-fail) $(call METRIC_FAIL,0) || { echo "metric-fail: case 0 failed"; exit 1; }
+	for n in 1 2 3 4 5 6 7 8 9; do \
+	    ! $(call METRIC_FAIL,$$n) || { echo "metric-fail: case $$n compiled"; exit 1; }; done
+test: test/metric-fail
 
 # The loader takes the stock code range from fwlayout.h, generated as for the firmware build.
 $(TEST_DIR)/fwlayout/fwlayout.h: $(ABI) build/syms.py
