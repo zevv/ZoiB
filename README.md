@@ -3,7 +3,8 @@
 ZoiB is an unofficial firmware extension for the Zoia, allowing full control
 over the box: custom modules, device control through MIDI, anything goes. DSP
 usage and memory is the only limit. It brings goodies like an alternative pitch
-shifter, NAM modeling, full device control over MIDI and more.
+shifter, NAM modeling, generic performance improvements, full device control
+over MIDI and more.
 
 [![Demo](doc/demo-2.4.0.jpg)](https://vimeo.com/1257819928)
 
