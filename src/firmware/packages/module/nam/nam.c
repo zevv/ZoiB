@@ -24,7 +24,7 @@ static void init(zinst_t *inst, const uint8_t *opts)
         s->status = -(int)result;
         return;
     }
-    s->fast = nam_l1_alloc(s, &s->history);
+    s->fast = nam_fast_alloc(&s->history);
     if (!s->fast) {
         asset_detach(inst);
         s->status = -ZOIB_ENOMEM;
@@ -35,7 +35,7 @@ static void drop(zinst_t *inst)
 {
     struct nam_state *s = inst->state;
     asset_detach(inst);
-    if (s) nam_l1_free(s->fast);
+    if (s) nam_fast_free(s->fast);
 }
 
 static void process(zinst_t *inst)

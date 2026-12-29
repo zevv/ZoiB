@@ -33,10 +33,9 @@ static void room_init(zinst_t *inst, const uint8_t *opts)
         room->status = -(int)result;
         return;
     }
+    /* The stock allocator falls back to SDRAM: slower, but correct. */
     room->fast = fw_alloc(ZALLOC_FAST, sizeof *room->fast);
-    /* The stock allocator falls back to SDRAM. A slow tile misses deadlines. */
-    uintptr_t base = (uintptr_t)room->fast;
-    if (base >= 0xff800000u && base <= 0xff804000u - sizeof *room->fast)
+    if (room->fast)
         room->dsp = fw_alloc(ZALLOC_SDRAM, sizeof *room->dsp);
     if (!room->dsp) {
         if (room->fast) fw_free(room->fast);

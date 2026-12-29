@@ -11,7 +11,7 @@ static zoib_result begin(zinst_t *inst, const void *data, unsigned bytes)
     memcpy(file, data, bytes);
     zoib_result r = nam_prepare(&s->model, file);
     if (r != ZOIB_OK) return r;
-    nam_l1_clear(s->fast);
+    nam_fast_clear(s->fast);
     memset(&s->history, 0, sizeof s->history);
     return ZOIB_OK;
 }

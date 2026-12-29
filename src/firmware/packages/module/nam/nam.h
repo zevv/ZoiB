@@ -1,7 +1,6 @@
 #ifndef ZOIB_NAM_H
 #define ZOIB_NAM_H
 #include "zoia.h"
-#include "fwlayout.h"
 #include "znam_model.h"
 #include "zasset.h"
 
@@ -12,60 +11,45 @@ struct nam_state {
     struct history history;
 };
 
-/* One instance claims the firmware's unused L1 bank for histories.
- * L1 keeps no state across a reboot: a stale claim needs the magic by chance. */
-enum { NAM_MAGIC = 0x4b4e425a };
-struct nam_bank {
-    uint32_t magic;
-    void *owner;
-    struct bank bank;
-};
-ZOIB_ASSERT(FW_L1_B_FREE < FW_L1_B_END &&
-            sizeof(struct nam_bank) <= FW_L1_B_END - FW_L1_B_FREE, nam_bank_fits);
-
-/* L1 data A below the cache half, or the scratchpad. */
-static inline int nam_l1(const void *p, unsigned bytes)
-{
-    uintptr_t at = (uintptr_t)p;
-    return (at >= 0xff800000u && at <= 0xff804000u-bytes) ||
-           (at >= 0xffb00000u && at <= 0xffb01000u-bytes);
-}
-
-/* Zero the L1 state. SDRAM history is the caller's. */
-static inline void nam_l1_clear(struct work *w)
+/* Zero the fast state. SDRAM history is the caller's. */
+static inline void nam_fast_clear(struct work *w)
 {
     memset(w->pool[AUX], 0, sizeof(struct aux));
-    memset(w->pool[BANK], 0, sizeof(struct bank));
+    for (int k = 0; k < FAST_RINGS; ++k) memset(w->pool[FAST+k], 0, nam_fast[k].bytes);
     memset(w->rings, 0, sizeof w->rings);
 }
 
-/* Return 0 if L1 is short or another instance holds the bank. */
-static inline struct work *nam_l1_alloc(void *owner, struct history *history)
-{
-    /* Take the small block first: the scratchpad heap precedes data A.
-     * Reject the allocator's SDRAM fallback: the kernels need real L1. */
-    struct aux *aux = fw_alloc(ZALLOC_FAST, sizeof *aux);
-    struct work *w = fw_alloc(ZALLOC_FAST, sizeof *w);
-    struct nam_bank *bank = (struct nam_bank *)FW_L1_B_FREE;
-    int held = bank->magic == NAM_MAGIC && bank->owner;
-    if (!nam_l1(aux, sizeof *aux) || !nam_l1(w, sizeof *w) || held) {
-        if (w) fw_free(w);
-        if (aux) fw_free(aux);
-        return 0;
-    }
-    bank->magic = NAM_MAGIC;
-    bank->owner = owner;
-    nam_attach(w, aux, &bank->bank, history);
-    nam_l1_clear(w);
-    return w;
-}
-
-static inline void nam_l1_free(struct work *w)
+/* Free the blocks of w, then w. aux->rings is the start of aux. */
+ZOIB_ASSERT(__builtin_offsetof(struct aux, rings) == 0, nam_aux_rings);
+static inline void nam_fast_free(struct work *w)
 {
     if (!w) return;
-    ((struct nam_bank *)FW_L1_B_FREE)->owner = 0;
-    fw_free(w->pool[AUX]);
+    for (int p = 0; p < POOLS; ++p)
+        if (p != WORK && p != SDRAM && w->pool[p]) fw_free(w->pool[p]);
     fw_free(w);
+}
+
+/* Take fast memory, most critical first: work, aux, then the FAST rings in
+ * rank order. The allocator gives SDRAM when fast memory is short; that is
+ * slower but correct. Return 0 only if the allocator returns null. */
+static inline struct work *nam_fast_alloc(struct history *history)
+{
+    struct work *w = fw_alloc(ZALLOC_FAST, sizeof *w + COPY_PAD);
+    if (!w) return 0;
+    /* fw_alloc zeroes the block: each pool pointer starts null. */
+    w->pool[WORK] = w->rings;
+    w->pool[SDRAM] = history->ring;
+    struct aux *aux = fw_alloc(ZALLOC_FAST, sizeof *aux);
+    int ok = aux != 0;
+    if (ok) w->pool[AUX] = aux->rings;
+    for (int k = 0; ok && k < FAST_RINGS; ++k)
+        ok = (w->pool[FAST+k] = fw_alloc(ZALLOC_FAST, nam_fast[k].bytes + COPY_PAD)) != 0;
+    if (!ok) {
+        nam_fast_free(w);
+        return 0;
+    }
+    nam_fast_clear(w);
+    return w;
 }
 
 enum { NAM_STORAGE = sizeof(struct nam_state) + sizeof(struct nam_file) };
