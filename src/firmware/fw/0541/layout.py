@@ -13,10 +13,16 @@ CODE_START = 0x00000004
 CODE_END = 0x0008a914
 SCRATCH = {'base': 0x00ee0000, 'limit': 0x00ef0000}
 
-# Stock requests a second L1 heap with a duplicate ID. The allocator rejects
-# it, leaving the rest of data B available for one NAM instance's histories.
+# The data B tail above the stock data. Stock requests it as a heap with a
+# duplicate ID, and the allocator rejects it. The end is the end of that
+# request: stock keeps 76 to 80 bytes clear after each L1 heap, and code
+# that reads past its block must not reach the end of data B (0xff908000).
 L1_B_FREE = 0xff9053b8
-L1_B_END = 0xff908000
+L1_B_END = 0xff907fb4
+# Buffers of the factory tester and calibrator in data B. Normal operation
+# does not touch them.
+L1_B_TESTER = 0xff901180
+L1_B_TESTER_END = 0xff904e00
 
 # The resident replaces the hidden mock module. Only these file-backed bytes
 # are available, in this order for the digest.

@@ -9,6 +9,13 @@ memcpy                         0xffa06608  void *@(void *dst, const void *src, u
 memset                         0x000866f0  void *@(void *dst, int c, unsigned n)
 fw_alloc                       0xffa031f4  void *@(int kind, unsigned size)
 fw_free                        0xffa032bc  void @(void *p)
+fw_alloc_heap1_return          0xffa032b0  const uint16_t @[1]
+fw_heap_install                0x000865e0  int @(void *base, unsigned length, int userid)
+fw_heap_malloc                 0x00086b48  void *@(int index, unsigned size)
+fw_hook_heap_full              0x00086c10  const uint16_t @[2]
+fw_hook_jack_buffer_kind       0x0003da76  const uint16_t @[1]
+fw_heap_list                   0x01130ec8  volatile uint32_t *volatile const @
+fw_heap_count                  0x01130ecc  volatile const unsigned @
 fw_hook_sd_ready               0x00000bac  const uint16_t @[2]
 fw_sd_ready                    0x0001195c  int @(void)
 fw_sd_volume                   0x01002eb0  const struct fw_volume *volatile @

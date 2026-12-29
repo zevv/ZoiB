@@ -34,6 +34,8 @@ def generate(root):
             print(f'#define ZPK_ENTRY_OLD{i} 0x{word:08x}', file=out)
         print(f'#define FW_L1_B_FREE 0x{base.layout.L1_B_FREE:08x}', file=out)
         print(f'#define FW_L1_B_END 0x{base.layout.L1_B_END:08x}', file=out)
+        print(f'#define FW_L1_B_TESTER 0x{base.layout.L1_B_TESTER:08x}', file=out)
+        print(f'#define FW_L1_B_TESTER_END 0x{base.layout.L1_B_TESTER_END:08x}', file=out)
         print('#endif', file=out)
     with (root / 'fwsyms.h').open('w') as out:
         print('#ifndef ZOIB_FWSYMS_MODULE_H\n#define ZOIB_FWSYMS_MODULE_H', file=out)
