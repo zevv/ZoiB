@@ -65,6 +65,8 @@ names up to 63 ASCII characters; reply timeout \<= 0.5 s
 
 * `zoib sd put [options] <file> [<name>]`: local file to SD file
 
+* `zoib sd rm [options] <name>`: delete SD file
+
 ### zoib panel
 
 front panel

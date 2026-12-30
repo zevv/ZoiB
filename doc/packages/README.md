@@ -46,7 +46,7 @@ Experiments and work in progress, but might not build, might not work, might eat
 
 ### Modules
 
-- [I/Q](iq.md) — This filter takes your input signal and generates two output signals that have a 90° phase difference, commonly called a analytical signal or I-Q signal. Use this for things like frequency shifters, advanced wave shaping and other DSP trickery.
+- [I/Q](iq.md) — Audio to I-Q converter
 - [IR Room](conv.md) — Mono to stereo wet. Select an IR in /ZOIB
 
 ### System
