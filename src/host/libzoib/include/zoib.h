@@ -210,6 +210,9 @@ ZOIB_API zoib_result zoib_sd_get(zoib_sd *, const char *name, void *buffer, size
 ZOIB_API zoib_result zoib_sd_put(zoib_sd *, const char *name, const void *buffer, size_t size,
                                  int replace, size_t *acknowledged);
 
+/* Delete the file. ZOIB_ENOENT if absent. */
+ZOIB_API zoib_result zoib_sd_remove(zoib_sd *, const char *name);
+
 
 /* Assets: SD files compiled on the host
  * ======================================================================== */

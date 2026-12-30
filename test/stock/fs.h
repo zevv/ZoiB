@@ -111,12 +111,23 @@ static int fw_fs_short(const char *name)
 static unsigned fw_cluster_lba(unsigned c) { return volume.data_lba + (c - 2) * volume.cluster_sectors; }
 static unsigned fw_next_cluster(unsigned c) { return fat[c] ? fat[c] : 0x0fffffff; }
 
-/* 0x00011a1c */
+/* 0x0001195c: the card answers. */
+static int fw_sd_ready(void) { return 1; }
+
+/* 0x00011a1c: the cache is the disk, so a dirty sector is already written. */
 static void fw_cache_read(unsigned lba, void (*cb)(void))
 {
     assert(lba - volume.data_lba < 8);
     fw_sd_cache = disk[lba - volume.data_lba];
     fw_sd_cache_lba = lba;
+    fw_fs_dirty = 0;
+    cb();
+}
+
+/* 0x00011aa4 */
+static void fw_cache_flush(void (*cb)(void))
+{
+    fw_fs_dirty = 0;
     cb();
 }
 
@@ -154,13 +165,15 @@ static int fw_fs_create(struct fw_dir *p, const char *name, void (*cb)(struct fw
 /* 0x00018100: counts the call, never completes. */
 #define fw_fs_write(f, off, len, data, a, b, c, cb) ((void)(cb), ++writes, 1)
 
-/* 0x000137c0: stock uses only lba and slot of the file; this fake only
- * frees the chain. */
+/* 0x000137c0: stock uses only lba and slot of the file; this fake leaves
+ * the FAT and zeroes cluster and size in the short slot. */
 static int fw_fs_truncate(struct fw_file *f, void (*cb)(unsigned))
 {
     assert(f == &rfile);
     ++truncates;
     f->size = f->cluster = 0;
+    unsigned char *e = disk[f->lba - volume.data_lba] + 32 * f->slot;
+    memset(e + 20, 0, 2), memset(e + 26, 0, 6);
     cb(0);
     return 0;
 }

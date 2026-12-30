@@ -19,7 +19,7 @@
 #define ZSD_PAGE 5u
 #define ZSD_LAST_INDEX 65535u
 
-/* OPEN_*, LIST, CLOSE, READ, COMMIT and their STATUS replies use
+/* OPEN_*, LIST, CLOSE, READ, COMMIT, REMOVE and their STATUS replies use
  * [DONE][result...] or [PENDING][ticket:u32]. Only matching STATUS advances
  * pending work. Tickets are nonzero and stable across polls. A completed
  * OPEN/READ uses its pending ticket as fd/transfer ID; READ at EOF returns
@@ -39,6 +39,7 @@ enum zsd_op {
     ZSD_COMMIT      = 10, /* transfer:u32 -> committed raw len:u16 */
     ZSD_STATUS      = 11, /* ticket:u32 -> pending or completed operation result */
     ZSD_OPEN_W      = 12, /* as OPEN_X; create or truncate */
+    ZSD_REMOVE      = 13, /* name bytes (zname_ok) -> empty result; no fd must be open */
 };
 
 /* LIST returns the files from index first while their records fit one

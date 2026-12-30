@@ -797,6 +797,45 @@ TEST unit_outside_ascii_keeps_the_file(void)
     PASS();
 }
 
+/* Remove: the run that TRUNCATE would replace, from its first slot, here
+ * across a one-sector cluster. */
+TEST run_across_a_cluster_is_removed(void)
+{
+    fat[2] = 3;
+    fill(0, 15);
+    at = 15;
+    target();
+    CHECK_CALL(create(long_name, ZSD_FS_REMOVE, ZOIB_OK));
+    ASSERT(!s.file && !s.sector && !s.owner && !fw_fs_dirty);
+    ASSERT_EQ_FMT(1u, truncates, "%u");
+    ASSERT_EQ_FMT(0xe5, slot_at(15)[0], "%#x");
+    ASSERT_EQ_FMT(0xe5, slot_at(16)[0], "%#x");
+    ASSERT_EQ_FMT(0xe5, slot_at(17)[0], "%#x");
+    ASSERT_EQ_FMT('F', slot_at(14)[0], "%c");
+    ASSERT_EQ_FMT(0, slot_at(18)[0], "%d");
+    PASS();
+}
+
+/* Stock calls A.B.C short; REMOVE matches the display name only. */
+TEST remove_of_name_that_stock_calls_short(void)
+{
+    add_long("A.B.C", "A.B.C", "AB~1    C  ", 0x20, 100, 5);
+    CHECK_CALL(create("a.b.c", ZSD_FS_REMOVE, ZOIB_OK));
+    ASSERT_EQ_FMT(1u, truncates, "%u");
+    ASSERT_EQ_FMT(0xe5, slot_at(0)[0], "%#x");
+    ASSERT_EQ_FMT(0xe5, slot_at(1)[0], "%#x");
+    PASS();
+}
+
+TEST remove_of_absent_name_is_not_found(void)
+{
+    fill(0, 3);
+    CHECK_CALL(create("A.TXT", ZSD_FS_REMOVE, ZOIB_ENOENT));
+    ASSERT(!s.file && !s.owner);
+    ASSERT_EQ_FMT(0u, opens, "%u");
+    PASS();
+}
+
 SUITE(overwrite)
 {
     SET_SETUP(setup, nullptr);
@@ -821,6 +860,9 @@ SUITE(overwrite)
     RUN_TEST(short_name_of_an_alias_is_taken);
     RUN_TEST(file_with_attributes_keeps_its_name);
     RUN_TEST(unit_outside_ascii_keeps_the_file);
+    RUN_TEST(run_across_a_cluster_is_removed);
+    RUN_TEST(remove_of_name_that_stock_calls_short);
+    RUN_TEST(remove_of_absent_name_is_not_found);
 }
 
 GREATEST_MAIN_DEFS();

@@ -19,6 +19,7 @@ enum phase {
     /* Only these phases, through DECODING, accept STATUS. */
     OPENING_R,
     OPENING_WRITE,
+    REMOVING,
     LISTING,
     CLOSING,
     READING,
@@ -191,6 +192,8 @@ static zoib_result poll(uint8_t *p, unsigned *reply_length)
     case CLOSING:
         s.fd = 0;
         return done(p, p + 1, reply_length);
+    case REMOVING:
+        return done(p, p + 1, reply_length);
     case READING:
         if (value != s.length) {
             return ZOIB_EIO;
@@ -283,6 +286,7 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
     case ZSD_OPEN_R:
     case ZSD_OPEN_X:
     case ZSD_OPEN_W:
+    case ZSD_REMOVE:
         if (!len || len >= ZNAME_SIZE) {
             return ZOIB_EINVAL;
         }
@@ -351,8 +355,8 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
         return ZOIB_EBUSY;
     }
 
-    int opening = op == ZSD_OPEN_R || op == ZSD_OPEN_X || op == ZSD_OPEN_W;
-    if (op == ZSD_LIST || opening) {
+    int named = op == ZSD_OPEN_R || op == ZSD_OPEN_X || op == ZSD_OPEN_W || op == ZSD_REMOVE;
+    if (op == ZSD_LIST || named) {
         if (s.fd) {
             return ZOIB_EBUSY;
         }
@@ -378,17 +382,20 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
     switch (op) {
     case ZSD_OPEN_R:
     case ZSD_OPEN_X:
-    case ZSD_OPEN_W: {
+    case ZSD_OPEN_W:
+    case ZSD_REMOVE: {
         copy((uint8_t *)s.name, a, len);
         s.name[len] = 0;
         if (!zname_ok(s.name, len)) {
             return ZOIB_EINVAL;
         }
 
-        return start(p, reply_length, op == ZSD_OPEN_R ? OPENING_R : OPENING_WRITE,
+        return start(p, reply_length,
+                     op == ZSD_OPEN_R ? OPENING_R : op == ZSD_REMOVE ? REMOVING : OPENING_WRITE,
                      zsd_fs->open(&s, s.name, op == ZSD_OPEN_R   ? ZSD_FS_READ
                                               : op == ZSD_OPEN_X ? ZSD_FS_CREATE
-                                                                 : ZSD_FS_TRUNCATE));
+                                              : op == ZSD_OPEN_W ? ZSD_FS_TRUNCATE
+                                                                 : ZSD_FS_REMOVE));
     }
     case ZSD_LIST:
         return start(p, reply_length, LISTING, zsd_fs->list(&s, 0, zget_le(a, 2), s.entries, ZSD_PAGE));

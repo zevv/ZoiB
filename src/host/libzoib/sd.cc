@@ -337,3 +337,23 @@ zoib_result zoib_sd_put(zoib_sd *sd, const char *name, const void *buffer, size_
         return ZOIB_OK;
     });
 }
+
+zoib_result zoib_sd_remove(zoib_sd *sd, const char *name)
+{
+    unsigned len = name ? zname_length(name) : 0;
+    if (!sd) {
+        return ZOIB_EINVAL;
+    }
+    if (len == ZNAME_SIZE) {
+        return ZOIB_ELIMIT;
+    }
+    if (!zname_ok(name, len)) {
+        return ZOIB_EINVAL;
+    }
+    reply r;
+    zoib_result rv = run_async(sd->session, ZSD_REMOVE, (const uint8_t *)name, len, &r);
+    if (rv != ZOIB_OK) {
+        return rv;
+    }
+    return r.size ? ZOIB_EBADMSG : ZOIB_OK;
+}

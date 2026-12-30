@@ -176,7 +176,7 @@ TEST wrong_version_is_reported_without_op(void)
 TEST unknown_op_is_not_supported(void)
 {
     ASSERT_RC(ZOIB_ENOTSUP, send(0, 0, 0));
-    ASSERT_RC(ZOIB_ENOTSUP, send(ZSD_OPEN_W + 1, 0, 0));
+    ASSERT_RC(ZOIB_ENOTSUP, send(ZSD_REMOVE + 1, 0, 0));
     PASS();
 }
 
@@ -531,6 +531,25 @@ TEST one_job_and_one_open_file_at_a_time(void)
     PASS();
 }
 
+TEST remove_needs_no_open_fd_and_returns_nothing(void)
+{
+    unsigned fd, ticket;
+    add_file("A.BIN", 10);
+    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    ASSERT_RC(ZOIB_EBUSY, open_file(ZSD_REMOVE, "A.BIN"));
+    ASSERT_RC(ZOIB_OK, close_file(fd));
+    CHECK_CALL(queued(&ticket));
+    CHECK_CALL(complete(ticket));
+    ASSERT_RC(ZOIB_OK, open_file(ZSD_REMOVE, "A.BIN"));
+    CHECK_CALL(queued(&ticket));
+    CHECK_CALL(complete(ticket));
+    ASSERT_EQ(1u, reply);
+    ASSERT_EQ(0u, s.fd);
+    ASSERT_EQ(0, fake_sdfs.file);
+    ASSERT_RC(ZOIB_ENOENT, open_file(ZSD_REMOVE, "B.BIN"));
+    PASS();
+}
+
 TEST tickets_are_not_reused(void)
 {
     unsigned fd, second, ticket;
@@ -608,6 +627,7 @@ SUITE(tickets)
     RUN_TEST(status_needs_the_current_ticket);
     RUN_TEST(file_requests_need_the_open_fd);
     RUN_TEST(one_job_and_one_open_file_at_a_time);
+    RUN_TEST(remove_needs_no_open_fd_and_returns_nothing);
     RUN_TEST(tickets_are_not_reused);
     RUN_TEST(quarantine_stops_the_service);
 }

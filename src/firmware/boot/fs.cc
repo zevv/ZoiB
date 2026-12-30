@@ -39,6 +39,8 @@ enum phase {
     WAIT_VERIFY,
     WAIT_CREATE,
     WAIT_TRUNCATE,
+    WAIT_MARK,
+    WAIT_FLUSH,
     READ_NEXT,
     WAIT_READ,
     WRITE_NEXT,
@@ -46,6 +48,15 @@ enum phase {
     WAIT_TAIL,
     RELEASE,
     DEAD
+};
+
+/* A run of directory slots: the long-name slots, then the short slot. */
+struct slot_run {
+    unsigned lba;
+    unsigned slot;
+    unsigned cluster;
+    unsigned in_cluster;
+    unsigned slots;
 };
 
 /* One lease across all packages, including the idle gaps between file ops. */
@@ -103,6 +114,8 @@ static struct {
     unsigned match_slot;
     unsigned file_size;
     unsigned file_cluster;
+    struct slot_run run;      /* the run of the entry that the scan reads */
+    struct slot_run head;     /* the run of the match; REMOVE marks it from the first slot */
 
     /* The callback writes done last. */
     void *result;
@@ -302,6 +315,12 @@ static void cache_done(void)
     publish(0, 0, 0);
 }
 
+/* As the stock callbacks of a cache write: status 1 if the card is not ready. */
+static void cache_written(void)
+{
+    publish(0, 0, !fw_sd_ready());
+}
+
 static zoib_result submit(int err)
 {
     /* A vendor wrapper refusal is not generally a documented cancellation.
@@ -374,7 +393,8 @@ static int run_fits(void)
 
 zoib_result zsd_fs_open(const void *owner, const char *name, zsd_fs_mode mode)
 {
-    if (mode != ZSD_FS_READ && mode != ZSD_FS_CREATE && mode != ZSD_FS_TRUNCATE) {
+    if (mode != ZSD_FS_READ && mode != ZSD_FS_CREATE && mode != ZSD_FS_TRUNCATE &&
+        mode != ZSD_FS_REMOVE) {
         return ZOIB_EINVAL;
     }
 
@@ -406,7 +426,7 @@ zoib_result zsd_fs_open(const void *owner, const char *name, zsd_fs_mode mode)
     for (unsigned i = 0; i < n; i += 13) { /* stage 1 has no division */
         ++s.slots;
     }
-    if (mode != ZSD_FS_READ && fw_fs_short(s.name)) {
+    if ((mode == ZSD_FS_CREATE || mode == ZSD_FS_TRUNCATE) && fw_fs_short(s.name)) {
         if (!short_key(s.name, n, s.key)) {
             return ZOIB_EINVAL;
         }
@@ -628,6 +648,7 @@ static void candidate(const unsigned char *e, unsigned slot)
 
     s.match_lba = s.lba;
     s.match_slot = slot;
+    s.head = s.run;
     s.file_size = le(e + 28, 4);
     s.file_cluster = (le(e + 20, 2) << 16) | le(e + 26, 2);
 }
@@ -655,10 +676,12 @@ static void scan_entry(const unsigned char *e, unsigned slot)
     }
 
     s.end = s.bad = NOWHERE;
+    s.run = (struct slot_run){ s.lba, slot, s.cluster, s.in_cluster, 1 };
     if (e[11] == 0x0f) {
         unsigned n = (e[0] - 0x40u) & 0xff;
         unsigned tail = lfn_tail(e);
 
+        s.run.slots = n + 1;
         s.left = n;
         s.sum = e[13];
         s.keep = (e[0] & 0xc0) != 0x40 || n > 20;
@@ -709,6 +732,8 @@ static zoib_result replace_found(void)
     return submit(fw_fs_open(s.dir, s.name, file_done));
 }
 
+static zoib_result scan_done(int marker);
+
 static zoib_result scan_entries(void)
 {
     const unsigned char *e = fw_sd_cache;
@@ -721,7 +746,7 @@ static zoib_result scan_entries(void)
         if (!e[0]) {
             s.unknown |= s.left != 0; /* stock takes the end marker and reads on */
             s.slot = i;               /* stock create starts its run here */
-            goto absent;
+            return scan_done(1);
         }
         scan_entry(e, i);
     }
@@ -731,7 +756,7 @@ static zoib_result scan_entries(void)
         s.cluster = fw_next_cluster(s.cluster);
         if (s.cluster >= FAT_EOC) {
             /* No end marker: stock would extend /ZOIB with an unzeroed cluster. */
-            return s.matches || s.taken ? replace_found() : ZOIB_EDIRFULL;
+            return scan_done(0);
         }
         if (!valid_cluster(s.cluster)) {
             return ZOIB_EIO;
@@ -739,12 +764,18 @@ static zoib_result scan_entries(void)
     }
 
     return scan_sector();
+}
 
-absent:
+/* The scan read the whole directory, up to an end marker if marker is set. */
+static zoib_result scan_done(int marker)
+{
+    if (s.mode == ZSD_FS_REMOVE) {
+        return s.matches ? replace_found() : ZOIB_ENOENT;
+    }
     if (s.matches || s.taken) {
         return replace_found(); /* before the guard: EDIRFULL must not hide EEXIST */
     }
-    if (!run_fits()) {
+    if (!marker || !run_fits()) {
         return ZOIB_EDIRFULL;
     }
 
@@ -819,6 +850,70 @@ static zoib_result opened(void)
     s.transferred = s.file->size;
     s.tail = 0;
     return finish(ZOIB_OK);
+}
+
+/* REMOVE: mark the slots of s.head in the sector at s.head.lba. */
+static zoib_result mark_sector(void)
+{
+    arm(WAIT_MARK);
+    fw_cache_read(s.head.lba, cache_written);
+    return ZOIB_OK;
+}
+
+/* The file is empty. REMOVE goes on with the slots, as stock rename
+ * 0x17114 does: from the first slot of the run, the short slot last. */
+static zoib_result emptied(void)
+{
+    return s.mode == ZSD_FS_REMOVE ? mark_sector() : opened();
+}
+
+/* The slots must still be the run that the scan matched: name slots, then
+ * the short slot of the open file, emptied. Mark them only then. A cache
+ * read of the next sector writes this one first. */
+static zoib_result mark_slots(void)
+{
+    unsigned char *e = (unsigned char *)fw_sd_cache + 32 * s.head.slot;
+    unsigned n = min(s.head.slots, 16 - s.head.slot);
+
+    if (s.status || fw_sd_cache_lba != s.head.lba) {
+        return quarantine();
+    }
+    for (unsigned i = 0; i < n; ++i) {
+        const unsigned char *x = e + 32 * i;
+        int bad = !x[0] || x[0] == 0xe5;
+
+        if (i + 1 < s.head.slots) {
+            bad |= x[11] != 0x0f;
+        } else {
+            bad |= (x[11] & ~0x20u) || le(x + 20, 2) || le(x + 26, 2) || le(x + 28, 4) ||
+                   s.head.lba != s.file->lba || s.head.slot + i != s.file->slot;
+        }
+        if (bad) {
+            return quarantine();
+        }
+    }
+
+    for (unsigned i = 0; i < n; ++i) {
+        e[32 * i] = 0xe5;
+    }
+    fw_fs_dirty = 1;
+    s.head.slots -= n;
+    if (!s.head.slots) {
+        arm(WAIT_FLUSH);
+        fw_cache_flush(cache_written);
+        return ZOIB_OK;
+    }
+
+    s.head.slot = 0;
+    if (++s.head.in_cluster == s.volume->cluster_sectors) {
+        s.head.in_cluster = 0;
+        s.head.cluster = fw_next_cluster(s.head.cluster);
+        if (!valid_cluster(s.head.cluster)) {
+            return quarantine();
+        }
+    }
+    s.head.lba = fw_cluster_lba(s.head.cluster) + s.head.in_cluster;
+    return mark_sector();
 }
 
 static zoib_result poll_step(void)
@@ -949,7 +1044,7 @@ static zoib_result poll_step(void)
             return release(ZOIB_EIO);
         }
         if (!s.file->size) { /* Preflight also verified that cluster is zero. */
-            return opened();
+            return emptied();
         }
 
         arm(WAIT_TRUNCATE);
@@ -1002,7 +1097,13 @@ static zoib_result poll_step(void)
             return quarantine();
         }
 
-        return opened();
+        return emptied();
+
+    case WAIT_MARK:
+        return mark_slots();
+
+    case WAIT_FLUSH:
+        return s.status ? quarantine() : release(ZOIB_OK);
 
     case READ_NEXT:
         if (!s.remain) {

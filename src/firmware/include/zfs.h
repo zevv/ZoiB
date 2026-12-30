@@ -4,7 +4,7 @@
 #include "zoib_result.h"
 #include "zname.h"
 
-typedef enum { ZSD_FS_READ, ZSD_FS_CREATE, ZSD_FS_TRUNCATE } zsd_fs_mode;
+typedef enum { ZSD_FS_READ, ZSD_FS_CREATE, ZSD_FS_TRUNCATE, ZSD_FS_REMOVE } zsd_fs_mode;
 
 typedef struct {
     char name[ZNAME_SIZE];
@@ -21,7 +21,9 @@ typedef struct {
  * another name is created as a long name.
  * TRUNCATE replaces one regular file whose display name equals the name
  * without case; another match is ZOIB_EEXIST. ZOIB_EDIRFULL: stock create
- * cannot put the entry safely into /ZOIB. */
+ * cannot put the entry safely into /ZOIB. REMOVE deletes one regular file
+ * whose display name equals the name without case, ZOIB_ENOENT if absent;
+ * another match is ZOIB_EEXIST. It does not retain the card. */
 struct zoib_SDFS_v2 {
     /* Regular files of /ZOIB in stock order, from the qualifying index
      * first. Omits directories, deleted slots and names outside zname_ok.
@@ -31,7 +33,7 @@ struct zoib_SDFS_v2 {
     /* READ matches the display name without ASCII case: ZOIB_ENOENT if
      * absent or not a regular file. A name of ZNAME_SIZE bytes or more
      * is ZOIB_ELIMIT, another invalid name ZOIB_EINVAL. CREATE is exclusive.
-     * TRUNCATE is not atomic. */
+     * TRUNCATE and REMOVE are not atomic. */
     zoib_result (*open)(const void *owner, const char *name, zsd_fs_mode mode);
     zoib_result (*read)(const void *owner, unsigned offset, void *dst, unsigned length);
     zoib_result (*write)(const void *owner, const void *src, unsigned length);

@@ -2,7 +2,8 @@
  * Every call starts one job for its client. poll answers pending
  * fake_sdfs.pending times, then completes the job: list with the entries
  * from index first that match the suffix, in directory order; open with the
- * file size; read and write with the bytes moved; close with zero. One file
+ * file size; read and write with the bytes moved; close and remove with
+ * zero. Remove keeps the entry and opens no file. One file
  * is open at a time and its bytes are fake_sdfs.data, at most
  * FAKE_SDFS_BYTES. Names match exactly, not without case as stock does. */
 #ifndef TEST_FAKE_SDFS_H
@@ -102,7 +103,8 @@ static zoib_result fake_sdfs_open(const void *owner, const char *name, zsd_fs_mo
 {
     ++fake_sdfs.files;
     zsd_fs_entry *e = fake_sdfs_find(name);
-    if (mode == ZSD_FS_READ && !e) return ZOIB_ENOENT;
+    if ((mode == ZSD_FS_READ || mode == ZSD_FS_REMOVE) && !e) return ZOIB_ENOENT;
+    if (mode == ZSD_FS_REMOVE) return fake_sdfs_start(owner, FAKE_SDFS_CLOSE, 0);
     if (mode == ZSD_FS_CREATE && e) return ZOIB_EEXIST;
     zoib_result rc = fake_sdfs_start(owner, FAKE_SDFS_OPEN, mode == ZSD_FS_READ ? e->size : 0);
     if (rc != ZOIB_OK) return rc;

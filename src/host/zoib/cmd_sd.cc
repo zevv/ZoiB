@@ -78,6 +78,11 @@ static zoib_result put(struct device *d, const struct invocation *cmd)
     return transfer(rc, transferred);
 }
 
+static zoib_result erase(struct device *d, const struct invocation *cmd)
+{
+    return zoib_sd_remove(d->sd, cmd->args<sd_args>()->name);
+}
+
 static const char notes[] = "names up to 63 ASCII characters; reply timeout <= 0.5 s";
 static const struct command children[] = {
     {
@@ -107,6 +112,13 @@ static const struct command children[] = {
         .operands = (const struct operand[]){
           { .name = "<file>" }, { .name = "<name>", .optional = 1, .parse = sd_name }, {0} },
         .connected = put,
+    },
+    {
+        .name = "rm",
+        .summary = "delete SD file",
+        .detail = notes,
+        .operands = (const struct operand[]){ { .name = "<name>", .parse = sd_name }, {0} },
+        .connected = erase,
     },
     {0}
 };
