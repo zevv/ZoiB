@@ -23,7 +23,7 @@ static void setup(void *udata)
 }
 
 /* Send [ZSD_PROTO, op, args] to the service. The reply replaces msg. */
-static zoib_result send(unsigned op, const uint8_t *args, unsigned n)
+static zoib_result send(SdOp op, const uint8_t *args, unsigned n)
 {
     msg[0] = ZSD_PROTO;
     msg[1] = (uint8_t)op;
@@ -32,7 +32,7 @@ static zoib_result send(unsigned op, const uint8_t *args, unsigned n)
     return sd_command(msg, n + 2, &reply);
 }
 
-static zoib_result open_file(unsigned op, const char *name)
+static zoib_result open_file(SdOp op, const char *name)
 {
     return send(op, (const uint8_t *)name, strlen(name));
 }
@@ -41,63 +41,63 @@ static zoib_result list(unsigned first)
 {
     uint8_t a[2];
     zput_le(a, first, 2);
-    return send(ZSD_LIST, a, sizeof a);
+    return send(SdOp::List, a, sizeof a);
 }
 
 static zoib_result status(unsigned ticket)
 {
     uint8_t a[4];
     zput_le(a, ticket, 4);
-    return send(ZSD_STATUS, a, sizeof a);
+    return send(SdOp::Status, a, sizeof a);
 }
 
 static zoib_result close_file(unsigned fd)
 {
     uint8_t a[4];
     zput_le(a, fd, 4);
-    return send(ZSD_CLOSE, a, sizeof a);
+    return send(SdOp::Close, a, sizeof a);
 }
 
 static zoib_result commit(unsigned id)
 {
     uint8_t a[4];
     zput_le(a, id, 4);
-    return send(ZSD_COMMIT, a, sizeof a);
+    return send(SdOp::Commit, a, sizeof a);
 }
 
 static zoib_result seek(unsigned fd, unsigned offset)
 {
     uint8_t a[8];
     zput_le(zput_le(a, fd, 4), offset, 4);
-    return send(ZSD_SEEK, a, sizeof a);
+    return send(SdOp::Seek, a, sizeof a);
 }
 
 static zoib_result read_at(unsigned fd, unsigned offset, unsigned n)
 {
     uint8_t a[10];
     zput_le(zput_le(zput_le(a, fd, 4), offset, 4), n, 2);
-    return send(ZSD_READ, a, sizeof a);
+    return send(SdOp::Read, a, sizeof a);
 }
 
 static zoib_result fetch(unsigned id, unsigned offset)
 {
     uint8_t a[6];
     zput_le(zput_le(a, id, 4), offset, 2);
-    return send(ZSD_FETCH, a, sizeof a);
+    return send(SdOp::Fetch, a, sizeof a);
 }
 
 static zoib_result begin(unsigned fd, unsigned offset, unsigned raw, unsigned encoded, unsigned sum)
 {
     uint8_t a[16];
     zput_le(zput_le(zput_le(zput_le(zput_le(a, fd, 4), offset, 4), raw, 2), encoded, 2), sum, 4);
-    return send(ZSD_WRITE_BEGIN, a, sizeof a);
+    return send(SdOp::WriteBegin, a, sizeof a);
 }
 
 static zoib_result data(unsigned id, unsigned offset, const uint8_t *p, unsigned n)
 {
     uint8_t a[6 + ZSD_FRAGMENT];
     memcpy(zput_le(zput_le(a, id, 4), offset, 2), p, n);
-    return send(ZSD_DATA, a, 6 + n);
+    return send(SdOp::Data, a, 6 + n);
 }
 
 static unsigned word(unsigned at, unsigned n) { return zget_le(msg + at, n); }
@@ -124,7 +124,7 @@ static enum greatest_test_res complete(unsigned ticket)
 }
 
 /* Open name to completion and return its fd. */
-static enum greatest_test_res opened(unsigned op, const char *name, unsigned *fd)
+static enum greatest_test_res opened(SdOp op, const char *name, unsigned *fd)
 {
     ASSERT_RC(ZOIB_OK, open_file(op, name));
     CHECK_CALL(queued(fd));
@@ -168,34 +168,34 @@ TEST wrong_version_is_reported_without_op(void)
     msg[0] = ZSD_PROTO - 1;
     ASSERT_RC(ZOIB_EVERSION, sd_command(msg, 1, &reply));
     msg[0] = ZSD_PROTO + 1;
-    msg[1] = ZSD_LIST;
+    msg[1] = (uint8_t)SdOp::List;
     ASSERT_RC(ZOIB_EVERSION, sd_command(msg, 4, &reply));
     PASS();
 }
 
 TEST unknown_op_is_not_supported(void)
 {
-    ASSERT_RC(ZOIB_ENOTSUP, send(0, 0, 0));
-    ASSERT_RC(ZOIB_ENOTSUP, send(ZSD_REMOVE + 1, 0, 0));
+    ASSERT_RC(ZOIB_ENOTSUP, send((SdOp)0, 0, 0));
+    ASSERT_RC(ZOIB_ENOTSUP, send((SdOp)((int)SdOp::Remove + 1), 0, 0));
     PASS();
 }
 
 /* Each op with one byte too few and one too many, before any state check. */
 TEST wrong_argument_lengths_are_invalid(void)
 {
-    static const struct { unsigned op, n; } exact[] = {
-        { ZSD_LIST, 2 }, { ZSD_CLOSE, 4 }, { ZSD_COMMIT, 4 }, { ZSD_STATUS, 4 },
-        { ZSD_SEEK, 8 }, { ZSD_READ, 10 }, { ZSD_FETCH, 6 }, { ZSD_WRITE_BEGIN, 16 },
+    static const struct { SdOp op; unsigned n; } exact[] = {
+        { SdOp::List, 2 }, { SdOp::Close, 4 }, { SdOp::Commit, 4 }, { SdOp::Status, 4 },
+        { SdOp::Seek, 8 }, { SdOp::Read, 10 }, { SdOp::Fetch, 6 }, { SdOp::WriteBegin, 16 },
     };
     uint8_t a[ZL_MAX_PAYLOAD] = { 0 };
     for (unsigned i = 0; i < sizeof exact / sizeof exact[0]; ++i) {
         ASSERT_RC(ZOIB_EINVAL, send(exact[i].op, a, exact[i].n - 1));
         ASSERT_RC(ZOIB_EINVAL, send(exact[i].op, a, exact[i].n + 1));
     }
-    ASSERT_RC(ZOIB_EINVAL, send(ZSD_DATA, a, 6));
-    ASSERT_RC(ZOIB_EINVAL, send(ZSD_DATA, a, 6 + ZSD_FRAGMENT + 1));
-    ASSERT_RC(ZOIB_EINVAL, send(ZSD_OPEN_R, a, 0));
-    ASSERT_RC(ZOIB_EINVAL, send(ZSD_OPEN_X, a, ZNAME_SIZE));
+    ASSERT_RC(ZOIB_EINVAL, send(SdOp::Data, a, 6));
+    ASSERT_RC(ZOIB_EINVAL, send(SdOp::Data, a, 6 + ZSD_FRAGMENT + 1));
+    ASSERT_RC(ZOIB_EINVAL, send(SdOp::OpenR, a, 0));
+    ASSERT_RC(ZOIB_EINVAL, send(SdOp::OpenX, a, ZNAME_SIZE));
     ASSERT_EQ(0, fake_sdfs.lists);
     ASSERT_EQ(0, fake_sdfs.files);
     PASS();
@@ -205,13 +205,13 @@ TEST names_outside_the_rule_are_invalid_up_to_63_bytes_reach_sdfs(void)
 {
     static const char *const names[] = { ".HIDDEN", "TRAIL ", "A/B", "A:B", "A*", "TAB\t" };
     for (unsigned i = 0; i < sizeof names / sizeof names[0]; ++i)
-        ASSERT_RC(ZOIB_EINVAL, open_file(ZSD_OPEN_R, names[i]));
-    ASSERT_RC(ZOIB_EINVAL, send(ZSD_OPEN_W, (const uint8_t *)"A\0B", 3));
+        ASSERT_RC(ZOIB_EINVAL, open_file(SdOp::OpenR, names[i]));
+    ASSERT_RC(ZOIB_EINVAL, send(SdOp::OpenW, (const uint8_t *)"A\0B", 3));
     ASSERT_EQ(0, fake_sdfs.files);
     char name[ZNAME_SIZE];
     memset(name, 'N', sizeof name - 1);
     name[sizeof name - 1] = 0;
-    ASSERT_RC(ZOIB_ENOENT, open_file(ZSD_OPEN_R, name));
+    ASSERT_RC(ZOIB_ENOENT, open_file(SdOp::OpenR, name));
     ASSERT_EQ(1, fake_sdfs.files);
     ASSERT_STR_EQ(name, s.name);
     PASS();
@@ -276,7 +276,7 @@ TEST open_returns_ticket_as_fd_and_size(void)
 {
     unsigned fd;
     add_file("A.BIN", 200);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_EQ(200u, word(5, 4));
     ASSERT_STR_EQ("A.BIN", fake_sdfs.file->name);
     ASSERT_EQ(ZSD_FS_READ, fake_sdfs.mode);
@@ -288,7 +288,7 @@ TEST read_fetches_fragments_in_order(void)
     unsigned fd, id;
     uint8_t got[200];
     add_file("A.BIN", sizeof got);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_OK, read_at(fd, 0, sizeof got));
     CHECK_CALL(queued(&id));
     CHECK_CALL(complete(id));
@@ -310,7 +310,7 @@ TEST read_continues_at_the_position(void)
 {
     unsigned fd, id;
     add_file("A.BIN", 100);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_EINVAL, read_at(fd, 50, 10));
     ASSERT_RC(ZOIB_OK, seek(fd, 50));
     ASSERT_RC(ZOIB_OK, read_at(fd, 50, 80));
@@ -326,7 +326,7 @@ TEST read_of_zero_or_more_than_a_chunk_is_invalid(void)
 {
     unsigned fd;
     add_file("A.BIN", 100);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_EINVAL, read_at(fd, 0, 0));
     ASSERT_RC(ZOIB_EINVAL, read_at(fd, 0, ZSD_CHUNK + 1));
     ASSERT_RC(ZOIB_EINVAL, seek(fd, 101));
@@ -337,7 +337,7 @@ TEST fetch_at_wrong_offset_is_invalid(void)
 {
     unsigned fd, id;
     add_file("A.BIN", 100);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_OK, read_at(fd, 0, 100));
     CHECK_CALL(queued(&id));
     CHECK_CALL(complete(id));
@@ -351,7 +351,7 @@ TEST close_ends_the_fd(void)
 {
     unsigned fd, ticket;
     add_file("A.BIN", 100);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_OK, close_file(fd));
     CHECK_CALL(queued(&ticket));
     CHECK_CALL(complete(ticket));
@@ -366,7 +366,7 @@ TEST close_during_fetch_is_accepted(void)
 {
     unsigned fd, id, ticket;
     add_file("A.BIN", 100);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_OK, read_at(fd, 0, 100));
     CHECK_CALL(queued(&id));
     CHECK_CALL(complete(id));
@@ -383,7 +383,7 @@ TEST close_during_fetch_is_accepted(void)
 TEST raw_upload_is_written_on_commit(void)
 {
     unsigned fd, id, ticket;
-    CHECK_CALL(opened(ZSD_OPEN_X, "NEW.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenX, "NEW.BIN", &fd));
     ASSERT_EQ(0u, word(5, 4));
     ASSERT_RC(ZOIB_OK, begin(fd, 0, 100, 100, adler32(1, bytes, 100)));
     ASSERT_EQ(4u, reply);
@@ -408,7 +408,7 @@ TEST compressed_upload_is_inflated(void)
     for (unsigned i = 0; i < sizeof raw; ++i) raw[i] = (uint8_t)(i % 10);
     ASSERT_EQ(Z_OK, compress(packed, &n, raw, sizeof raw));
     ASSERT(n < sizeof raw);
-    CHECK_CALL(opened(ZSD_OPEN_W, "NEW.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenW, "NEW.BIN", &fd));
     ASSERT_RC(ZOIB_OK, begin(fd, 0, sizeof raw, n, adler32(1, raw, sizeof raw)));
     id = word(0, 4);
     CHECK_CALL(upload(id, packed, n));
@@ -423,7 +423,7 @@ TEST compressed_upload_is_inflated(void)
 TEST upload_with_wrong_checksum_writes_nothing(void)
 {
     unsigned fd, id, ticket;
-    CHECK_CALL(opened(ZSD_OPEN_W, "NEW.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenW, "NEW.BIN", &fd));
     ASSERT_RC(ZOIB_OK, begin(fd, 0, 100, 100, adler32(1, bytes, 100) + 1));
     id = word(0, 4);
     CHECK_CALL(upload(id, bytes, 100));
@@ -438,7 +438,7 @@ TEST upload_with_wrong_checksum_writes_nothing(void)
 TEST data_out_of_order_is_invalid(void)
 {
     unsigned fd, id;
-    CHECK_CALL(opened(ZSD_OPEN_W, "NEW.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenW, "NEW.BIN", &fd));
     ASSERT_RC(ZOIB_OK, begin(fd, 0, 100, 100, 0));
     id = word(0, 4);
     ASSERT_RC(ZOIB_EINVAL, data(id, 10, bytes, 10));
@@ -453,12 +453,12 @@ TEST begin_needs_a_writable_fd_at_its_position(void)
 {
     unsigned fd, ticket;
     add_file("A.BIN", 10);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_EINVAL, begin(fd, 0, 10, 10, 0));
     ASSERT_RC(ZOIB_OK, close_file(fd));
     CHECK_CALL(queued(&ticket));
     CHECK_CALL(complete(ticket));
-    CHECK_CALL(opened(ZSD_OPEN_W, "NEW.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenW, "NEW.BIN", &fd));
     ASSERT_RC(ZOIB_EINVAL, seek(fd, 0));
     ASSERT_RC(ZOIB_EINVAL, begin(fd, 1, 10, 10, 0));
     ASSERT_RC(ZOIB_EINVAL, begin(fd, 0, 10, 11, 0));
@@ -470,7 +470,7 @@ TEST begin_needs_a_writable_fd_at_its_position(void)
 TEST failed_write_refuses_more_writes(void)
 {
     unsigned fd, id, ticket;
-    CHECK_CALL(opened(ZSD_OPEN_W, "NEW.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenW, "NEW.BIN", &fd));
     ASSERT_RC(ZOIB_OK, begin(fd, 0, 10, 10, adler32(1, bytes, 10)));
     id = word(0, 4);
     CHECK_CALL(upload(id, bytes, 10));
@@ -490,7 +490,7 @@ TEST status_needs_the_current_ticket(void)
     unsigned fd, ticket;
     add_file("A.BIN", 10);
     ASSERT_RC(ZOIB_ETICKET, status(0));
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_ETICKET, status(fd));
     ASSERT_RC(ZOIB_OK, close_file(fd));
     CHECK_CALL(queued(&ticket));
@@ -504,7 +504,7 @@ TEST file_requests_need_the_open_fd(void)
 {
     unsigned fd;
     add_file("A.BIN", 10);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_ETICKET, read_at(fd + 1, 0, 10));
     ASSERT_RC(ZOIB_ETICKET, seek(fd + 1, 0));
     ASSERT_RC(ZOIB_ETICKET, close_file(fd + 1));
@@ -519,14 +519,14 @@ TEST one_job_and_one_open_file_at_a_time(void)
     fake_sdfs.pending = 1;
     ASSERT_RC(ZOIB_OK, list(0));
     CHECK_CALL(queued(&ticket));
-    ASSERT_RC(ZOIB_EBUSY, open_file(ZSD_OPEN_R, "A.BIN"));
+    ASSERT_RC(ZOIB_EBUSY, open_file(SdOp::OpenR, "A.BIN"));
     ASSERT_RC(ZOIB_EBUSY, list(0));
     ASSERT_RC(ZOIB_OK, status(ticket));
     ASSERT_EQ(ZSD_PENDING, msg[0]);
     ASSERT_EQ(ticket, word(1, 4));
     CHECK_CALL(complete(ticket));
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
-    ASSERT_RC(ZOIB_EBUSY, open_file(ZSD_OPEN_R, "A.BIN"));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
+    ASSERT_RC(ZOIB_EBUSY, open_file(SdOp::OpenR, "A.BIN"));
     ASSERT_RC(ZOIB_EBUSY, list(0));
     PASS();
 }
@@ -535,18 +535,18 @@ TEST remove_needs_no_open_fd_and_returns_nothing(void)
 {
     unsigned fd, ticket;
     add_file("A.BIN", 10);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
-    ASSERT_RC(ZOIB_EBUSY, open_file(ZSD_REMOVE, "A.BIN"));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
+    ASSERT_RC(ZOIB_EBUSY, open_file(SdOp::Remove, "A.BIN"));
     ASSERT_RC(ZOIB_OK, close_file(fd));
     CHECK_CALL(queued(&ticket));
     CHECK_CALL(complete(ticket));
-    ASSERT_RC(ZOIB_OK, open_file(ZSD_REMOVE, "A.BIN"));
+    ASSERT_RC(ZOIB_OK, open_file(SdOp::Remove, "A.BIN"));
     CHECK_CALL(queued(&ticket));
     CHECK_CALL(complete(ticket));
     ASSERT_EQ(1u, reply);
     ASSERT_EQ(0u, s.fd);
     ASSERT_EQ(0, fake_sdfs.file);
-    ASSERT_RC(ZOIB_ENOENT, open_file(ZSD_REMOVE, "B.BIN"));
+    ASSERT_RC(ZOIB_ENOENT, open_file(SdOp::Remove, "B.BIN"));
     PASS();
 }
 
@@ -554,11 +554,11 @@ TEST tickets_are_not_reused(void)
 {
     unsigned fd, second, ticket;
     add_file("A.BIN", 10);
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &fd));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &fd));
     ASSERT_RC(ZOIB_OK, close_file(fd));
     CHECK_CALL(queued(&ticket));
     CHECK_CALL(complete(ticket));
-    CHECK_CALL(opened(ZSD_OPEN_R, "A.BIN", &second));
+    CHECK_CALL(opened(SdOp::OpenR, "A.BIN", &second));
     ASSERT(second > ticket && ticket > fd);
     PASS();
 }
@@ -567,14 +567,14 @@ TEST quarantine_stops_the_service(void)
 {
     unsigned ticket;
     add_file("A.BIN", 10);
-    ASSERT_RC(ZOIB_OK, open_file(ZSD_OPEN_R, "A.BIN"));
+    ASSERT_RC(ZOIB_OK, open_file(SdOp::OpenR, "A.BIN"));
     CHECK_CALL(queued(&ticket));
     fake_sdfs.poll_rc = ZOIB_EQUARANTINED;
     ASSERT_RC(ZOIB_EQUARANTINED, status(ticket));
     int files = fake_sdfs.files;
     ASSERT_RC(ZOIB_EQUARANTINED, list(0));
-    ASSERT_RC(ZOIB_EQUARANTINED, open_file(ZSD_OPEN_R, "A.BIN"));
-    ASSERT_RC(ZOIB_EINVAL, send(ZSD_LIST, 0, 0));  /* arguments first */
+    ASSERT_RC(ZOIB_EQUARANTINED, open_file(SdOp::OpenR, "A.BIN"));
+    ASSERT_RC(ZOIB_EINVAL, send(SdOp::List, 0, 0));  /* arguments first */
     ASSERT_EQ(files, fake_sdfs.files);
     ASSERT_EQ(0, fake_sdfs.lists);
     PASS();

@@ -17,10 +17,10 @@ struct zoib_patch {
     uint8_t image[ZPM_IMAGE_BYTES];
 };
 
-static zoib_result exchange(zoib_session *s, enum op op, const uint8_t *args, unsigned size,
+static zoib_result exchange(zoib_session *s, PatchOp op, const uint8_t *args, unsigned size,
                             struct reply *out)
 {
-    return request(s, ZPM_SERVICE, ZPM_PROTO, op, args, size, out);
+    return request(s, ZPM_SERVICE, ZPM_PROTO, (unsigned)op, args, size, out);
 }
 
 zoib_result zoib_patch_create(zoib_session *s, zoib_patch **out)
@@ -93,7 +93,8 @@ static zoib_result param(zoib_patch *patch, const struct zoib_address *a, const 
         n += 4;
     }
     struct reply r;
-    enum op op = revision ? GUARDED_SET : expected ? COMPARE_SET : value ? SET : INSPECT;
+    PatchOp op = revision ? PatchOp::GuardedSet :
+                 expected ? PatchOp::CompareSet : value ? PatchOp::Set : PatchOp::Inspect;
     zoib_result rc = exchange(patch->session, op, args, n, &r);
     if (rc != ZOIB_OK) {
         return rc;
@@ -136,7 +137,7 @@ zoib_result zoib_patch_observe(zoib_patch *patch, struct zoib_observation *out)
     }
     struct reply r;
     const uint8_t dsp = ZPM_OBSERVE_DSP;
-    zoib_result rc = exchange(patch->session, OBSERVE, &dsp, 1, &r);
+    zoib_result rc = exchange(patch->session, PatchOp::Observe, &dsp, 1, &r);
     if (rc != ZOIB_OK) {
         return rc;
     }
@@ -168,13 +169,13 @@ zoib_result zoib_patch_observe(zoib_patch *patch, struct zoib_observation *out)
     return ZOIB_OK;
 }
 
-static zoib_result download(zoib_patch *patch, enum op op, uint32_t previous,
+static zoib_result download(zoib_patch *patch, PatchOp op, uint32_t previous,
                             struct reply *out, uint32_t *next)
 {
     zoib_session *s = patch->session;
     uint8_t args[6];
     put32(args, previous);
-    int types = op == TYPES;
+    int types = op == PatchOp::Types;
     struct reply r;
     zoib_result rc = exchange(s, op, types ? args : nullptr, types ? 4 : 0, &r);
     if (rc != ZOIB_OK) {
@@ -188,7 +189,7 @@ static zoib_result download(zoib_patch *patch, enum op op, uint32_t previous,
     uint32_t sum = get32(r.data + 6);
     unsigned more = types ? r.data[10] : 0;
     if (ticket <= previous || size > ZPM_IMAGE_BYTES || more > 1 || (!size && (previous || more)) ||
-        (op == SNAPSHOT && (size < ZPM_MIN_BYTES || size == ZPM_IMAGE_BYTES || size % 4))) {
+        (op == PatchOp::Snapshot && (size < ZPM_MIN_BYTES || size == ZPM_IMAGE_BYTES || size % 4))) {
         return ZOIB_EBADMSG;
     }
     /* The next request invalidates the borrowed header. */
@@ -196,7 +197,7 @@ static zoib_result download(zoib_patch *patch, enum op op, uint32_t previous,
     for (unsigned off = 0; off < size; off += ZTRANSFER_CHUNK) {
         unsigned raw = smaller(ZTRANSFER_CHUNK, size - off);
         put16(args + 4, off);
-        rc = exchange(s, READ, args, sizeof args, &r);
+        rc = exchange(s, PatchOp::Read, args, sizeof args, &r);
         if (rc != ZOIB_OK) {
             return rc;
         }
@@ -209,7 +210,7 @@ static zoib_result download(zoib_patch *patch, enum op op, uint32_t previous,
         }
         for (unsigned pos = 0; pos < encoded; pos += FRAGMENT) {
             put16(args + 4, pos);
-            rc = exchange(s, FETCH, args, sizeof args, &r);
+            rc = exchange(s, PatchOp::Fetch, args, sizeof args, &r);
             if (rc != ZOIB_OK) {
                 return rc;
             }
@@ -241,9 +242,9 @@ static zoib_result download(zoib_patch *patch, enum op op, uint32_t previous,
     return ZOIB_OK;
 }
 
-zoib_result patch_snapshot(zoib_patch *patch, enum op op, struct reply *out)
+zoib_result patch_snapshot(zoib_patch *patch, PatchOp op, struct reply *out)
 {
-    if (!patch || !out || (op != SNAPSHOT && op != PARAMS && op != GRAPH)) {
+    if (!patch || !out || (op != PatchOp::Snapshot && op != PatchOp::Params && op != PatchOp::Graph)) {
         return ZOIB_EINVAL;
     }
     return download(patch, op, 0, out, nullptr);
@@ -254,7 +255,7 @@ zoib_result patch_type_page(zoib_patch *patch, uint32_t previous, struct reply *
     if (!patch || !page || !next) {
         return ZOIB_EINVAL;
     }
-    return download(patch, TYPES, previous, page, next);
+    return download(patch, PatchOp::Types, previous, page, next);
 }
 
 zoib_result zoib_patch_params(zoib_patch *patch, zoib_param_fn visit, void *ctx)
@@ -263,7 +264,7 @@ zoib_result zoib_patch_params(zoib_patch *patch, zoib_param_fn visit, void *ctx)
         return ZOIB_EINVAL;
     }
     struct reply records;
-    zoib_result rc = patch_snapshot(patch, PARAMS, &records);
+    zoib_result rc = patch_snapshot(patch, PatchOp::Params, &records);
     if (rc != ZOIB_OK || !records.size) {
         return rc;
     }
@@ -299,7 +300,7 @@ zoib_result zoib_patch_get(zoib_patch *patch, void *image, size_t capacity)
         return ZOIB_EINVAL;
     }
     struct reply r;
-    zoib_result rc = patch_snapshot(patch, SNAPSHOT, &r);
+    zoib_result rc = patch_snapshot(patch, PatchOp::Snapshot, &r);
     if (rc != ZOIB_OK) {
         return rc;
     }
@@ -311,7 +312,7 @@ zoib_result zoib_patch_get(zoib_patch *patch, void *image, size_t capacity)
     return ZOIB_OK;
 }
 
-static zoib_result activate(zoib_session *s, enum op op, const uint8_t *args, unsigned size,
+static zoib_result activate(zoib_session *s, PatchOp op, const uint8_t *args, unsigned size,
                             uint32_t ticket)
 {
     struct reply r;
@@ -355,7 +356,7 @@ static zoib_result activate(zoib_session *s, enum op op, const uint8_t *args, un
         }
         uint8_t status[4];
         put32(status, ticket);
-        rc = exchange(s, STATUS, status, sizeof status, &r);
+        rc = exchange(s, PatchOp::Status, status, sizeof status, &r);
     }
 }
 
@@ -365,7 +366,7 @@ zoib_result zoib_patch_revision(zoib_patch *patch, uint32_t *out)
         return ZOIB_EINVAL;
     }
     struct reply r;
-    zoib_result rc = exchange(patch->session, REVISION, nullptr, 0, &r);
+    zoib_result rc = exchange(patch->session, PatchOp::Revision, nullptr, 0, &r);
     if (rc != ZOIB_OK) {
         return rc;
     }
@@ -385,7 +386,7 @@ zoib_result zoib_patch_features(zoib_patch *patch, uint32_t *out)
         return ZOIB_EINVAL;
     }
     struct reply r;
-    zoib_result rc = exchange(patch->session, FEATURES, nullptr, 0, &r);
+    zoib_result rc = exchange(patch->session, PatchOp::Features, nullptr, 0, &r);
     if (rc != ZOIB_OK) {
         return rc;
     }
@@ -406,7 +407,7 @@ zoib_result zoib_patch_cv(zoib_patch *patch, const struct zoib_port *port, uint3
     put32(p, revision);
     memcpy(p + 4, port, 3);
     struct reply r;
-    zoib_result rc = exchange(patch->session, SAMPLE_CV, p, sizeof p, &r);
+    zoib_result rc = exchange(patch->session, PatchOp::SampleCv, p, sizeof p, &r);
     if (rc != ZOIB_OK) {
         return rc;
     }
@@ -450,7 +451,7 @@ static zoib_result edit(zoib_patch *patch, const struct zoib_edit *e, const uint
     } else {
         p[ZPM_EDIT_SIZE] = e->color;
     }
-    return activate(patch->session, EDIT, p, ZPM_EDIT_SIZE + (strength ? 2 : !!e->color), 0);
+    return activate(patch->session, PatchOp::Edit, p, ZPM_EDIT_SIZE + (strength ? 2 : !!e->color), 0);
 }
 
 zoib_result zoib_patch_edit(zoib_patch *patch, const struct zoib_edit *e)
@@ -484,7 +485,7 @@ zoib_result zoib_patch_put(zoib_patch *patch, const void *image, size_t size)
     put16(p, used);
     put32(p + 2, adler32(1, src, used));
     struct reply r;
-    zoib_result rc = exchange(s, BEGIN, p, 6, &r);
+    zoib_result rc = exchange(s, PatchOp::Begin, p, 6, &r);
     if (rc != ZOIB_OK) {
         return rc;
     }
@@ -503,7 +504,7 @@ zoib_result zoib_patch_put(zoib_patch *patch, const void *image, size_t size)
             unsigned n = smaller(FRAGMENT, encoded - at);
             put16(p + 4, at);
             memcpy(p + 6, patch->block + at, n);
-            rc = exchange(s, DATA, p, 6 + n, nullptr);
+            rc = exchange(s, PatchOp::Data, p, 6 + n, nullptr);
             if (rc != ZOIB_OK) {
                 return rc;
             }
@@ -511,10 +512,10 @@ zoib_result zoib_patch_put(zoib_patch *patch, const void *image, size_t size)
         put16(p + 4, off);
         put16(p + 6, raw);
         put32(p + 8, adler32(1, src + off, raw));
-        rc = exchange(s, BLOCK, p, 12, nullptr);
+        rc = exchange(s, PatchOp::Block, p, 12, nullptr);
         if (rc != ZOIB_OK) {
             return rc;
         }
     }
-    return activate(s, COMMIT, p, 4, ticket);
+    return activate(s, PatchOp::Commit, p, 4, ticket);
 }

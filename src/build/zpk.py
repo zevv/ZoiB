@@ -37,7 +37,7 @@ def package_quality(elf: image.Elf, filename: str) -> Quality:
     try:
         return Quality(struct.unpack_from('<I', elf.raw, sections[0][4])[0])
     except ValueError:
-        raise ValueError(f'{filename}: expected ZOIB_GOOD, ZOIB_BAD or ZOIB_UGLY') from None
+        raise ValueError(f'{filename}: expected Quality::Good, Quality::Bad or Quality::Ugly') from None
 
 
 class Role(Enum):

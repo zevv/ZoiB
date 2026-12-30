@@ -1,7 +1,7 @@
 #include "live.h"
 #include "abi.h"
 
-ZOIB_QUALITY(ZOIB_BAD);
+ZOIB_QUALITY(Quality::Bad);
 const struct zoib_ZLOOKUP_v3 *patch_zlookup ZOIB_IMPORTS;
 const struct zoib_MIDI_v2 *patch_midi ZOIB_IMPORTS;
 const struct zoib_COMMIT_v1 *patch_commit ZOIB_IMPORTS;

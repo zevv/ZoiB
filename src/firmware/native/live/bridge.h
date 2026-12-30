@@ -10,10 +10,10 @@ static_assert(std::atomic_int::is_always_lock_free && std::atomic_uint::is_alway
 
 #define LIVE_RATE 48000u
 
-enum live_role { LIVE_ABSENT, LIVE_AUDIO_IN, LIVE_CV_IN, LIVE_AUDIO_OUT, LIVE_CV_OUT };
+enum class LiveRole { Absent, AudioIn, CvIn, AudioOut, CvOut };
 
 struct live_jack {
-    enum live_role role;
+    LiveRole role;
     const char *name;
     float *buffer;              /* current cycle's buffer; owned by the RT thread */
     int32_t block[ZOIA_BLOCK];  /* audio block, or CV in block[0] */

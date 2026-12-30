@@ -20,10 +20,8 @@ static_assert(ATOMIC_LLONG_LOCK_FREE == 2 && ATOMIC_INT_LOCK_FREE == 2,
 
 typedef unsigned long long word;
 
-enum control {
-    CONNECTED = 1, FREEWHEEL = 2, SHUTDOWN = 4, RATE_CHANGED = 8, OVERFLOW = 16,
-    GENERATION = 32
-};
+constexpr word CONNECTED = 1, FREEWHEEL = 2, SHUTDOWN = 4, RATE_CHANGED = 8, OVERFLOW = 16;
+constexpr word GENERATION = 32;
 
 struct history {
     word state, end;
@@ -109,7 +107,7 @@ static void freewheel_cb(int on, void *ctx)
     struct zoib_capture *a = (zoib_capture *)ctx;
     word old = a->state.load(), next;
     do {
-        next = ((old & ~(word)FREEWHEEL) | (on ? FREEWHEEL : 0)) + GENERATION;
+        next = ((old & ~FREEWHEEL) | (on ? FREEWHEEL : 0)) + GENERATION;
     } while (!a->state.compare_exchange_weak(old, next));
 }
 
@@ -122,7 +120,7 @@ static void refresh_route(struct zoib_capture *a, bool changed)
         if (fault(old)) return;
         word route = jack.port_connected(a->in) > 0 ? CONNECTED : 0;
         if (!changed && (old & CONNECTED) == route) return;
-        word next = ((old & ~(word)CONNECTED) | route) + GENERATION;
+        word next = ((old & ~CONNECTED) | route) + GENERATION;
         if (a->state.compare_exchange_strong(old, next)) return;
     }
     /* Preserve invalidation under contention even if the foreground must

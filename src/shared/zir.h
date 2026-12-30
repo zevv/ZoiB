@@ -7,7 +7,7 @@
  * interleaved. Value = Q31 mantissa * 2^shift. The taps start at byte 16,
  * so a file in an aligned buffer serves them in place. The CRC covers
  * every byte after its own field. */
-enum { ZIR_RATE = 48000, ZIR_FRAMES = 4 * ZIR_RATE, ZIR_SHIFT = 16 };
+constexpr int ZIR_RATE = 48000, ZIR_FRAMES = 4 * ZIR_RATE, ZIR_SHIFT = 16;
 #define ZIR_MAGIC 0x3152495au /* ZIR1 */
 struct zir_file {
     uint32_t magic, crc;

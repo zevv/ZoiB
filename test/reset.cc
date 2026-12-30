@@ -15,7 +15,8 @@
 const zinfo_t zoib_info = {};
 static unsigned sends, arms, lost;
 static uint64_t time_ms, ready_ms;
-static enum { RESTART, VETO, ROM_ERROR, OFFLINE } outcome;
+enum class Outcome { Restart, Veto, RomError, Offline };
+static Outcome outcome;
 
 static struct zsched_work *pending;
 static uint64_t ticks(void) { return zsched_ms(time_ms); }
@@ -38,14 +39,14 @@ static zoib_result delay(void *ctx, unsigned ms)
         struct zsched_work *w = pending;
         pending = nullptr;
         w->link = nullptr;
-        fw_fs_dirty = outcome == VETO;
+        fw_fs_dirty = outcome == Outcome::Veto;
         w->run(w);
         fw_fs_dirty = 0;
-        if (outcome == RESTART || outcome == OFFLINE) {
+        if (outcome == Outcome::Restart || outcome == Outcome::Offline) {
             reset_result = ZOIB_OK; /* New boot's BSS. */
             router_reply_length = 0;
             /* Hardware was still unavailable at the former 10 s cutoff. */
-            ready_ms = outcome == RESTART ? time_ms + 11500 : UINT64_MAX;
+            ready_ms = outcome == Outcome::Restart ? time_ms + 11500 : UINT64_MAX;
         }
     }
     return ZOIB_OK;
@@ -87,7 +88,7 @@ static void setup(void *udata)
     stock_sd_busy_reset();
     sends = arms = lost = 0;
     time_ms = ready_ms = 0;
-    outcome = RESTART;
+    outcome = Outcome::Restart;
     pending = nullptr;
     memset(&zmon_counts, 0, sizeof zmon_counts);
     memset(&router_rx, 0, sizeof router_rx);
@@ -110,38 +111,38 @@ static void teardown(void *udata)
 
 /* One reset cycle. Each stage names the state it ends in; replay(s) leaves
  * the state that the tests of stage s start from. */
-enum stage {
-    BOOTED,         /* monitor registered, session open */
-    RESET_PENDING,  /* the reply to an accepted reset was lost; the reset stays armed */
-    VETOED,         /* card activity vetoed the reboot */
-    ROM_FAILED,     /* the ROM refused the next reboot */
-    RESTARTED,      /* a reset that waited for the restart */
+enum class ResetStage {
+    Booted,         /* monitor registered, session open */
+    ResetPending,  /* the reply to an accepted reset was lost; the reset stays armed */
+    Vetoed,         /* card activity vetoed the reboot */
+    RomFailed,     /* the ROM refused the next reboot */
+    Restarted,      /* a reset that waited for the restart */
 };
 
-static enum greatest_test_res run_stage(enum stage stage)
+static enum greatest_test_res run_stage(ResetStage stage)
 {
     switch (stage) {
-    case BOOTED:
+    case ResetStage::Booted:
         ASSERT_RC(ZOIB_OK, zoib_init(nullptr));
         ASSERT_RC(ZOIB_OK, zoib_create(&io, 500, 5, &s));
         break;
-    case RESET_PENDING:
+    case ResetStage::ResetPending:
         lost = 1;
         sends = 0;
         ASSERT_RC(ZOIB_ETIMEDOUT, zoib_reset(s));
         break;
-    case VETOED:
+    case ResetStage::Vetoed:
         ASSERT_RC(ZOIB_EBUSY, zoib_ping(s));
-        outcome = VETO;
+        outcome = Outcome::Veto;
         (void)delay(nullptr, 250);
         break;
-    case ROM_FAILED:
+    case ResetStage::RomFailed:
         ASSERT_RC(ZOIB_EBUSY, zoib_reset(s));
-        outcome = ROM_ERROR;
+        outcome = Outcome::RomError;
         ASSERT_RC(ZOIB_EIO, zoib_reset(s));
         break;
-    case RESTARTED:
-        outcome = RESTART;
+    case ResetStage::Restarted:
+        outcome = Outcome::Restart;
         sends = 0;
         ASSERT_RC(ZOIB_OK, zoib_reset(s));
         break;
@@ -150,22 +151,22 @@ static enum greatest_test_res run_stage(enum stage stage)
 }
 
 /* Run every stage up to and including last. */
-static enum greatest_test_res replay(enum stage last)
+static enum greatest_test_res replay(ResetStage last)
 {
-    for (int i = BOOTED; i <= last; ++i) CHECK_CALL(run_stage((stage)i));
+    for (int i = (int)ResetStage::Booted; i <= (int)last; ++i) CHECK_CALL(run_stage((ResetStage)i));
     PASS();
 }
 
 TEST reset_without_session_is_invalid(void)
 {
-    CHECK_CALL(replay(BOOTED));
+    CHECK_CALL(replay(ResetStage::Booted));
     ASSERT_RC(ZOIB_EINVAL, zoib_reset(nullptr));
     PASS();
 }
 
 TEST raw_reset_frame_is_ignored(void)
 {
-    CHECK_CALL(replay(BOOTED));
+    CHECK_CALL(replay(ResetStage::Booted));
     uint8_t body[10] = {ZMON_SERVICE, 0, ZMON_PROTO, ZMON_RESET};
     put32(body + 4, ZMON_RESET_KEY);
     uint8_t wire[ZL_MAX_WIRE];
@@ -179,14 +180,14 @@ TEST raw_reset_frame_is_ignored(void)
 
 TEST reset_with_wrong_key_is_invalid(void)
 {
-    CHECK_CALL(replay(BOOTED));
+    CHECK_CALL(replay(ResetStage::Booted));
     ASSERT_RC(ZOIB_EINVAL, request(s, ZMON_SERVICE, ZMON_PROTO, ZMON_RESET, "oops", 4, nullptr));
     PASS();
 }
 
 TEST reset_during_card_activity_is_busy(void)
 {
-    CHECK_CALL(replay(BOOTED));
+    CHECK_CALL(replay(ResetStage::Booted));
     fw_fs_busy = 1;
     ASSERT_RC(ZOIB_EBUSY, zoib_reset(s));
     ASSERT_EQ_FMT(0u, arms, "%u");
@@ -195,7 +196,7 @@ TEST reset_during_card_activity_is_busy(void)
 
 TEST reset_with_full_tx_ring_times_out(void)
 {
-    CHECK_CALL(replay(BOOTED));
+    CHECK_CALL(replay(ResetStage::Booted));
     fw_midi_tx_wr = 120;
     ASSERT_RC(ZOIB_ETIMEDOUT, zoib_reset(s));
     ASSERT_EQ_FMT(0u, arms, "%u");
@@ -204,7 +205,7 @@ TEST reset_with_full_tx_ring_times_out(void)
 
 TEST lost_reset_reply_is_not_resent(void)
 {
-    CHECK_CALL(replay(BOOTED));
+    CHECK_CALL(replay(ResetStage::Booted));
     lost = 1;
     sends = 0;
     ASSERT_RC(ZOIB_ETIMEDOUT, zoib_reset(s));
@@ -215,14 +216,14 @@ TEST lost_reset_reply_is_not_resent(void)
 
 TEST ping_during_pending_reset_is_busy(void)
 {
-    CHECK_CALL(replay(RESET_PENDING));
+    CHECK_CALL(replay(ResetStage::ResetPending));
     ASSERT_RC(ZOIB_EBUSY, zoib_ping(s));
     PASS();
 }
 
 TEST card_activity_vetoes_reboot(void)
 {
-    CHECK_CALL(replay(VETOED));
+    CHECK_CALL(replay(ResetStage::Vetoed));
     ASSERT_EQ_FMT(0u, boots, "%u");
     ASSERT_RC(ZOIB_EBUSY, reset_result);
     PASS();
@@ -230,7 +231,7 @@ TEST card_activity_vetoes_reboot(void)
 
 TEST reset_after_veto_rearms(void)
 {
-    CHECK_CALL(replay(VETOED));
+    CHECK_CALL(replay(ResetStage::Vetoed));
     ASSERT_RC(ZOIB_EBUSY, zoib_reset(s));
     ASSERT_EQ_FMT(0u, boots, "%u");
     ASSERT_EQ_FMT(2u, arms, "%u");
@@ -239,9 +240,9 @@ TEST reset_after_veto_rearms(void)
 
 TEST rom_error_reports_io(void)
 {
-    CHECK_CALL(replay(VETOED));
+    CHECK_CALL(replay(ResetStage::Vetoed));
     ASSERT_RC(ZOIB_EBUSY, zoib_reset(s));
-    outcome = ROM_ERROR;
+    outcome = Outcome::RomError;
     ASSERT_RC(ZOIB_EIO, zoib_reset(s));
     ASSERT_EQ_FMT(1u, boots, "%u");
     PASS();
@@ -249,8 +250,8 @@ TEST rom_error_reports_io(void)
 
 TEST reset_waits_for_restart(void)
 {
-    CHECK_CALL(replay(ROM_FAILED));
-    outcome = RESTART;
+    CHECK_CALL(replay(ResetStage::RomFailed));
+    outcome = Outcome::Restart;
     sends = 0;
     ASSERT_RC(ZOIB_OK, zoib_reset(s));
     ASSERT(time_ms >= ready_ms);
@@ -261,7 +262,7 @@ TEST reset_waits_for_restart(void)
 
 TEST requests_after_restart_still_retry(void)
 {
-    CHECK_CALL(replay(RESTARTED));
+    CHECK_CALL(replay(ResetStage::Restarted));
     lost = 2;
     ASSERT_RC(ZOIB_OK, zoib_ping(s)); /* Ordinary requests still retry. */
     PASS();
@@ -269,10 +270,10 @@ TEST requests_after_restart_still_retry(void)
 
 TEST offline_reset_times_out_after_30s(void)
 {
-    CHECK_CALL(replay(RESTARTED));
+    CHECK_CALL(replay(ResetStage::Restarted));
     lost = 2;
     ASSERT_RC(ZOIB_OK, zoib_ping(s));
-    outcome = OFFLINE;
+    outcome = Outcome::Offline;
     uint64_t start = time_ms;
     ASSERT_RC(ZOIB_ETIMEDOUT, zoib_reset(s));
     ASSERT_EQ_FMT(3u, boots, "%u");

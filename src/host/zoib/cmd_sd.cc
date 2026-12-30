@@ -129,6 +129,6 @@ extern const struct command cmd_sd = {
     .notes = notes,
     .children = children,
     .size = sizeof(struct sd_args),
-    .service = SD_CARD,
+    .service = Service::SdCard,
     .check = check,
 };

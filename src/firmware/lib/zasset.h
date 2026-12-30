@@ -10,7 +10,7 @@
  * failure or cancellation. step returns an error or sets done (0 to yield,
  * 1 to publish). The file is borrowed until release or asset_drop_file.
  * ZBASE owns the file option (zasset_api.h); type.busy is asset_busy. */
-enum { READING, PREPARING, READY };
+enum class AssetStatus { Reading, Preparing, Ready };
 struct asset_format {
     struct zasset_type type;
     int (*accept)(unsigned bytes);

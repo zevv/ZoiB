@@ -99,7 +99,7 @@ static bool valid_record(const struct zmod *m)
     if (blank(d->name)) {
         return invalid(m, "missing module name");
     }
-    if (d->category > ZMOD_EFFECT) {
+    if (d->category > (int)ModuleCategory::Effect) {
         return invalid(m, "invalid module category");
     }
 

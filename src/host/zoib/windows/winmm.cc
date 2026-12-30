@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { BUFFERS = 16, SEND_TIMEOUT = 10000 };
+constexpr int BUFFERS = 16, SEND_TIMEOUT = 10000;
 struct buffer {
     MIDIHDR header;
     char data[256];

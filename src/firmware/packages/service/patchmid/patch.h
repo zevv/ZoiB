@@ -61,12 +61,12 @@ struct zpatch_visitor {
     zoib_result (*wire)(struct zpatch_port, struct zpatch_port, unsigned strength, void *);
 };
 /* Keep unknown wire codes representable until validation. */
-enum zpatch_operation : unsigned {
-    ZPATCH_INSERT, ZPATCH_DELETE, ZPATCH_MOVE, ZPATCH_CONFIGURE, ZPATCH_CONNECT, ZPATCH_DISCONNECT
+enum class PatchOperation : unsigned {
+    Insert, Delete, Move, Configure, Connect, Disconnect
 };
 struct zpatch_edit {
     unsigned revision; /* nonzero structural fingerprint */
-    enum zpatch_operation op;
+    PatchOperation op;
     struct zpatch_port first, second;
     uint16_t code; /* INSERT only */
     uint8_t mask, options[ZPATCH_OPTIONS]; /* mask selects options to change */

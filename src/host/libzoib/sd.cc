@@ -14,15 +14,15 @@ struct zoib_sd {
 
 void zoib_sd_destroy(zoib_sd *sd) { free(sd); }
 
-static zoib_result exchange(zoib_session *s, enum zsd_op op, const uint8_t *args,
+static zoib_result exchange(zoib_session *s, SdOp op, const uint8_t *args,
                             unsigned n, struct reply *out)
 {
-    return request(s, ZSD_SERVICE, ZSD_PROTO, op, args, n, out);
+    return request(s, ZSD_SERVICE, ZSD_PROTO, (unsigned)op, args, n, out);
 }
 
 /* Only STATUS follows a pending reply. OPEN and READ repeat the job ticket
  * as their result token; COMMIT uses the original upload token as its job. */
-static zoib_result run_async(zoib_session *s, enum zsd_op op, const uint8_t *args,
+static zoib_result run_async(zoib_session *s, SdOp op, const uint8_t *args,
                              unsigned n, struct reply *out)
 {
     uint64_t start;
@@ -30,7 +30,7 @@ static zoib_result run_async(zoib_session *s, enum zsd_op op, const uint8_t *arg
     if (rv != ZOIB_OK) {
         return rv;
     }
-    uint32_t ticket = op == ZSD_COMMIT ? get32(args) : 0;
+    uint32_t ticket = op == SdOp::Commit ? get32(args) : 0;
     struct reply r;
     /* A refused CLOSE still owns the file and possibly an unwritten tail.
      * Start the cleanup budget at the first matched BUSY: recovering that
@@ -38,8 +38,8 @@ static zoib_result run_async(zoib_session *s, enum zsd_op op, const uint8_t *arg
     uint64_t busy_since = 0;
     for (bool first = true;; first = false) {
         bool refused;
-        rv = request_with_origin(s, ZSD_SERVICE, ZSD_PROTO, op, args, n, &r, &refused);
-        if (op != ZSD_CLOSE || rv != ZOIB_EBUSY || !refused) {
+        rv = request_with_origin(s, ZSD_SERVICE, ZSD_PROTO, (unsigned)op, args, n, &r, &refused);
+        if (op != SdOp::Close || rv != ZOIB_EBUSY || !refused) {
             break;
         }
         if (first) {
@@ -68,7 +68,7 @@ static zoib_result run_async(zoib_session *s, enum zsd_op op, const uint8_t *arg
             return ZOIB_EBADMSG;
         }
         if (r.data[0] == ZSD_DONE) {
-            if (ticket && (op == ZSD_OPEN_R || op == ZSD_OPEN_W || op == ZSD_OPEN_X || op == ZSD_READ) &&
+            if (ticket && (op == SdOp::OpenR || op == SdOp::OpenW || op == SdOp::OpenX || op == SdOp::Read) &&
                 (r.size < 5 || get32(r.data + 1) != ticket)) {
                 return ZOIB_EBADMSG;
             }
@@ -100,7 +100,7 @@ static zoib_result run_async(zoib_session *s, enum zsd_op op, const uint8_t *arg
         }
         uint8_t status[4];
         put32(status, ticket);
-        rv = exchange(s, ZSD_STATUS, status, sizeof status, &r);
+        rv = exchange(s, SdOp::Status, status, sizeof status, &r);
     }
 }
 
@@ -128,7 +128,7 @@ zoib_result zoib_sd_list(zoib_sd *sd, zoib_file_fn visit, void *ctx)
         uint8_t args[2];
         struct reply r;
         put16(args, first);
-        zoib_result rv = run_async(sd->session, ZSD_LIST, args, sizeof args, &r);
+        zoib_result rv = run_async(sd->session, SdOp::List, args, sizeof args, &r);
         if (rv != ZOIB_OK) {
             return rv;
         }
@@ -175,7 +175,7 @@ zoib_result zoib_sd_list(zoib_sd *sd, zoib_file_fn visit, void *ctx)
 /* The descriptor never escapes the operation. CLOSE has a result, so it
  * belongs in this scope rather than a destructor. Keep the primary error. */
 template<class Operation>
-static zoib_result with_file(zoib_session *s, const char *name, zsd_op op, Operation use)
+static zoib_result with_file(zoib_session *s, const char *name, SdOp op, Operation use)
 {
     zoib_file file{};
     unsigned len = name ? zname_length(name) : 0;
@@ -197,11 +197,11 @@ static zoib_result with_file(zoib_session *s, const char *name, zsd_op op, Opera
     const uint32_t fd = get32(r.data);
     if (!fd) return ZOIB_EBADMSG;
     file.size = get32(r.data + 4);
-    rv = file.size > ZOIB_SD_LIMIT || (op != ZSD_OPEN_R && file.size)
+    rv = file.size > ZOIB_SD_LIMIT || (op != SdOp::OpenR && file.size)
          ? ZOIB_EBADMSG : use(fd, file);
     uint8_t p[4];
     put32(p, fd);
-    zoib_result closed = run_async(s, ZSD_CLOSE, p, sizeof p, &r);
+    zoib_result closed = run_async(s, SdOp::Close, p, sizeof p, &r);
     if (rv) return rv;
     if (closed) return closed;
     return r.size ? ZOIB_EBADMSG : ZOIB_OK;
@@ -213,7 +213,7 @@ zoib_result zoib_sd_stat(zoib_sd *sd, const char *name, struct zoib_file *out)
         return ZOIB_EINVAL;
     }
     zoib_file file;
-    zoib_result rv = with_file(sd->session, name, ZSD_OPEN_R, [&](uint32_t, const zoib_file &info) {
+    zoib_result rv = with_file(sd->session, name, SdOp::OpenR, [&](uint32_t, const zoib_file &info) {
         file = info;
         return ZOIB_OK;
     });
@@ -228,7 +228,7 @@ static zoib_result read_chunk(zoib_session *s, uint32_t fd, unsigned off, uint8_
     put32(p, fd);
     put32(p + 4, off);
     put16(p + 8, n);
-    zoib_result rv = run_async(s, ZSD_READ, p, sizeof p, &r);
+    zoib_result rv = run_async(s, SdOp::Read, p, sizeof p, &r);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -239,7 +239,7 @@ static zoib_result read_chunk(zoib_session *s, uint32_t fd, unsigned off, uint8_
     uint32_t sum = get32(r.data + 6);
     for (unsigned pos = 0; pos < n; pos += ZSD_FRAGMENT) {
         put16(p + 4, pos);
-        rv = exchange(s, ZSD_FETCH, p, 6, &r);
+        rv = exchange(s, SdOp::Fetch, p, 6, &r);
         if (rv != ZOIB_OK) {
             return rv;
         }
@@ -261,7 +261,7 @@ zoib_result zoib_sd_get(zoib_sd *sd, const char *name, void *buffer, size_t capa
     if (!sd || (!buffer && capacity)) {
         return ZOIB_EINVAL;
     }
-    return with_file(sd->session, name, ZSD_OPEN_R, [&](uint32_t fd, const zoib_file &file) {
+    return with_file(sd->session, name, SdOp::OpenR, [&](uint32_t fd, const zoib_file &file) {
         if (file.size > capacity) return ZOIB_ELIMIT;
         while (*received < file.size) {
             unsigned n = smaller(ZSD_CHUNK, file.size - *received);
@@ -289,7 +289,7 @@ static zoib_result write_chunk(zoib_sd *sd, uint32_t fd, unsigned off, const uin
     put16(p + 10, length);
     put32(p + 12, adler32(1, src, n));
     struct reply r;
-    rv = exchange(s, ZSD_WRITE_BEGIN, p, 16, &r);
+    rv = exchange(s, SdOp::WriteBegin, p, 16, &r);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -301,12 +301,12 @@ static zoib_result write_chunk(zoib_sd *sd, uint32_t fd, unsigned off, const uin
         unsigned bytes = smaller(ZSD_FRAGMENT, length - pos);
         put16(p + 4, pos);
         memcpy(p + 6, block + pos, bytes);
-        rv = exchange(s, ZSD_DATA, p, 6 + bytes, nullptr);
+        rv = exchange(s, SdOp::Data, p, 6 + bytes, nullptr);
         if (rv != ZOIB_OK) {
             return rv;
         }
     }
-    rv = run_async(s, ZSD_COMMIT, p, 4, &r);
+    rv = run_async(s, SdOp::Commit, p, 4, &r);
     if (rv != ZOIB_OK) {
         return rv;
     }
@@ -326,7 +326,7 @@ zoib_result zoib_sd_put(zoib_sd *sd, const char *name, const void *buffer, size_
     if (size > ZOIB_SD_LIMIT) {
         return ZOIB_ELIMIT;
     }
-    auto op = replace ? ZSD_OPEN_W : ZSD_OPEN_X;
+    auto op = replace ? SdOp::OpenW : SdOp::OpenX;
     return with_file(sd->session, name, op, [&](uint32_t fd, const zoib_file &) {
         while (*acknowledged < size) {
             unsigned n = smaller(ZSD_CHUNK, size - *acknowledged);
@@ -351,7 +351,7 @@ zoib_result zoib_sd_remove(zoib_sd *sd, const char *name)
         return ZOIB_EINVAL;
     }
     reply r;
-    zoib_result rv = run_async(sd->session, ZSD_REMOVE, (const uint8_t *)name, len, &r);
+    zoib_result rv = run_async(sd->session, SdOp::Remove, (const uint8_t *)name, len, &r);
     if (rv != ZOIB_OK) {
         return rv;
     }

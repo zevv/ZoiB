@@ -22,32 +22,32 @@ using bfin::cycles;
 #define CALLBACK_CYCLES 800000000u
 #define SCAN_SECTORS    128u
 
-enum operation { ENUMERATE, OPEN_FILE };
+enum class FsOperation { Enumerate, OpenFile };
 
-enum phase {
-    IDLE,
-    INIT_CARD,
-    INITIALIZED,
-    MOUNT_CARD,
-    RECOVERED,
-    WAIT_DIR,
-    WAIT_LIST,
-    LIST_ENTRY,
-    WAIT_SCAN,
-    WAIT_OPEN,
-    WAIT_OPEN_READ,
-    WAIT_VERIFY,
-    WAIT_CREATE,
-    WAIT_TRUNCATE,
-    WAIT_MARK,
-    WAIT_FLUSH,
-    READ_NEXT,
-    WAIT_READ,
-    WRITE_NEXT,
-    WAIT_WRITE,
-    WAIT_TAIL,
-    RELEASE,
-    DEAD
+enum class FsPhase {
+    Idle,
+    InitCard,
+    Initialized,
+    MountCard,
+    Recovered,
+    WaitDir,
+    WaitList,
+    ListEntry,
+    WaitScan,
+    WaitOpen,
+    WaitOpenRead,
+    WaitVerify,
+    WaitCreate,
+    WaitTruncate,
+    WaitMark,
+    WaitFlush,
+    ReadNext,
+    WaitRead,
+    WriteNext,
+    WaitWrite,
+    WaitTail,
+    Release,
+    Dead
 };
 
 /* A run of directory slots: the long-name slots, then the short slot. */
@@ -65,8 +65,8 @@ static struct {
     unsigned generation;
     const unsigned *fat;
     zoib_result recovery;
-    enum operation op;
-    enum phase phase;
+    FsOperation op;
+    FsPhase phase;
     const struct fw_volume *volume;
     struct fw_dir *root;
     struct fw_dir *dir;
@@ -156,7 +156,7 @@ static int mounted(void)
 
 static zoib_result quarantine(void)
 {
-    s.phase = DEAD;
+    s.phase = FsPhase::Dead;
     return ZOIB_EQUARANTINED;
 }
 
@@ -169,8 +169,8 @@ static int same_card(void)
 static zoib_result available(const void *owner, int needs_file)
 {
     if (!owner || fw_ipend != 0x8000u) return ZOIB_ESTALE;
-    if (s.phase == DEAD) return ZOIB_EQUARANTINED;
-    if (s.phase != IDLE || (s.owner && owner != s.owner)) return ZOIB_EBUSY;
+    if (s.phase == FsPhase::Dead) return ZOIB_EQUARANTINED;
+    if (s.phase != FsPhase::Idle || (s.owner && owner != s.owner)) return ZOIB_EBUSY;
     if (needs_file != (s.file != 0)) return ZOIB_ESTALE;
     if (needs_file && !same_card()) return quarantine();
     if (zsd_busy() || fw_fs_dirty) return ZOIB_EBUSY;
@@ -184,18 +184,18 @@ static zoib_result available(const void *owner, int needs_file)
  * Unmount clean stale metadata first: mount replaces its FAT and bitmap. */
 void zsd_recover(void)
 {
-    if (s.phase != INIT_CARD && s.phase != MOUNT_CARD) return;
+    if (s.phase != FsPhase::InitCard && s.phase != FsPhase::MountCard) return;
     s.recovery = ZOIB_ENOTREADY;
     if (s.generation == generation && present()) {
         if (zsd_busy() || fw_fs_dirty) {
             s.recovery = ZOIB_EBUSY;
         } else if (mounted()) {
             s.recovery = ZOIB_OK; /* stock browser got there first */
-        } else if (s.phase == INIT_CARD) {
+        } else if (s.phase == FsPhase::InitCard) {
             if (fw_fs_ready) fw_fs_unmount();
             fw_sd_init(1, 3);
             if (s.generation == generation && present() && fw_sd_state == 4) {
-                s.phase = INITIALIZED;
+                s.phase = FsPhase::Initialized;
                 return;
             }
         } else if (fw_sd_state == 4) {
@@ -203,7 +203,7 @@ void zsd_recover(void)
             if (mounted()) s.recovery = ZOIB_OK;
         }
     }
-    s.phase = RECOVERED;
+    s.phase = FsPhase::Recovered;
 }
 
 static void copy(void *dst, const void *src, unsigned len)
@@ -273,7 +273,7 @@ static int short_key(const char *name, unsigned n, char key[11])
 
 /* Stock callbacks */
 
-static void arm(enum phase phase)
+static void arm(FsPhase phase)
 {
     s.phase = phase;
     s.done = 0;
@@ -340,11 +340,11 @@ static zoib_result start_dir(const void *owner)
     s.root = fw_root_dir();
     if (!s.root) return ZOIB_EIO;
     s.owner = owner;
-    arm(WAIT_DIR);
+    arm(FsPhase::WaitDir);
     return submit(fw_fs_resolve(s.root, "ZOIB", dir_done));
 }
 
-static zoib_result begin(const void *owner, enum operation op)
+static zoib_result begin(const void *owner, FsOperation op)
 {
     zoib_result r = zsd_watch();
     if (r != ZOIB_OK) return r;
@@ -353,7 +353,7 @@ static zoib_result begin(const void *owner, enum operation op)
     s.op = op;
     if (mounted()) return start_dir(owner);
     s.owner = owner;
-    s.phase = INIT_CARD;
+    s.phase = FsPhase::InitCard;
     return ZOIB_OK;
 }
 
@@ -375,7 +375,7 @@ zoib_result zsd_fs_list(const void *owner, const char *suffix, unsigned first,
     s.out = entries;
     s.capacity = capacity;
     s.first = first;
-    return begin(owner, ENUMERATE);
+    return begin(owner, FsOperation::Enumerate);
 }
 
 /* Stock create puts its run of s.slots slots at the first end marker, from
@@ -434,7 +434,7 @@ zoib_result zsd_fs_open(const void *owner, const char *name, zsd_fs_mode mode)
     }
 
     s.mode = mode;
-    return begin(owner, OPEN_FILE);
+    return begin(owner, FsOperation::OpenFile);
 }
 
 zoib_result zsd_fs_read(const void *owner, unsigned offset, void *dst, unsigned length)
@@ -454,7 +454,7 @@ zoib_result zsd_fs_read(const void *owner, unsigned offset, void *dst, unsigned 
     s.offset = offset;
     s.dst = (unsigned char *)dst;
     s.remain = offset < s.file->size ? min(length, s.file->size - offset) : 0;
-    s.phase = READ_NEXT;
+    s.phase = FsPhase::ReadNext;
     return ZOIB_OK;
 }
 
@@ -477,7 +477,7 @@ zoib_result zsd_fs_write(const void *owner, const void *src, unsigned length)
 
     s.src = (const unsigned char *)src;
     s.remain = length;
-    s.phase = WRITE_NEXT;
+    s.phase = FsPhase::WriteNext;
     return ZOIB_OK;
 }
 
@@ -489,7 +489,7 @@ zoib_result zsd_fs_close(const void *owner)
         return r;
     }
 
-    s.phase = RELEASE;
+    s.phase = FsPhase::Release;
     return ZOIB_OK;
 }
 
@@ -501,7 +501,7 @@ static zoib_result finish(zoib_result status)
     }
 
     if (!s.file) s.owner = 0;
-    s.phase = IDLE;
+    s.phase = FsPhase::Idle;
     return status;
 }
 
@@ -549,7 +549,7 @@ static zoib_result scan_sector(void)
     }
 
     s.lba = fw_cluster_lba(s.cluster) + s.in_cluster;
-    arm(WAIT_SCAN);
+    arm(FsPhase::WaitScan);
     fw_cache_read(s.lba, cache_done);
     return ZOIB_OK;
 }
@@ -728,7 +728,7 @@ static zoib_result replace_found(void)
 
     s.lba = s.match_lba;
     s.slot = s.match_slot;
-    arm(WAIT_OPEN);
+    arm(FsPhase::WaitOpen);
     return submit(fw_fs_open(s.dir, s.name, file_done));
 }
 
@@ -785,7 +785,7 @@ static zoib_result scan_done(int marker)
         return ZOIB_ENOMEM;
     }
 
-    arm(WAIT_CREATE);
+    arm(FsPhase::WaitCreate);
     return submit(fw_fs_create(s.dir, s.name, file_done));
 }
 
@@ -824,7 +824,7 @@ static zoib_result list_entry(void)
     return ZOIB_OK;
 }
 
-static zoib_result write_sector(enum phase phase, unsigned len)
+static zoib_result write_sector(FsPhase phase, unsigned len)
 {
     s.offset = s.file->size;
     s.queued = len;
@@ -855,7 +855,7 @@ static zoib_result opened(void)
 /* REMOVE: mark the slots of s.head in the sector at s.head.lba. */
 static zoib_result mark_sector(void)
 {
-    arm(WAIT_MARK);
+    arm(FsPhase::WaitMark);
     fw_cache_read(s.head.lba, cache_written);
     return ZOIB_OK;
 }
@@ -899,7 +899,7 @@ static zoib_result mark_slots(void)
     fw_fs_dirty = 1;
     s.head.slots -= n;
     if (!s.head.slots) {
-        arm(WAIT_FLUSH);
+        arm(FsPhase::WaitFlush);
         fw_cache_flush(cache_written);
         return ZOIB_OK;
     }
@@ -922,26 +922,26 @@ static zoib_result poll_step(void)
         return ZOIB_ESTALE;
     }
 
-    enum phase phase = s.phase;
+    FsPhase phase = s.phase;
 
-    if (phase == DEAD) {
+    if (phase == FsPhase::Dead) {
         return ZOIB_EQUARANTINED;
     }
-    if (phase == IDLE) {
+    if (phase == FsPhase::Idle) {
         return ZOIB_ESTALE;
     }
-    if (phase == INIT_CARD || phase == MOUNT_CARD) return ZOIB_OK;
-    if (phase == INITIALIZED) {
-        s.phase = MOUNT_CARD;
+    if (phase == FsPhase::InitCard || phase == FsPhase::MountCard) return ZOIB_OK;
+    if (phase == FsPhase::Initialized) {
+        s.phase = FsPhase::MountCard;
         return ZOIB_OK;
     }
-    if (phase == RECOVERED) {
+    if (phase == FsPhase::Recovered) {
         zoib_result r = s.recovery == ZOIB_OK ? start_dir(s.owner) : s.recovery;
         return r == ZOIB_OK || r == ZOIB_EQUARANTINED ? r : finish(r);
     }
     if (!same_card()) return quarantine();
-    if (phase == READ_NEXT || phase == WRITE_NEXT || phase == RELEASE ||
-        phase == LIST_ENTRY) {
+    if (phase == FsPhase::ReadNext || phase == FsPhase::WriteNext || phase == FsPhase::Release ||
+        phase == FsPhase::ListEntry) {
         if (zsd_busy() || fw_fs_dirty || !mounted()) {
             return quarantine();
         }
@@ -957,7 +957,7 @@ static zoib_result poll_step(void)
     }
 
     switch (phase) {
-    case WAIT_DIR:
+    case FsPhase::WaitDir:
         fw_release_dir(s.root);
         s.root = 0;
         s.dir = (struct fw_dir *)s.result;
@@ -970,12 +970,12 @@ static zoib_result poll_step(void)
             return finish(ZOIB_EIO);
         }
 
-        if (s.op == OPEN_FILE && s.mode == ZSD_FS_READ) {
-            arm(WAIT_OPEN_READ);
+        if (s.op == FsOperation::OpenFile && s.mode == ZSD_FS_READ) {
+            arm(FsPhase::WaitOpenRead);
             return submit(fw_fs_open(s.dir, s.name, file_done));
         }
 
-        if (s.op == OPEN_FILE) {
+        if (s.op == FsOperation::OpenFile) {
             s.scans = s.in_cluster = 0;
             s.left = s.matches = 0;
             s.taken = s.unknown = 0;
@@ -986,10 +986,10 @@ static zoib_result poll_step(void)
             return finish(ZOIB_OK);
         }
 
-        arm(WAIT_LIST);
+        arm(FsPhase::WaitList);
         return submit(fw_fs_list(s.dir, list_done));
 
-    case WAIT_LIST:
+    case FsPhase::WaitList:
         if (s.status || (!s.result && s.result_count)) {
             return quarantine();
         }
@@ -997,18 +997,18 @@ static zoib_result poll_step(void)
         s.entries = (struct fw_entry **)s.result;
         s.count = s.result_count;
         s.index = 0;
-        s.phase = LIST_ENTRY;
+        s.phase = FsPhase::ListEntry;
         return ZOIB_OK;
 
-    case LIST_ENTRY:
+    case FsPhase::ListEntry:
         return list_entry();
 
-    case WAIT_SCAN: {
+    case FsPhase::WaitScan: {
         zoib_result r = scan_entries();
         return r == ZOIB_OK || r == ZOIB_EQUARANTINED ? r : finish(r);
     }
 
-    case WAIT_CREATE: {
+    case FsPhase::WaitCreate: {
         s.file = (struct fw_file *)s.result;
 
         /* 0x149d8 is a clean pre-create display-name collision. */
@@ -1029,7 +1029,7 @@ static zoib_result poll_step(void)
         return opened();
     }
 
-    case WAIT_OPEN:
+    case FsPhase::WaitOpen:
         s.file = (struct fw_file *)s.result;
         if (s.status || !s.file || s.file->lba != s.lba || s.file->slot != s.slot ||
             s.file->size != s.file_size || s.file->cluster != s.file_cluster) {
@@ -1047,11 +1047,11 @@ static zoib_result poll_step(void)
             return emptied();
         }
 
-        arm(WAIT_TRUNCATE);
+        arm(FsPhase::WaitTruncate);
         return submit(fw_fs_truncate(s.file, io_done));
 
     /* Stock matched a display name, directories included, last match wins. */
-    case WAIT_OPEN_READ:
+    case FsPhase::WaitOpenRead:
         s.file = (struct fw_file *)s.result;
         if (!s.file) {
             /* 3 is "not found" (emulator, 2026-12-27); the lookup of /ZOIB uses 4. */
@@ -1067,13 +1067,13 @@ static zoib_result poll_step(void)
             return quarantine();
         }
 
-        arm(WAIT_VERIFY);
+        arm(FsPhase::WaitVerify);
         fw_cache_read(s.file->lba, cache_done);
         return ZOIB_OK;
 
     /* The slot must still be a live regular file with this size and chain:
      * refuse a directory, "..", or a deleted entry under an orphan LFN. */
-    case WAIT_VERIFY: {
+    case FsPhase::WaitVerify: {
         const unsigned char *e = fw_sd_cache + 32 * s.file->slot;
 
         if (fw_sd_cache_lba != s.file->lba) {
@@ -1091,7 +1091,7 @@ static zoib_result poll_step(void)
         return s.sector ? opened() : release(ZOIB_ENOMEM);
     }
 
-    case WAIT_TRUNCATE:
+    case FsPhase::WaitTruncate:
         if (s.status || s.file->size || s.file->cluster || s.file->lba != s.lba ||
             s.file->slot != s.slot) {
             return quarantine();
@@ -1099,22 +1099,22 @@ static zoib_result poll_step(void)
 
         return emptied();
 
-    case WAIT_MARK:
+    case FsPhase::WaitMark:
         return mark_slots();
 
-    case WAIT_FLUSH:
+    case FsPhase::WaitFlush:
         return s.status ? quarantine() : release(ZOIB_OK);
 
-    case READ_NEXT:
+    case FsPhase::ReadNext:
         if (!s.remain) {
             return finish(ZOIB_OK);
         }
 
-        arm(WAIT_READ);
+        arm(FsPhase::WaitRead);
         return submit(fw_fs_read(s.file, s.offset & ~(SECTOR - 1), SECTOR, s.sector, 32, 4, 0,
                                  io_done));
 
-    case WAIT_READ: {
+    case FsPhase::WaitRead: {
         if (s.status) {
             return quarantine();
         }
@@ -1126,11 +1126,11 @@ static zoib_result poll_step(void)
         s.offset += n;
         s.transferred += n;
         s.remain -= n;
-        s.phase = READ_NEXT;
+        s.phase = FsPhase::ReadNext;
         return ZOIB_OK;
     }
 
-    case WRITE_NEXT: {
+    case FsPhase::WriteNext: {
         if (!s.remain) {
             return finish(ZOIB_OK);
         }
@@ -1141,24 +1141,24 @@ static zoib_result poll_step(void)
         s.tail += n;
         s.transferred += n;
         s.remain -= n;
-        return s.tail == SECTOR ? write_sector(WAIT_WRITE, SECTOR) : ZOIB_OK;
+        return s.tail == SECTOR ? write_sector(FsPhase::WaitWrite, SECTOR) : ZOIB_OK;
     }
 
-    case WAIT_WRITE:
-    case WAIT_TAIL:
+    case FsPhase::WaitWrite:
+    case FsPhase::WaitTail:
         if (s.status || s.file->size != s.offset + s.queued) {
             return quarantine();
         }
 
         s.tail = 0;
-        if (phase == WAIT_TAIL) {
+        if (phase == FsPhase::WaitTail) {
             return release(ZOIB_OK);
         }
 
-        s.phase = WRITE_NEXT;
+        s.phase = FsPhase::WriteNext;
         return ZOIB_OK;
 
-    case RELEASE:
+    case FsPhase::Release:
         if (!s.tail) {
             return release(ZOIB_OK);
         }
@@ -1168,7 +1168,7 @@ static zoib_result poll_step(void)
             s.sector[i] = 0;
         }
 
-        return write_sector(WAIT_TAIL, s.tail);
+        return write_sector(FsPhase::WaitTail, s.tail);
 
     default:
         return quarantine();
@@ -1185,7 +1185,7 @@ zoib_result zsd_fs_poll(const void *owner, unsigned *value, int *done)
         return r;
     }
 
-    *done = s.phase == IDLE;
+    *done = s.phase == FsPhase::Idle;
     if (*done && value) {
         *value = s.transferred;
     }

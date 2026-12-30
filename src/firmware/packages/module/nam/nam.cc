@@ -8,7 +8,9 @@ using bfin::cycles;
 #include "znam_engine.h"
 ZOIB_ASSERT(BLOCK == ZOIA_BLOCK, nam_block_size);
 
-enum { INPUT, OUTPUT };
+namespace {
+enum class Jack { Input, Output };
+}
 
 static void init(zinst_t *inst, const uint8_t *opts)
 {
@@ -37,15 +39,15 @@ static void drop(zinst_t *inst)
 static void process(zinst_t *inst)
 {
     struct nam_state *s = (nam_state *)inst->state;
-    int32_t *out = zmod_audio_out(inst, OUTPUT);
+    int32_t *out = zmod_audio_out(inst, (int)Jack::Output);
     int status = s ? s->status : -ZOIB_ENOMEM;
-    if (status == READY) {
+    if (status == (int)AssetStatus::Ready) {
         /* A partial render invalidates history. Only a fresh load can resume. */
-        if (render(&s->model, s->fast, &s->history, zmod_audio_in(inst, INPUT), out, cycles()))
+        if (render(&s->model, s->fast, &s->history, zmod_audio_in(inst, (int)Jack::Input), out, cycles()))
             status = -ZOIB_ELIMIT;
         s->status = status;
     }
-    if (status != READY)
+    if (status != (int)AssetStatus::Ready)
         for (int n = 0; n < BLOCK; ++n) out[n] = 0;
 }
 
@@ -65,14 +67,14 @@ static constexpr zmod_opt nam_options[] = {
 };
 
 static constexpr zmod_jackdef nam_jacks[] = {
-    [INPUT] = ZMOD_AUDIO_IN(.name = "in", .help = "Mono input."),
-    [OUTPUT] = ZMOD_AUDIO_OUT(.name = "out", .help = "Mono capture output.")
+    [(int)Jack::Input] = ZMOD_AUDIO_IN(.name = "in", .help = "Mono input."),
+    [(int)Jack::Output] = ZMOD_AUDIO_OUT(.name = "out", .help = "Mono capture output.")
 };
 
 static constexpr zmod_spec nam = {
     .fid = 14,
-    .quality = ZOIB_BAD,
-    .name = "NAM", .category = ZMOD_EFFECT,
+    .quality = Quality::Bad,
+    .name = "NAM", .category = ModuleCategory::Effect,
     .help = "Mono A2 Lite. Select a model in /ZOIB.",
     .options = nam_options,
     .jacks = nam_jacks,

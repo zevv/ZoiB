@@ -26,20 +26,20 @@
  * (0, 0, 1). COMMIT uses the WRITE_BEGIN transfer ID as its ticket. IDs
  * are not reused; stale IDs are ZOIB_ETICKET. Other ops return their
  * result directly without a discriminator. */
-enum zsd_op {
-    ZSD_OPEN_R      = 1,  /* name bytes (zname_ok) -> fd:u32, file size:u32 */
-    ZSD_OPEN_X      = 2,  /* name bytes (zname_ok) -> as OPEN_R; exclusive create */
-    ZSD_LIST        = 3,  /* first:u16 -> count:u8, end:u8, count (size:u32, len:u8, name) records */
-    ZSD_CLOSE       = 4,  /* fd:u32 -> empty result */
-    ZSD_SEEK        = 5,  /* fd:u32, offset:u32 -> empty ACK */
-    ZSD_READ        = 6,  /* fd:u32, offset:u32, len:u16 -> transfer:u32, len:u16, Adler:u32 */
-    ZSD_FETCH       = 7,  /* transfer:u32, offset:u16 -> raw fragment */
-    ZSD_WRITE_BEGIN = 8,  /* fd:u32, offset:u32, raw len:u16, encoded len:u16, Adler:u32 -> transfer:u32 */
-    ZSD_DATA        = 9,  /* transfer:u32, offset:u16, 1..ZSD_FRAGMENT bytes -> empty ACK */
-    ZSD_COMMIT      = 10, /* transfer:u32 -> committed raw len:u16 */
-    ZSD_STATUS      = 11, /* ticket:u32 -> pending or completed operation result */
-    ZSD_OPEN_W      = 12, /* as OPEN_X; create or truncate */
-    ZSD_REMOVE      = 13, /* name bytes (zname_ok) -> empty result; no fd must be open */
+enum class SdOp : unsigned {
+    OpenR      = 1,  /* name bytes (zname_ok) -> fd:u32, file size:u32 */
+    OpenX      = 2,  /* name bytes (zname_ok) -> as OPEN_R; exclusive create */
+    List       = 3,  /* first:u16 -> count:u8, end:u8, count (size:u32, len:u8, name) records */
+    Close      = 4,  /* fd:u32 -> empty result */
+    Seek       = 5,  /* fd:u32, offset:u32 -> empty ACK */
+    Read       = 6,  /* fd:u32, offset:u32, len:u16 -> transfer:u32, len:u16, Adler:u32 */
+    Fetch      = 7,  /* transfer:u32, offset:u16 -> raw fragment */
+    WriteBegin = 8,  /* fd:u32, offset:u32, raw len:u16, encoded len:u16, Adler:u32 -> transfer:u32 */
+    Data       = 9,  /* transfer:u32, offset:u16, 1..ZSD_FRAGMENT bytes -> empty ACK */
+    Commit     = 10, /* transfer:u32 -> committed raw len:u16 */
+    Status     = 11, /* ticket:u32 -> pending or completed operation result */
+    OpenW      = 12, /* as OPEN_X; create or truncate */
+    Remove     = 13, /* name bytes (zname_ok) -> empty result; no fd must be open */
 };
 
 /* LIST returns the files from index first while their records fit one

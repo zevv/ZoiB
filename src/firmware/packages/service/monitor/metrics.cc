@@ -97,9 +97,9 @@ static zoib_result list_records(uint8_t *payload, unsigned *reply_length)
 
 static zoib_result package_value(const struct zoib_metrics *t, const struct zmetric *m, uint32_t *value)
 {
-    if (m->form == ZMETRIC_VARIABLE && readable(m->at.variable, 4)) {
+    if ((MetricForm)m->form == MetricForm::Variable && readable(m->at.variable, 4)) {
         *value = *m->at.variable;
-    } else if (m->form == ZMETRIC_FUNCTION && code(t, (uintptr_t)m->at.function)) {
+    } else if ((MetricForm)m->form == MetricForm::Function && code(t, (uintptr_t)m->at.function)) {
         *value = m->at.function();
     } else {
         return ZOIB_EBADMSG;
@@ -110,13 +110,13 @@ static zoib_result package_value(const struct zoib_metrics *t, const struct zmet
 static zoib_result instance_value(const struct zoib_metrics *t, const struct zmetric *m,
                                   zinst_t *inst, uint32_t *value)
 {
-    if (m->form == ZMETRIC_VARIABLE) {
+    if ((MetricForm)m->form == MetricForm::Variable) {
         const uint8_t *state = (const uint8_t *)inst->state;
         if (!state || m->at.offset > STATE_LIMIT || !readable(state + m->at.offset, 4)) {
             return ZOIB_EBADMSG;
         }
         *value = *(const volatile uint32_t *)(state + m->at.offset);
-    } else if (m->form == ZMETRIC_FUNCTION && code(t, (uintptr_t)m->at.instance)) {
+    } else if ((MetricForm)m->form == MetricForm::Function && code(t, (uintptr_t)m->at.instance)) {
         *value = m->at.instance(inst);
     } else {
         return ZOIB_EBADMSG;

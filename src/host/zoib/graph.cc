@@ -231,7 +231,7 @@ static void show_type(unsigned code, const struct module_spec *s, const struct z
 static int palette(const struct zoib_type *t, const char *name, int insert, uint32_t *color)
 {
     if (!strcasecmp(name, "auto")) {
-        *color = class_color(t);
+        *color = (unsigned)class_color(t);
         return *color != 0;
     }
     if (patch_number(name, 15, color) && *color) {
@@ -630,7 +630,7 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
             if (!one || one == &t) show_type(t.code, one ? s : module_spec(&t), &t);
         }
         if (one && (e->features & ZOIB_PATCH_COLOR)) {
-            unsigned color = m ? m->color : class_color(one);
+            unsigned color = m ? m->color : (unsigned)class_color(one);
             printf("color %u %s\n", color, color_name(color) ? color_name(color) : "unknown");
         }
         if (s) {
@@ -772,7 +772,7 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                 }
             }
             if (insert && !colored && (e->features & ZOIB_PATCH_COLOR)) {
-                edit.color = class_color(t);
+                edit.color = (unsigned)class_color(t);
             }
             if (insert && edit.first.key == 40) {
                 if (!s) {

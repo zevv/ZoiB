@@ -17,9 +17,9 @@ static zoib_result invoke(const invocation *cmd, const zoib_io &io, const stream
     zoib_result rc = zoib_create(&io, cmd->timeout, cmd->attempts, &d.session);
     if (rc == ZOIB_OK) {
         switch (service) {
-        case SESSION: break;
-        case SD_CARD: rc = zoib_sd_create(d.session, &d.sd); break;
-        case LIVE_PATCH: rc = zoib_patch_create(d.session, &d.patch); break;
+        case Service::Session: break;
+        case Service::SdCard: rc = zoib_sd_create(d.session, &d.sd); break;
+        case Service::LivePatch: rc = zoib_patch_create(d.session, &d.patch); break;
         }
     }
     if (rc == ZOIB_OK) rc = c->connected(&d, cmd);

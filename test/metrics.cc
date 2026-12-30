@@ -32,13 +32,13 @@ ZMETRIC_VAR(p1, counter);
 ZMETRIC_VAR(p2, counter);
 ZMETRIC_VAR(p3, counter);
 ZMETRIC_VAR(p4, counter);
-enum { RECORDS = 9, PACKAGE_RECORDS = 7 };
+constexpr int RECORDS = 9, PACKAGE_RECORDS = 7;
 
 extern const struct zmetric __start_zmetrics[], __stop_zmetrics[];
 
 /* Interleave modules so insertion order differs from saved patch order.
  * The others are a stock module and a module of another package. */
-enum { OWN = 13, OTHERS = 2, INSTANCES = OWN + OTHERS };
+constexpr int OWN = 13, OTHERS = 2, INSTANCES = OWN + OTHERS;
 static struct zmetric table[RECORDS], elsewhere[2];
 static struct zoib_metrics test_package, empty_package;
 static struct zmod spec, stock_spec, other_spec;
@@ -183,7 +183,7 @@ TEST every_value_in_table_order_with_instance_positions(void)
             ASSERT_STRN_EQ(m->name, v->name.text, 8);
             ASSERT_STR_EQ("TEST", v->package.text);
             ASSERT_EQ(0, v->instance);
-            uint32_t want = m->form == ZMETRIC_FUNCTION ? 42 : *m->at.variable;
+            uint32_t want = (MetricForm)m->form == MetricForm::Function ? 42 : *m->at.variable;
             ASSERT_EQ_FMT(want, v->raw, "%u");
             char text[16];
             snprintf(text, sizeof text, "%u", want);
@@ -198,7 +198,7 @@ TEST every_value_in_table_order_with_instance_positions(void)
             ASSERT_EQ_FMT(module_of(i), v->module, "%u");
             ASSERT_EQ_FMT((unsigned)insts[i].page, v->page, "%u");
             ASSERT_EQ_FMT((unsigned)insts[i].key, v->cell, "%u");
-            ASSERT_EQ_FMT(m->form == ZMETRIC_FUNCTION ? where(&insts[i]) : 1000 + i, v->raw, "%u");
+            ASSERT_EQ_FMT((MetricForm)m->form == MetricForm::Function ? where(&insts[i]) : 1000 + i, v->raw, "%u");
         }
     }
     PASS();

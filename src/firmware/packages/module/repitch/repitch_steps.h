@@ -4,21 +4,17 @@
 
 #include "zfix.h"
 
-enum {
-    REPITCH_KNOB_CENTER  = 32768,
-    REPITCH_KNOB_MAX     = 65535,
-    REPITCH_CENTS_PER_ST = 100,
-    REPITCH_CENTS_LIMIT  = 60 * REPITCH_CENTS_PER_ST,
-};
+constexpr int REPITCH_KNOB_CENTER  = 32768;
+constexpr int REPITCH_KNOB_MAX     = 65535;
+constexpr int REPITCH_CENTS_PER_ST = 100;
+constexpr int REPITCH_CENTS_LIMIT  = 60 * REPITCH_CENTS_PER_ST;
 
 static inline uint16_t repitch_step_knob(uint16_t knob, int detents, int fine)
 {
-    enum {
-        SPAN    = 2 * REPITCH_KNOB_CENTER,
-        RANGE   = 2 * REPITCH_CENTS_LIMIT,
-        DIVISOR = RANGE / 8,
-        RECIP   = ((1ull << 40) + DIVISOR - 1) / DIVISOR
-    };
+    constexpr int SPAN    = 2 * REPITCH_KNOB_CENTER;
+    constexpr int RANGE   = 2 * REPITCH_CENTS_LIMIT;
+    constexpr int DIVISOR = RANGE / 8;
+    constexpr int RECIP   = ((1ull << 40) + DIVISOR - 1) / DIVISOR;
 
     if (!detents)
         return knob;

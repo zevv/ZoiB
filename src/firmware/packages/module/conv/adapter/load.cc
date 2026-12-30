@@ -3,7 +3,7 @@
  * The engine reads the taps in place: the file is borrowed until release. */
 #include "room.h"
 
-enum { CRC_STEP = 8192 };
+constexpr int CRC_STEP = 8192;
 static struct {
     const struct zir_file *file;
     unsigned bytes, checked;

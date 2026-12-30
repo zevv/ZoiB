@@ -3,7 +3,7 @@
 #define ZTEMPO_H
 #include "ztypes.h"
 
-enum { ZTEMPO_MIN = 20, ZTEMPO_DEFAULT = 66, ZTEMPO_MAX = 300 };
+constexpr int ZTEMPO_MIN = 20, ZTEMPO_DEFAULT = 66, ZTEMPO_MAX = 300;
 
 /* bpm(x) = 60 * (41^x - 1). For b = 21..300 generate the first Q31 word
  * that rounds to b: ceil(2^31 * log1p((b - 0.5) / 60) / log(41)).

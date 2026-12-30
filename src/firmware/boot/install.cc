@@ -219,8 +219,8 @@ static void delivered(const struct zoib_node *node, enum zoib_install_action act
     }
 }
 
-static zoib_result fail(enum zoib_stage1_error_stage *failure_stage,
-                        enum zoib_stage1_error_stage stage, zoib_result result)
+static zoib_result fail(ErrorStage *failure_stage,
+                        ErrorStage stage, zoib_result result)
 {
     *failure_stage = stage;
     return result;
@@ -229,7 +229,7 @@ static zoib_result fail(enum zoib_stage1_error_stage *failure_stage,
 /* Shared by SD and runtime delivery with the foreground writer held. */
 static zoib_result install(const struct zoib_package *pkg, const uint32_t *expected_crc,
                            uint32_t high, uint32_t *destination,
-                           enum zoib_stage1_error_stage *failure_stage, struct zoib_delivery *out)
+                           ErrorStage *failure_stage, struct zoib_delivery *out)
 {
     const struct zpk_metadata *m = &pkg->meta;
     const struct zpk_contract *c = &m->contract;
@@ -239,16 +239,16 @@ static zoib_result install(const struct zoib_package *pkg, const uint32_t *expec
     struct zpk_geometry geometry;
     zoib_result rc = zpk_parse_geometry(pkg->bytes, ZPK_HEADER, zoib_info.build_id, &geometry);
     if (rc != ZOIB_OK) {
-        return fail(failure_stage, ZOIB_DETAIL_LOAD, rc);
+        return fail(failure_stage, ErrorStage::Load, rc);
     }
     uint8_t *file = place(&geometry, high);
     if (!file || pkg->bytes != file) {
-        return fail(failure_stage, ZOIB_DETAIL_LOAD, ZOIB_ENOMEM);
+        return fail(failure_stage, ErrorStage::Load, ZOIB_ENOMEM);
     }
 
     uint32_t crc = fingerprint(0, file, m->size);
     if (expected_crc && *expected_crc != crc) {
-        return fail(failure_stage, ZOIB_DETAIL_LOAD, ZOIB_EINTEGRITY);
+        return fail(failure_stage, ErrorStage::Load, ZOIB_EINTEGRITY);
     }
 
     uint32_t *link = find_link(&m->name);
@@ -263,7 +263,7 @@ static zoib_result install(const struct zoib_package *pkg, const uint32_t *expec
         if (old->crc == crc && view.body_offset == geometry.body_offset &&
             equal(old_file, file, geometry.body_offset)) {
             if (first_adler(file, m->size) != view.checksum) {
-                return fail(failure_stage, ZOIB_DETAIL_LOAD, ZOIB_EINTEGRITY);
+                return fail(failure_stage, ErrorStage::Load, ZOIB_EINTEGRITY);
             }
             delivered(old, ZOIB_INSTALL_UNCHANGED, out);
             *destination = (uint32_t)(address_t)old_base;
@@ -275,7 +275,7 @@ static zoib_result install(const struct zoib_package *pkg, const uint32_t *expec
         if (view.nhook || m->nhook || view.provides || c->provides || view.init == ~0u ||
             c->init == ~0u || view.data_offset == view.image_size || view.imports != c->imports ||
             !equal(view.interfaces, c->interfaces, c->imports * ZPK_INTERFACE_SIZE)) {
-            return fail(failure_stage, ZOIB_DETAIL_BIND, ZOIB_EREBOOT);
+            return fail(failure_stage, ErrorStage::Bind, ZOIB_EREBOOT);
         }
 
         previous = old_base + view.data_offset;
@@ -290,7 +290,7 @@ static zoib_result install(const struct zoib_package *pkg, const uint32_t *expec
     rc = zpk_load(file, m->size, zoib_info.build_id, dst, m->image_size, base,
                   &zoib_package_platform, &layout);
     if (rc != ZOIB_OK) {
-        return fail(failure_stage, ZOIB_DETAIL_LOAD, rc);
+        return fail(failure_stage, ErrorStage::Load, rc);
     }
 
     /* Whole-word prefix extents keep the node word-aligned. */
@@ -307,7 +307,7 @@ static zoib_result install(const struct zoib_package *pkg, const uint32_t *expec
     const enum zoib_install_action action = old ? ZOIB_INSTALL_REPLACED : ZOIB_INSTALL_LOADED;
     zoib_result bound = zoib_bind(&publication, c, imports, init, &layout.hooks, previous);
     if (bound != ZOIB_OK) {
-        return fail(failure_stage, ZOIB_DETAIL_BIND, bound);
+        return fail(failure_stage, ErrorStage::Bind, bound);
     }
 
     /* The old generation is no longer active. Run package code outside any
@@ -322,13 +322,13 @@ static zoib_result install(const struct zoib_package *pkg, const uint32_t *expec
 }
 
 zoib_result zoib_install(const struct zoib_package *pkg, const uint32_t *expected_crc,
-                         uint32_t high, uint32_t *destination, enum zoib_stage1_error_stage *failure_stage)
+                         uint32_t high, uint32_t *destination, ErrorStage *failure_stage)
 {
     if (!pkg || !destination || !failure_stage) {
         return ZOIB_EINVAL;
     }
     if (busy) {
-        return fail(failure_stage, ZOIB_DETAIL_BIND, ZOIB_EBUSY);
+        return fail(failure_stage, ErrorStage::Bind, ZOIB_EBUSY);
     }
 
     busy = 1;
@@ -420,7 +420,7 @@ static zoib_result receive(uint32_t offset, const uint8_t *bytes, unsigned lengt
         return rc;
     }
     uint32_t destination;
-    enum zoib_stage1_error_stage failure_stage;
+    ErrorStage failure_stage;
     return install(&pkg, &crc, ZOIB_BASE, &destination, &failure_stage, out);
 }
 

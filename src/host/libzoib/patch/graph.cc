@@ -4,14 +4,12 @@
 #include "zmod_variant.h"
 #include "../../records.hh"
 
-enum {
-    TYPE_CODES = 2 * ZOIB_CUSTOM_TYPE,
-    LABEL_BYTES = 32,
-    NAMED_CHOICES = 16,
-    TYPE_RECORD_BYTES = ZPM_TYPE_SIZE + LABEL_BYTES +
-                        ZPM_OPTIONS * (2 + LABEL_BYTES * (1 + NAMED_CHOICES)),
-    CATALOG_BYTES = TYPE_CODES * TYPE_RECORD_BYTES
-};
+constexpr int TYPE_CODES = 2 * ZOIB_CUSTOM_TYPE;
+constexpr int LABEL_BYTES = 32;
+constexpr int NAMED_CHOICES = 16;
+constexpr int TYPE_RECORD_BYTES = ZPM_TYPE_SIZE + LABEL_BYTES +
+                        ZPM_OPTIONS * (2 + LABEL_BYTES * (1 + NAMED_CHOICES));
+constexpr int CATALOG_BYTES = TYPE_CODES * TYPE_RECORD_BYTES;
 
 static int valid_type_code(unsigned code)
 {
@@ -218,7 +216,7 @@ zoib_result zoib_patch_graph(zoib_patch *patch, zoib_graph_fn visit, void *ctx)
         return ZOIB_EINVAL;
     }
     struct reply r;
-    zoib_result rc = patch_snapshot(patch, GRAPH, &r);
+    zoib_result rc = patch_snapshot(patch, PatchOp::Graph, &r);
     if (rc) {
         return rc;
     }

@@ -27,8 +27,14 @@ const struct module_spec *known_spec(unsigned code);
 /* The live catalogue decides what exists. Only enrich matching descriptors. */
 const struct module_spec *module_spec(const struct zoib_type *);
 unsigned preview(const struct module_spec *, const struct zoib_edit *, int print);
-unsigned class_color(const struct zoib_type *);
+
+enum class Color {
+    Panel, Blue, Green, Red, Yellow, Aqua, Magenta, White, Orange,
+    Lime, Surf, Sky, Purple, Pink, Peach, Mango
+};
+Color class_color(const struct zoib_type *);
 const char *color_name(unsigned color);
+
 int knob_value(const struct zoib_node *, const struct zoib_type *, const struct zoib_parameter *,
                const char *, uint32_t *);
 #endif

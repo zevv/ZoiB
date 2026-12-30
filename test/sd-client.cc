@@ -32,13 +32,13 @@ zoib_result request_with_origin(zoib_session *s, unsigned service, unsigned vers
     assert(service == ZSD_SERVICE && version == ZSD_PROTO && refused);
     *refused = false;
     s->frame[0] = ZSD_DONE;
-    if (op == ZSD_OPEN_R) {
+    if (op == (unsigned)SdOp::OpenR) {
         put32(s->frame + 1, 42);
         put32(s->frame + 5, s->size);
         *out = {s->frame, sizeof s->frame};
         return ZOIB_OK;
     }
-    assert(op == ZSD_CLOSE && size == 4 && get32((const uint8_t *)args) == 42);
+    assert(op == (unsigned)SdOp::Close && size == 4 && get32((const uint8_t *)args) == 42);
     ++s->closes;
     *out = {s->frame, 1};
     return s->close_result;

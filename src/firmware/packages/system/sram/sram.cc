@@ -9,7 +9,7 @@
 #include "zoia.h"
 #include "zpackage.h"
 
-ZOIB_QUALITY(ZOIB_UGLY);
+ZOIB_QUALITY(Quality::Ugly);
 
 /* Build-time enables: bit n installs range n; nonzero makes jack buffers fast. */
 #ifndef SRAM_RANGES

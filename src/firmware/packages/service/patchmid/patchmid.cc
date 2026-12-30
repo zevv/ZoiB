@@ -12,13 +12,15 @@
 ZOIB_ASSERT(ZPATCH_WORDS * 4 == ZPM_IMAGE_BYTES && ZPATCH_MIN * 4 == ZPM_MIN_BYTES, patch_limits);
 
 ZOIB_ASSERT(2 + 6 + FRAGMENT <= ZL_MAX_PAYLOAD, patch_fragment_fits);
-ZOIB_ASSERT(ZPATCH_INSERT == ZPM_INSERT &&
-            ZPATCH_DELETE == ZPM_DELETE && ZPATCH_MOVE == ZPM_MOVE &&
-            ZPATCH_CONFIGURE == ZPM_CONFIGURE && ZPATCH_CONNECT == ZPM_CONNECT &&
-            ZPATCH_DISCONNECT == ZPM_DISCONNECT, patch_wire_operations);
+ZOIB_ASSERT((unsigned)PatchOperation::Insert == ZPM_INSERT &&
+            (unsigned)PatchOperation::Delete == ZPM_DELETE &&
+            (unsigned)PatchOperation::Move == ZPM_MOVE &&
+            (unsigned)PatchOperation::Configure == ZPM_CONFIGURE &&
+            (unsigned)PatchOperation::Connect == ZPM_CONNECT &&
+            (unsigned)PatchOperation::Disconnect == ZPM_DISCONNECT, patch_wire_operations);
 ZOIB_ASSERT(ZPATCH_OPTIONS == ZPM_OPTIONS, patch_wire_options);
 
-enum class Phase { idle, download, upload, activating };
+enum class Phase { Idle, Download, Upload, Activating };
 
 struct Transfer {
     Phase phase;
@@ -269,15 +271,15 @@ static zoib_result types(uint32_t previous, unsigned next_type)
     return ZOIB_OK;
 }
 
-static zoib_result snapshot(unsigned op)
+static zoib_result snapshot(PatchOp op)
 {
-    if (op == GRAPH) {
+    if (op == PatchOp::Graph) {
         const struct zpatch_visitor visit = { node_record, jack_record, wire_record };
 
         s.length = 4;
         return patch_graph(&visit, 0, s.image);
     }
-    if (op == PARAMS) {
+    if (op == PatchOp::Params) {
         return patch_params(collect, s.image);
     }
 
@@ -300,14 +302,14 @@ static zoib_result activation_status(int *pending)
     zoib_result r = patch_status(pending);
 
     if (r != ZOIB_OK || !*pending) {
-        s.phase = Phase::idle;
+        s.phase = Phase::Idle;
     }
     return r;
 }
 
 static zoib_result start_ready(void)
 {
-    if (s.phase == Phase::activating) {
+    if (s.phase == Phase::Activating) {
         int pending;
         zoib_result r = activation_status(&pending);
         if (r != ZOIB_OK) {
@@ -330,18 +332,18 @@ static zoib_result activation_reply(uint8_t *p, unsigned *size, int pending)
     return ZOIB_OK;
 }
 
-static zoib_result start_transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned len,
+static zoib_result start_transfer(uint8_t *p, PatchOp op, const uint8_t *a, unsigned len,
                                   unsigned *size)
 {
-    if (len != (op == BEGIN ? 6u : op == TYPES ? 4u : 0u)) {
+    if (len != (op == PatchOp::Begin ? 6u : op == PatchOp::Types ? 4u : 0u)) {
         return ZOIB_EINVAL;
     }
-    unsigned length = op == BEGIN ? zget_le(a, 2) : 0;
-    uint32_t previous = op == TYPES ? zget_le(a, 4) : 0;
-    if (op == BEGIN && (length < ZPM_MIN_BYTES || length >= sizeof s.image || length % 4)) {
+    unsigned length = op == PatchOp::Begin ? zget_le(a, 2) : 0;
+    uint32_t previous = op == PatchOp::Types ? zget_le(a, 4) : 0;
+    if (op == PatchOp::Begin && (length < ZPM_MIN_BYTES || length >= sizeof s.image || length % 4)) {
         return ZOIB_ELIMIT;
     }
-    if (previous && (s.phase != Phase::download || previous != s.ticket || !s.next_type)) {
+    if (previous && (s.phase != Phase::Download || previous != s.ticket || !s.next_type)) {
         return ZOIB_ETICKET;
     }
     zoib_result r = start_ready();
@@ -351,9 +353,9 @@ static zoib_result start_transfer(uint8_t *p, unsigned op, const uint8_t *a, uns
 
     unsigned next_type = previous ? s.next_type : 0;
     /* The old ticket cannot survive reuse of the image, even on failure. */
-    s.phase = Phase::idle;
+    s.phase = Phase::Idle;
     s.buffered = s.received = s.length = s.next_type = 0;
-    if (op == BEGIN) {
+    if (op == PatchOp::Begin) {
         r = patch_begin();
         if (r != ZOIB_OK) {
             return r;
@@ -361,19 +363,19 @@ static zoib_result start_transfer(uint8_t *p, unsigned op, const uint8_t *a, uns
         s.length = length;
         s.sum = zget_le(a + 2, 4);
         memset(s.image, 0, sizeof s.image);
-        s.phase = Phase::upload;
+        s.phase = Phase::Upload;
     } else {
-        r = op == TYPES ? types(previous, next_type) : snapshot(op);
+        r = op == PatchOp::Types ? types(previous, next_type) : snapshot(op);
         if (r != ZOIB_OK) {
             return r;
         }
         s.sum = ztransfer_adler(1, (const uint8_t *)s.image, s.length);
-        s.phase = Phase::download;
+        s.phase = Phase::Download;
     }
 
     zput_le(zput_le(zput_le(p, ++s.ticket, 4), s.length, 2), s.sum, 4);
     *size = 10;
-    if (op == TYPES) {
+    if (op == PatchOp::Types) {
         p[10] = s.next_type != 0;
         *size = 11;
     }
@@ -381,10 +383,10 @@ static zoib_result start_transfer(uint8_t *p, unsigned op, const uint8_t *a, uns
 }
 
 /* Single reads and writes are independent of any transfer ticket. */
-static zoib_result parameter(uint8_t *p, unsigned op, const uint8_t *a, unsigned len,
+static zoib_result parameter(uint8_t *p, PatchOp op, const uint8_t *a, unsigned len,
                              unsigned *size)
 {
-    unsigned extra = op == INSPECT ? 0 : op == SET ? 2 : op == COMPARE_SET ? 4 : 8;
+    unsigned extra = op == PatchOp::Inspect ? 0 : op == PatchOp::Set ? 2 : op == PatchOp::CompareSet ? 4 : 8;
 
     if (len != 3 + extra && len != 6 + extra) {
         return ZOIB_EINVAL;
@@ -405,7 +407,7 @@ static zoib_result parameter(uint8_t *p, unsigned op, const uint8_t *a, unsigned
     if (change.conditional) {
         change.expected = zget_le(values + 2, 2);
     }
-    if (op == GUARDED_SET) {
+    if (op == PatchOp::GuardedSet) {
         change.revision = zget_le(values + 4, 4);
         if (!change.revision) {
             return ZOIB_EINVAL;
@@ -464,7 +466,7 @@ static zoib_result edit_graph(uint8_t *p, const uint8_t *a, unsigned len, unsign
     }
     struct zpatch_edit edit = {
         .revision = zget_le(a, 4),
-        .op = (zpatch_operation)op,
+        .op = (PatchOperation)op,
         .code = (uint16_t)code,
         .mask = a[ZPM_EDIT_CODE_OFFSET + 2],
         .color = (uint8_t)(extra == 1 ? a[ZPM_EDIT_SIZE] : 0),
@@ -483,7 +485,7 @@ static zoib_result edit_graph(uint8_t *p, const uint8_t *a, unsigned len, unsign
     if (r != ZOIB_OK) {
         return r;
     }
-    s.phase = pending ? Phase::activating : Phase::idle;
+    s.phase = pending ? Phase::Activating : Phase::Idle;
     if (pending) {
         ++s.ticket;
     }
@@ -532,15 +534,15 @@ static zoib_result write_block(uint8_t *out, unsigned raw, uint32_t sum)
     return ZOIB_OK;
 }
 
-static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned len,
+static zoib_result transfer(uint8_t *p, PatchOp op, const uint8_t *a, unsigned len,
                              unsigned *size)
 {
-    unsigned expected = op == COMMIT || op == STATUS ? 4 : op == BLOCK ? 12 : 6;
-    if (op == DATA ? (len <= 6 || len > 6 + FRAGMENT) : len != expected) {
+    unsigned expected = op == PatchOp::Commit || op == PatchOp::Status ? 4 : op == PatchOp::Block ? 12 : 6;
+    if (op == PatchOp::Data ? (len <= 6 || len > 6 + FRAGMENT) : len != expected) {
         return ZOIB_EINVAL;
     }
-    const auto phase = op == STATUS ? Phase::activating :
-                       op == READ || op == FETCH ? Phase::download : Phase::upload;
+    const auto phase = op == PatchOp::Status ? Phase::Activating :
+                       op == PatchOp::Read || op == PatchOp::Fetch ? Phase::Download : Phase::Upload;
     if (s.phase != phase || zget_le(a, 4) != s.ticket) {
         return ZOIB_ETICKET;
     }
@@ -548,17 +550,17 @@ static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned 
     uint8_t *bytes = (uint8_t *)s.image;
 
     switch (op) {
-    case STATUS: {
+    case PatchOp::Status: {
         int pending;
         zoib_result r = activation_status(&pending);
         return r != ZOIB_OK ? r : activation_reply(p, size, pending);
     }
-    case READ:
+    case PatchOp::Read:
         if (pos >= s.length || pos % ZTRANSFER_CHUNK) {
             return ZOIB_EINVAL;
         }
         return read_block(p, bytes + pos, s.length - pos, size);
-    case FETCH: {
+    case PatchOp::Fetch: {
         if (pos >= s.buffered) {
             return ZOIB_EINVAL;
         }
@@ -570,7 +572,7 @@ static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned 
         *size = n;
         return ZOIB_OK;
     }
-    case DATA:
+    case PatchOp::Data:
         if (pos != s.buffered || pos > sizeof s.block || len - 6 > sizeof s.block - pos) {
             return ZOIB_EINVAL;
         }
@@ -578,7 +580,7 @@ static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned 
         s.buffered += len - 6;
         *size = 0;
         return ZOIB_OK;
-    case BLOCK: {
+    case PatchOp::Block: {
         unsigned raw = zget_le(a + 6, 2);
         if (pos != s.received || pos >= s.length || !s.buffered ||
             !raw || raw > ZTRANSFER_CHUNK || raw > s.length - pos) {
@@ -590,11 +592,11 @@ static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned 
         }
         return r;
     }
-    case COMMIT: {
+    case PatchOp::Commit: {
         if (s.buffered || s.received != s.length) {
             return ZOIB_EINVAL;
         }
-        s.phase = Phase::idle;
+        s.phase = Phase::Idle;
         if (ztransfer_adler(1, bytes, s.length) != s.sum) {
             return ZOIB_EINTEGRITY;
         }
@@ -604,7 +606,7 @@ static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned 
             return r;
         }
         if (pending) {
-            s.phase = Phase::activating;
+            s.phase = Phase::Activating;
         }
         return activation_reply(p, size, pending);
     }
@@ -626,17 +628,17 @@ zoib_result patchmid_command(uint8_t *p, unsigned length, unsigned *size)
     }
     const uint8_t *a = p + 2;
     unsigned len = length - 2;
-    unsigned op = p[1];
+    auto op = (PatchOp)p[1];
 
     switch (op) {
-    case INSPECT:
-    case SET:
-    case COMPARE_SET:
-    case GUARDED_SET:
+    case PatchOp::Inspect:
+    case PatchOp::Set:
+    case PatchOp::CompareSet:
+    case PatchOp::GuardedSet:
         return parameter(p, op, a, len, size);
-    case OBSERVE:
+    case PatchOp::Observe:
         return observe(p, a, len, size);
-    case REVISION: {
+    case PatchOp::Revision: {
         if (len) {
             return ZOIB_EINVAL;
         }
@@ -648,14 +650,14 @@ zoib_result patchmid_command(uint8_t *p, unsigned length, unsigned *size)
         }
         return r;
     }
-    case FEATURES:
+    case PatchOp::Features:
         if (len) {
             return ZOIB_EINVAL;
         }
         zput_le(p, ZPM_FEATURE_COLOR | ZPM_FEATURE_STRENGTH | ZPM_FEATURE_CV, 4);
         *size = 4;
         return ZOIB_OK;
-    case SAMPLE_CV: {
+    case PatchOp::SampleCv: {
         if (len != 7) {
             return ZOIB_EINVAL;
         }
@@ -670,20 +672,20 @@ zoib_result patchmid_command(uint8_t *p, unsigned length, unsigned *size)
         }
         return r;
     }
-    case EDIT:
+    case PatchOp::Edit:
         return edit_graph(p, a, len, size);
-    case SNAPSHOT:
-    case PARAMS:
-    case GRAPH:
-    case TYPES:
-    case BEGIN:
+    case PatchOp::Snapshot:
+    case PatchOp::Params:
+    case PatchOp::Graph:
+    case PatchOp::Types:
+    case PatchOp::Begin:
         return start_transfer(p, op, a, len, size);
-    case READ:
-    case FETCH:
-    case DATA:
-    case BLOCK:
-    case COMMIT:
-    case STATUS:
+    case PatchOp::Read:
+    case PatchOp::Fetch:
+    case PatchOp::Data:
+    case PatchOp::Block:
+    case PatchOp::Commit:
+    case PatchOp::Status:
         return transfer(p, op, a, len, size);
     default:
         return ZOIB_ENOTSUP;

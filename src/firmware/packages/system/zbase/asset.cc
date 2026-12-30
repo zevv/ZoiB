@@ -8,12 +8,12 @@
 #include "zsched.h"
 
 /* ROW: the stock list widget shows 20 characters per row. */
-enum { MAX_LISTED = 128, ROW = 20, WORD = 16, SUFFIX = 5, NOTICE = 40 };
+constexpr int MAX_LISTED = 128, ROW = 20, WORD = 16, SUFFIX = 5, NOTICE = 40;
 
 /* The saveable data of a bound instance. An empty name is the default
  * file of the type. A record of another version or with a name outside
  * zname.h or the suffix is kept as it is and gives ZOIB_EOPTIONS. */
-enum { RECORD_VERSION = 1 };
+constexpr int RECORD_VERSION = 1;
 struct record {
     uint8_t version;
     char name[ZNAME_SIZE]; /* NUL-terminated, NUL-padded */

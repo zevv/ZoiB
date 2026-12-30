@@ -326,7 +326,7 @@ struct raw {
     unsigned size;
     uint8_t bytes[];
 };
-enum { RAW_MAX = 32768 };   /* the patch image */
+constexpr int RAW_MAX = 32768;   /* the patch image */
 
 /* Descriptor cb[6]. Stock loads through the template, which is the proxy
  * for every instance of ZMOD_VENDOR_ID: by then init has installed the

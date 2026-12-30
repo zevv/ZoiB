@@ -52,7 +52,7 @@ static const struct option *find_option(const struct invocation *cmd, const char
     const struct option *o = lookup(&cmd_zoib, word);
     if (o) return o;
     if (cmd->path.command != &cmd_zoib) return lookup(cmd->path.command, word);
-    return cmd->help & HELP ? lookup(&cmd_help, word) : nullptr;
+    return has_help(cmd->help, HelpMode::Help) ? lookup(&cmd_help, word) : nullptr;
 }
 
 struct parser {
@@ -87,7 +87,7 @@ static int defaults(struct parser *p, const struct command *c)
 static int option(struct parser *p, const struct option *o, int argc, char **argv)
 {
     const char *word = argv[0];
-    if (!o || o->help) {
+    if (!o || o->help != HelpMode::Execute) {
         fprintf(stderr, "error: unknown or misplaced option: %s\n", word);
         return 0;
     }
@@ -149,12 +149,12 @@ static int storage(struct invocation *cmd, const struct command *group, size_t t
 static int valid_options(const struct command *c, struct invocation *cmd)
 {
     for (const struct option *o = c->options; o && o->name; ++o) {
-        if (o->help ? (o->arg || o->parse) : !o->parse) return 0;
+        if (o->help != HelpMode::Execute ? (o->arg || o->parse) : !o->parse) return 0;
         if ((!o->summary && !o->choice) || (o->choice && !o->explain)) return 0;
         const char *names[] = { o->name, o->alias, nullptr };
         for (size_t i = 0; names[i]; ++i) {
             const char *word = names[i];
-            if (!option_word(word) || !strcmp(word, "--") || help_token(cmd, word) ||
+            if (!option_word(word) || !strcmp(word, "--") || help_token(cmd, word) != HelpMode::Execute ||
                 lookup(c, word) != o || (c != &cmd_zoib && lookup(&cmd_zoib, word)) ||
                 (c != &cmd_help && lookup(&cmd_help, word))) return 0;
         }
@@ -167,7 +167,8 @@ static int valid_options(const struct command *c, struct invocation *cmd)
 static int valid_command(const struct command *parent, const struct command *c)
 {
     if (!*c->name || option_word(c->name) || (c->run && c->connected)) return 0;
-    if (parent && parent != &cmd_zoib && (c->children || c->size || c->per_token || c->check || c->service)) return 0;
+    if (parent && parent != &cmd_zoib &&
+        (c->children || c->size || c->per_token || c->check || c->service != Service::Session)) return 0;
     if (child_at(c, 0) ? c->operands != nullptr : !executable(c)) return 0;
     for (const struct operand *a = c->operands; a && a->name; ++a) {
         if (!*a->name || a->repeat < 0 || ((a->repeat || a->optional) && a[1].name)) return 0;
@@ -210,10 +211,10 @@ static int parse(struct parser *p, int argc, char **argv)
         if (!literal) {
             int flag = option_word(word);
             const struct option *o = flag ? find_option(cmd, word) : nullptr;
-            enum help_mode mode = o && !strchr(word, '=') ? o->help : help_token(cmd, word);
-            if (mode != EXECUTE) {
-                if (mode == HELP && !(cmd->help & HELP)) help_at = cmd->argc;
-                cmd->help = (help_mode)(cmd->help | mode);
+            HelpMode mode = o && !strchr(word, '=') ? o->help : help_token(cmd, word);
+            if (mode != HelpMode::Execute) {
+                if (mode == HelpMode::Help && !has_help(cmd->help, HelpMode::Help)) help_at = cmd->argc;
+                cmd->help = (HelpMode)((int)cmd->help | (int)mode);
                 continue;
             }
             if (flag) {
@@ -237,17 +238,17 @@ static int parse(struct parser *p, int argc, char **argv)
         }
     }
     const struct command *c = cmd->path.command;
-    if (cmd->help & HELP_ALL) {
+    if (has_help(cmd->help, HelpMode::HelpAll)) {
         if (c != &cmd_zoib || cmd->argc) return invalid();
         return cmd_help.run(cmd);
     }
-    if (cmd->help && cmd->argc && c->topic) return c->topic(cmd->argc, cmd->argv);
+    if (cmd->help != HelpMode::Execute && cmd->argc && c->topic) return c->topic(cmd->argc, cmd->argv);
     if (cmd->argc && child_at(c, 0)) {
         if (c == &cmd_zoib) fprintf(stderr, "error: unknown command '%s'\n", cmd->argv[0]);
         else fprintf(stderr, "error: unknown %s command '%s'\n", c->name, cmd->argv[0]);
         return invalid();
     }
-    if (cmd->help || !executable(c)) {
+    if (cmd->help != HelpMode::Execute || !executable(c)) {
         if (cmd->argc > help_at) return invalid();
         return cmd_help.run(cmd);
     }

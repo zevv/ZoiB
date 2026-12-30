@@ -5,7 +5,7 @@
 zoib_result display_read(zoib_session *s, struct display_cursor *c, struct display_batch *out)
 {
     out->size = 0;
-    out->kind = DISPLAY_CHANGES;
+    out->kind = BatchKind::Changes;
     uint32_t pos = c->next;
     unsigned used = 0, total = 0;
     do {
@@ -30,7 +30,7 @@ zoib_result display_read(zoib_session *s, struct display_cursor *c, struct displ
          * poll, even if they arrive in the last fragment of this one. */
         if (!used) {
             total = available;
-            if (!attach && start != pos) out->kind = DISPLAY_GAP;
+            if (!attach && start != pos) out->kind = BatchKind::Gap;
         } else if (start != pos) {
             return ZOIB_EBUSY; /* Overrun: retry from the last committed cursor. */
         }
@@ -46,7 +46,7 @@ zoib_result display_read(zoib_session *s, struct display_cursor *c, struct displ
         i += 2u + out->bytes[i + 1];
     }
     if (!c->active) {
-        out->kind = total && zpanel_base(out->bytes[0], out->bytes[1]) ? DISPLAY_SNAPSHOT : DISPLAY_GAP;
+        out->kind = total && zpanel_base(out->bytes[0], out->bytes[1]) ? BatchKind::Snapshot : BatchKind::Gap;
     }
     out->size = total;
     *c = { .active = true, .next = pos };

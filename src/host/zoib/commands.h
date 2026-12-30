@@ -8,11 +8,17 @@ struct invocation;
 struct device;
 
 /* --help-all selects the listing without enabling the help command's flags. */
-enum help_mode { EXECUTE = 0, HELP = 1, HELP_ALL = 2 };
+enum class HelpMode { Execute = 0, Help = 1, HelpAll = 2 };
+
+static inline bool has_help(HelpMode mode, HelpMode flag)
+{
+    return (int)mode & (int)flag;
+}
+
 struct option {
     const char *name, *arg, *summary, *fallback, *alias, *env;
     int repeat;
-    enum help_mode help;
+    HelpMode help;
     int lo, hi, scale;
     /* The first choice is the default. */
     const char *(*choice)(size_t index);
@@ -29,12 +35,12 @@ struct operand {
     int (*parse)(struct invocation *, int index);
 };
 
-enum audience { REGULAR, DEVELOPER, HIDDEN };
-enum service { SESSION, SD_CARD, LIVE_PATCH };
+enum class Audience { Regular, Developer, Hidden };
+enum class Service { Session, SdCard, LivePatch };
 struct command {
     const char *name, *summary, *brief;
     const char *notes, *detail, *todo;
-    enum audience audience;
+    Audience audience;
     const struct option *options;
     const struct operand *operands;
     const struct command *children; /* Local tables terminate with a nullptr name. */
@@ -42,7 +48,7 @@ struct command {
     /* The top-level command owns invocation-local storage and service policy.
      * Reserve extra space per input token for variable-length typed arrays. */
     size_t size, per_token;
-    enum service service;
+    Service service;
     int (*check)(const struct invocation *);
     /* Neither callback for a namespace. Only connected opens a transport. */
     int (*run)(const struct invocation *);
@@ -56,7 +62,7 @@ struct path {
 
 struct invocation {
     struct path path;
-    enum help_mode help;
+    HelpMode help;
     const char *device;
     unsigned channel, attempts, timeout;
     int verbose;

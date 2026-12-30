@@ -178,9 +178,9 @@ zoib_result zoib_display_frame(const zoib_display *d, struct zoib_frame *out)
     memset(out, 0, sizeof *out);
     frame f = out->pixels;
     switch (s->kind) {
-    case SCREEN_LIST: list(f, &s->menu); break;
-    case SCREEN_BLANK: break;
-    case SCREEN_GRID: {
+    case ScreenKind::List: list(f, &s->menu); break;
+    case ScreenKind::Blank: break;
+    case ScreenKind::Grid: {
         int digits = (int)strlen(s->grid.preset), scale = digits > 2 ? 2 : 4;
         label(f, 48 - 6 * digits * scale, 33 - 7 * scale / 2, s->grid.preset, scale);
         grid_name(f, s->grid.name);
@@ -191,15 +191,15 @@ zoib_result zoib_display_frame(const zoib_display *d, struct zoib_frame *out)
         label(f, 0, 56, s->grid.footer, 1);
         break;
     }
-    case SCREEN_CONNECTION:
+    case ScreenKind::Connection:
         endpoint(f, 0, s->cable.from, s->cable.output);
         endpoint(f, 1, s->cable.to, s->cable.input);
         rule(f, 60, 7, 8); rule(f, 60, 8, 8);
         vertical(f, 65, 5, 6); vertical(f, 66, 6, 4);
         center(f, 64, 44, s->cable.value, strlen(s->cable.value) <= 10 ? 2 : 1);
         break;
-    case SCREEN_POPUP: popup(f, s->message); break;
-    case SCREEN_SLIDER: {
+    case ScreenKind::Popup: popup(f, s->message); break;
+    case ScreenKind::Slider: {
         int w = page(f, s->slider.page);
         int left = 64 - 3 * (int)strlen(s->slider.title);
         label(f, left > w ? left : w + 1, 0, s->slider.title, 1);
@@ -225,7 +225,7 @@ zoib_result zoib_display_frame(const zoib_display *d, struct zoib_frame *out)
         label(f, 122, 56, "1", 1);
         break;
     }
-    case SCREEN_SCOPE: /* Samples and live meters are not in PANEL history. */
+    case ScreenKind::Scope: /* Samples and live meters are not in PANEL history. */
         center(f, 64, 0, s->scope.title, 1);
         center(f, 64, 9, s->scope.subtitle, 1);
         if (!s->scope.mode) {
@@ -234,7 +234,7 @@ zoib_result zoib_display_frame(const zoib_display *d, struct zoib_frame *out)
             label(f, 0, 56, "-1", 1);
         }
         break;
-    case SCREEN_EDIT: {
+    case ScreenKind::Edit: {
         edit_line(f, s->edit.prompt, 2, 255);
         edit_line(f, s->edit.value, 14, s->edit.cursor);
         break;

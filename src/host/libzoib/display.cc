@@ -59,13 +59,13 @@ static void update(struct display_screen *s, const uint8_t *record)
 {
     unsigned cmd = record[0], n = record[1];
     const uint8_t *p = record + 2;
-    if (cmd == 0x18 && n == 17 && (s->kind == SCREEN_PROMPT || s->kind == SCREEN_EDIT)) {
-        s->kind = SCREEN_EDIT;
+    if (cmd == 0x18 && n == 17 && (s->kind == ScreenKind::Prompt || s->kind == ScreenKind::Edit)) {
+        s->kind = ScreenKind::Edit;
         memcpy(s->edit.value, p, 16);
         s->edit.cursor = p[16];
         return;
     }
-    if (s->kind == SCREEN_LIST) {
+    if (s->kind == ScreenKind::List) {
         struct display_menu *m = &s->menu;
         if (cmd == 0x2c && n >= 3) {
             rows(m, p, n);
@@ -83,14 +83,14 @@ static void update(struct display_screen *s, const uint8_t *record)
         }
     }
     if (!zpanel_base(cmd, n)) {
-        if (s->kind != SCREEN_UNSYNCED) s->kind = SCREEN_UNKNOWN;
+        if (s->kind != ScreenKind::Unsynced) s->kind = ScreenKind::Unknown;
         return;
     }
     memset(s, 0, sizeof *s);
     switch (cmd) {
-    case 0x00: s->kind = SCREEN_BLANK; break;
+    case 0x00: s->kind = ScreenKind::Blank; break;
     case 0x01:
-        s->kind = SCREEN_GRID;
+        s->kind = ScreenKind::Grid;
         snprintf(s->grid.preset, sizeof s->grid.preset, "%u", p[0]);
         memcpy(s->grid.name, p + 1, 16);
         if (p[33] != 255) {
@@ -101,37 +101,37 @@ static void update(struct display_screen *s, const uint8_t *record)
             snprintf(s->grid.footer, sizeof s->grid.footer, "undos:%03d", (int16_t)zget_le(p + 36, 2));
         break;
     case 0x07:
-        s->kind = SCREEN_CONNECTION;
+        s->kind = ScreenKind::Connection;
         memcpy(s->cable.from, p, 32); memcpy(s->cable.output, p + 32, 16);
         memcpy(s->cable.to, p + 48, 32); memcpy(s->cable.input, p + 80, 16);
         memcpy(s->cable.value, p + 96, 16);
         break;
     case 0x0f:
-        s->kind = SCREEN_POPUP;
+        s->kind = ScreenKind::Popup;
         memcpy(s->message, p, n);
         break;
     case 0x13:
-        s->kind = SCREEN_SLIDER;
+        s->kind = ScreenKind::Slider;
         memcpy(s->slider.title, p, 16); memcpy(s->slider.subtitle, p + 16, 16);
         memcpy(s->slider.value, p + 32, 16);
         s->slider.flags = p[48]; s->slider.knob = p[49];
         s->slider.cv = p[50]; page_name(s->slider.page, p[51]);
         break;
     case 0x15:
-        s->kind = SCREEN_SCOPE;
+        s->kind = ScreenKind::Scope;
         memcpy(s->scope.title, p, 16); memcpy(s->scope.subtitle, p + 16, 16);
         s->scope.mode = p[32];
         break;
     case 0x17:
-        s->kind = SCREEN_PROMPT;
+        s->kind = ScreenKind::Prompt;
         memcpy(s->edit.prompt, p, 16);
         break;
     case 0x2b:
-        s->kind = SCREEN_LIST;
+        s->kind = ScreenKind::List;
         s->menu.count = zget_le(p, 2);
         memcpy(s->menu.title, p + 2, 24);
         break;
-    default: s->kind = SCREEN_UNKNOWN; break;
+    default: s->kind = ScreenKind::Unknown; break;
     }
 }
 
@@ -158,7 +158,7 @@ zoib_result zoib_display_poll(zoib_display *d, int *changed)
     struct display_batch batch;
     zoib_result rc = display_read(d->session, &d->cursor, &batch);
     if (rc != ZOIB_OK) return rc;
-    if (!batch.size && batch.kind == DISPLAY_CHANGES) {
+    if (!batch.size && batch.kind == BatchKind::Changes) {
         *changed = 0;
         return ZOIB_OK;
     }
@@ -166,11 +166,11 @@ zoib_result zoib_display_poll(zoib_display *d, int *changed)
      * including padding, when comparing settled states. */
     struct display_screen before;
     memcpy(&before, &d->screen, sizeof before);
-    if (batch.kind == DISPLAY_GAP) memset(&d->screen, 0, sizeof d->screen);
+    if (batch.kind == BatchKind::Gap) memset(&d->screen, 0, sizeof d->screen);
     for (unsigned i = 0; i < batch.size; i += 2u + batch.bytes[i + 1])
         update(&d->screen, batch.bytes + i);
-    if (batch.kind != DISPLAY_CHANGES || before.kind != d->screen.kind) *changed = 1;
-    else if (before.kind == SCREEN_LIST) *changed = menu_changed(&before.menu, &d->screen.menu);
+    if (batch.kind != BatchKind::Changes || before.kind != d->screen.kind) *changed = 1;
+    else if (before.kind == ScreenKind::List) *changed = menu_changed(&before.menu, &d->screen.menu);
     else *changed = memcmp(&before, &d->screen, sizeof before) != 0;
     return ZOIB_OK;
 }
@@ -178,9 +178,9 @@ zoib_result zoib_display_poll(zoib_display *d, int *changed)
 /* Never publish a partial frame or visit a prefix of an incomplete menu. */
 zoib_result display_ready(const struct display_screen *s)
 {
-    if (s->kind == SCREEN_UNSYNCED || s->kind == SCREEN_PROMPT) return ZOIB_ESTALE;
-    if (s->kind == SCREEN_UNKNOWN) return ZOIB_ENOTSUP;
-    if (s->kind == SCREEN_LIST) {
+    if (s->kind == ScreenKind::Unsynced || s->kind == ScreenKind::Prompt) return ZOIB_ESTALE;
+    if (s->kind == ScreenKind::Unknown) return ZOIB_ENOTSUP;
+    if (s->kind == ScreenKind::List) {
         const struct display_menu *m = &s->menu;
         if (!m->selected || m->cursor >= m->count) return ZOIB_ESTALE;
         unsigned first = display_top(m);
@@ -199,37 +199,37 @@ zoib_result zoib_display_text(const zoib_display *d, zoib_text_fn visit, void *c
     struct zoib_text text[5];
     unsigned n = 0;
     switch (s->kind) {
-    case SCREEN_GRID:
+    case ScreenKind::Grid:
         text[n++] = { ZOIB_TEXT_ROLE_VALUE, s->grid.preset };
         text[n++] = { ZOIB_TEXT_ROLE_TITLE, s->grid.name };
         if (*s->grid.page) text[n++] = { ZOIB_TEXT_ROLE_VALUE, s->grid.page };
         if (*s->grid.title) text[n++] = { ZOIB_TEXT_ROLE_LABEL, s->grid.title };
         if (*s->grid.footer) text[n++] = { ZOIB_TEXT_ROLE_MESSAGE, s->grid.footer };
         break;
-    case SCREEN_CONNECTION:
+    case ScreenKind::Connection:
         text[n++] = { ZOIB_TEXT_ROLE_TITLE, s->cable.from };
         text[n++] = { ZOIB_TEXT_ROLE_LABEL, s->cable.output };
         text[n++] = { ZOIB_TEXT_ROLE_TITLE, s->cable.to };
         text[n++] = { ZOIB_TEXT_ROLE_LABEL, s->cable.input };
         text[n++] = { ZOIB_TEXT_ROLE_VALUE, s->cable.value };
         break;
-    case SCREEN_POPUP:
+    case ScreenKind::Popup:
         text[n++] = { ZOIB_TEXT_ROLE_MESSAGE, s->message };
         break;
-    case SCREEN_SLIDER:
+    case ScreenKind::Slider:
         text[n++] = { ZOIB_TEXT_ROLE_TITLE, s->slider.title };
         text[n++] = { ZOIB_TEXT_ROLE_LABEL, s->slider.subtitle };
         text[n++] = { ZOIB_TEXT_ROLE_VALUE, s->slider.value };
         break;
-    case SCREEN_SCOPE:
+    case ScreenKind::Scope:
         text[n++] = { ZOIB_TEXT_ROLE_TITLE, s->scope.title };
         text[n++] = { ZOIB_TEXT_ROLE_LABEL, s->scope.subtitle };
         break;
-    case SCREEN_EDIT:
+    case ScreenKind::Edit:
         text[n++] = { ZOIB_TEXT_ROLE_TITLE, s->edit.prompt };
         text[n++] = { ZOIB_TEXT_ROLE_VALUE, s->edit.value };
         break;
-    case SCREEN_LIST: {
+    case ScreenKind::List: {
         const struct display_menu *m = &s->menu;
         text[n++] = { ZOIB_TEXT_ROLE_TITLE, m->title };
         unsigned first = display_top(m);

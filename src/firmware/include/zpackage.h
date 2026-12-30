@@ -8,12 +8,12 @@
 
 /* Build-only distribution policy. GOOD ships on SD, BAD and UGLY in extras.
  * Each package emits one non-loaded record. Zero is deliberately invalid. */
-enum zoib_quality { ZOIB_GOOD = 1, ZOIB_BAD = 2, ZOIB_UGLY = 3 };
+enum class Quality : unsigned { Good = 1, Bad = 2, Ugly = 3 };
 #ifdef ZOIB_HOST
 #define ZOIB_QUALITY(grade)
 #else
 #define ZOIB_QUALITY(grade) \
-    static const uint32_t zoib_package_quality __attribute__((section(".zquality"), used)) = (grade)
+    static const uint32_t zoib_package_quality __attribute__((section(".zquality"), used)) = (uint32_t)(grade)
 #endif
 
 /* Optional. Define zoib_exports as a typed table or a struct of tables. */
@@ -29,14 +29,14 @@ enum zoib_quality { ZOIB_GOOD = 1, ZOIB_BAD = 2, ZOIB_UGLY = 3 };
 #define ZMETRIC_NAME_SIZE 8
 #define ZMETRIC_SIZE      16
 
-enum zmetric_form { ZMETRIC_VARIABLE = 1, ZMETRIC_FUNCTION = 2 };
+enum class MetricForm : uint8_t { Variable = 1, Function = 2 };
 
 struct zinst;
 struct zmetric {
     char name[ZMETRIC_NAME_SIZE] __attribute__((nonstring));
     uint8_t format;             /* ZMET_VERSION | type << 4 */
     uint8_t scope;              /* ZMET_PACKAGE or ZMET_INSTANCE */
-    uint8_t form;               /* enum zmetric_form */
+    uint8_t form;               /* MetricForm */
     uint8_t spare;              /* zero */
     union {
         const volatile uint32_t *variable;  /* package or stock address */
@@ -70,7 +70,7 @@ consteval zmetric metric_record(const char (&name)[N], zmetric record)
 }
 #define ZMETRIC_ITEM(id, scope_, form_, field, value, ok) \
     metric_record<(ok)>(#id, { .name = {}, .format = ZMET_VERSION | ZMET_UINT32 << 4, \
-        .scope = (scope_), .form = (form_), .spare = 0, .at = { .field = (value) } })
+        .scope = (scope_), .form = (uint8_t)(form_), .spare = 0, .at = { .field = (value) } })
 
 #define ZMETRIC_RECORD(id, form_, field, value, ok) \
     static const struct zmetric zmetric_rec_##id \
@@ -79,11 +79,11 @@ consteval zmetric metric_record(const char (&name)[N], zmetric record)
 
 /* Package metrics. Instance metrics belong to a module spec (zmod.h). */
 #define ZMETRIC_VAR(id, var) \
-    ZMETRIC_RECORD(id, ZMETRIC_VARIABLE, variable, &(var), \
+    ZMETRIC_RECORD(id, MetricForm::Variable, variable, &(var), \
                    __is_same(decltype(var), uint32_t) || __is_same(decltype(var), volatile uint32_t))
 
 #define ZMETRIC_FN(id, fn) \
-    ZMETRIC_RECORD(id, ZMETRIC_FUNCTION, function, fn, \
+    ZMETRIC_RECORD(id, MetricForm::Function, function, fn, \
                    __is_same(decltype(fn), uint32_t (void)))
 
 /* Optional. previous is the prior image's DATA for replacement, otherwise

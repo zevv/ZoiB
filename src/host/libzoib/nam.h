@@ -17,7 +17,7 @@ struct nam_info {
 zoib_result nam_compile(const struct zoib_blob *nam, void *out, size_t capacity,
                         size_t *size, struct nam_info *info);
 
-enum { NAM_PARAMS = 1871 };
+constexpr int NAM_PARAMS = 1871;
 struct model;
 /* Read the Lite weights of one bounded .nam file. On failure set a static
  * *detail: ZOIB_EBADMSG, ZOIB_ENOTSUP or ZOIB_ENOMEM. */

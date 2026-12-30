@@ -56,11 +56,11 @@ static void run_layer(const struct model *m, int i, struct work *w, uint16_t *wp
     uint8_t *ring = w->pool[p->pool]+p->ring;
     uint8_t *cur = (uint8_t *)w+NAM_WCUR;
     int size = p->bytes, at = wptr[i];
-    if (p->kind == TAIL) {
+    if (p->kind == LayerKind::Tail) {
         nam_copy(cur-size, ring, size >> 2);
         nam_copy(ring, cur+BLOCK_BYTES-size, size >> 2);
     } else {
-        if (p->kind == RING) fetch(cur-size, ring, size, at, size);
+        if (p->kind == LayerKind::Ring) fetch(cur-size, ring, size, at, size);
         else for (int k = 1; k < 6; ++k) {
             /* An odd tap starts two bytes after a word in both places. */
             int odd = 2*(k&1), pos = at-6*k*m->layers[i].dilation-odd;
@@ -82,7 +82,7 @@ static int render(const struct model *model, struct work *work, struct history *
                   const int32_t *in, int32_t *out, unsigned start)
 {
     const struct nam_file *f = model->file;
-    struct aux *aux = (struct aux *)work->pool[AUX];
+    struct aux *aux = (struct aux *)work->pool[(int)Pool::Aux];
     (void)start, (void)state;
     nam_expand(work, in, f->initial);
     int *p = work->skab[0];

@@ -14,7 +14,7 @@ int dsp_update(struct dsp_meter *m, const struct zoib_observation *o, int64_t no
         return force || lost;
     }
 
-    enum { SLICES = sizeof m->slots / sizeof *m->slots };
+    constexpr int SLICES = sizeof m->slots / sizeof *m->slots;
     unsigned slot = now / 100 % SLICES;
     struct dsp_reading *s = &m->slots[slot].sample;
     if (m->slots[slot].time / 100 != now / 100 || o->dsp_tenths > s->peak)

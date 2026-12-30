@@ -34,5 +34,5 @@ zoib_result zoib_package_open(struct zoib_package *pkg, const void *bytes, unsig
  * success, and failure_stage only on an installation error. Missing required
  * arguments leave both outputs untouched. */
 zoib_result zoib_install(const struct zoib_package *pkg, const uint32_t *expected_crc,
-                         uint32_t high, uint32_t *destination, enum zoib_stage1_error_stage *failure_stage);
+                         uint32_t high, uint32_t *destination, ErrorStage *failure_stage);
 #endif

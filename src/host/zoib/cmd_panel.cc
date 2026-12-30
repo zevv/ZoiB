@@ -3,7 +3,7 @@
 #include <string.h>
 #include <strings.h>
 
-enum { MAX_KEYS = 48 };
+constexpr int MAX_KEYS = 48;
 struct panel_args {
     const struct display_format *format;
     uint8_t keys[MAX_KEYS];

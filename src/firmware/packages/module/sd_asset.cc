@@ -15,11 +15,11 @@ const struct zoib_SCHED_v1 *asset_sched ZOIB_IMPORTS;
 const struct zoib_SDFS_v2 *asset_fs ZOIB_IMPORTS;
 const struct zoib_ASSET_v2 *asset_api ZOIB_IMPORTS;
 
-enum phase { IDLE, WATCH, OPEN, WAIT_OPEN, READ, WAIT_READ, CLOSE, WAIT_CLOSE, BUILD, STOPPED };
+enum class AssetPhase { Idle, Watch, Open, WaitOpen, Read, WaitRead, Close, WaitClose, Build, Stopped };
 static void advance(struct zsched_work *work);
 static struct zsched_work work = { .run = advance };
 static struct {
-    enum phase phase;
+    AssetPhase phase;
     zinst_t *owner;
     volatile int *status;
     int valid;
@@ -32,14 +32,14 @@ static struct {
 
 int asset_busy(void)
 {
-    return job.phase != WATCH && job.phase != IDLE;
+    return job.phase != AssetPhase::Watch && job.phase != AssetPhase::Idle;
 }
 
 static void selected(zinst_t *inst)
 {
     (void)inst;
     /* Allow an explicit retry of the same file, never a polling retry loop. */
-    if (job.phase == WATCH && *job.status < 0) job.valid = 0;
+    if (job.phase == AssetPhase::Watch && *job.status < 0) job.valid = 0;
 }
 
 int asset_special(zinst_t *inst, int index)
@@ -87,7 +87,7 @@ static void drop_file(void)
 
 void asset_drop_file(void)
 {
-    if (job.phase == BUILD) drop_file();
+    if (job.phase == AssetPhase::Build) drop_file();
 }
 
 static void finish(zoib_result result)
@@ -95,11 +95,11 @@ static void finish(zoib_result result)
     if (asset_format.release) asset_format.release();
     drop_file();
     if (result == ZOIB_EQUARANTINED) {
-        job.phase = STOPPED;
+        job.phase = AssetPhase::Stopped;
         if (job.owner) *job.status = -(int)result;
         return;
     }
-    job.phase = job.owner ? WATCH : IDLE;
+    job.phase = job.owner ? AssetPhase::Watch : AssetPhase::Idle;
     if (!current()) {
         job.valid = 0;
         return;
@@ -108,28 +108,28 @@ static void finish(zoib_result result)
 #ifdef __bfin__
     bfin::barrier();
 #endif
-    *job.status = result == ZOIB_OK ? READY : -(int)result;
+    *job.status = result == ZOIB_OK ? (int)AssetStatus::Ready : -(int)result;
 }
 
-static void enter(enum phase next)
+static void enter(AssetPhase next)
 {
     job.phase = next;
     job.deadline = asset_sched->now() + zsched_ms(1500);
 }
 
-static void start_io(zoib_result result, enum phase pending)
+static void start_io(zoib_result result, AssetPhase pending)
 {
     if (result == ZOIB_OK) {
         job.phase = pending;
         return;
     }
     if (result == ZOIB_EBUSY && asset_sched->now() < job.deadline) return;
-    if (job.phase == READ && result != ZOIB_EQUARANTINED) {
+    if (job.phase == AssetPhase::Read && result != ZOIB_EQUARANTINED) {
         job.error = result;
-        enter(CLOSE);
+        enter(AssetPhase::Close);
         return;
     }
-    finish(job.phase == CLOSE ? ZOIB_EQUARANTINED : result);
+    finish(job.phase == AssetPhase::Close ? ZOIB_EQUARANTINED : result);
 }
 
 static void poll_io(void)
@@ -138,28 +138,28 @@ static void poll_io(void)
     int done;
     zoib_result result = asset_fs->poll(&job, &n, &done);
     if (result != ZOIB_OK) {
-        finish(job.phase == WAIT_OPEN ? result : ZOIB_EQUARANTINED);
+        finish(job.phase == AssetPhase::WaitOpen ? result : ZOIB_EQUARANTINED);
         return;
     }
     if (!done) return;
 
-    if (job.phase == WAIT_OPEN) {
+    if (job.phase == AssetPhase::WaitOpen) {
         job.bytes = n;
         if (!current()) job.valid = 0;
         else if (!asset_format.accept(n)) job.error = ZOIB_EBADMSG;
         else if (!(job.buffer = fw_alloc(ZALLOC_SDRAM, n))) job.error = ZOIB_ENOMEM;
-        enter(job.buffer ? READ : CLOSE);
-    } else if (job.phase == WAIT_READ) {
+        enter(job.buffer ? AssetPhase::Read : AssetPhase::Close);
+    } else if (job.phase == AssetPhase::WaitRead) {
         if (n != job.bytes) job.error = ZOIB_EIO;
-        enter(CLOSE);
+        enter(AssetPhase::Close);
     } else if (job.error || !current()) {
         finish(job.error);
     } else {
         result = asset_format.begin(job.owner, job.buffer, job.bytes);
         if (result != ZOIB_OK || !asset_format.step) finish(result);
         else {
-            *job.status = PREPARING;
-            job.phase = BUILD;
+            *job.status = (int)AssetStatus::Preparing;
+            job.phase = AssetPhase::Build;
         }
     }
 }
@@ -167,36 +167,36 @@ static void poll_io(void)
 static void advance(struct zsched_work *item)
 {
     switch (job.phase) {
-    case WATCH:
+    case AssetPhase::Watch:
         /* Follow the surviving instance's options, including editor Back. */
         if (asset_api->browsing() || current()) break;
         file_name(job.name);
         job.valid = 1;
         job.error = ZOIB_OK;
-        *job.status = READING;
+        *job.status = (int)AssetStatus::Reading;
         if (asset_format.reset) asset_format.reset(job.owner);
         if (!job.name[0]) finish(ZOIB_EOPTIONS);
-        else enter(OPEN);
+        else enter(AssetPhase::Open);
         break;
-    case OPEN:
+    case AssetPhase::Open:
         if (!current()) finish(ZOIB_OK);
-        else start_io(asset_fs->open(&job, job.name, ZSD_FS_READ), WAIT_OPEN);
+        else start_io(asset_fs->open(&job, job.name, ZSD_FS_READ), AssetPhase::WaitOpen);
         break;
-    case READ:
+    case AssetPhase::Read:
         if (!current()) {
             job.valid = 0; /* Back during close cannot resurrect a skipped read. */
-            enter(CLOSE);
-        } else start_io(asset_fs->read(&job, 0, job.buffer, job.bytes), WAIT_READ);
+            enter(AssetPhase::Close);
+        } else start_io(asset_fs->read(&job, 0, job.buffer, job.bytes), AssetPhase::WaitRead);
         break;
-    case CLOSE:
-        start_io(asset_fs->close(&job), WAIT_CLOSE);
+    case AssetPhase::Close:
+        start_io(asset_fs->close(&job), AssetPhase::WaitClose);
         break;
-    case WAIT_OPEN:
-    case WAIT_READ:
-    case WAIT_CLOSE:
+    case AssetPhase::WaitOpen:
+    case AssetPhase::WaitRead:
+    case AssetPhase::WaitClose:
         poll_io();
         break;
-    case BUILD: {
+    case AssetPhase::Build: {
         if (!current()) {
             finish(ZOIB_OK);
             break;
@@ -206,12 +206,12 @@ static void advance(struct zsched_work *item)
         if (result != ZOIB_OK || done) finish(result);
         break;
     }
-    case IDLE:
-    case STOPPED:
+    case AssetPhase::Idle:
+    case AssetPhase::Stopped:
         return;
     }
-    if (job.phase == IDLE || job.phase == STOPPED) return;
-    uint64_t next = job.phase == WATCH ? asset_sched->now() + zsched_ms(40) : 0;
+    if (job.phase == AssetPhase::Idle || job.phase == AssetPhase::Stopped) return;
+    uint64_t next = job.phase == AssetPhase::Watch ? asset_sched->now() + zsched_ms(40) : 0;
     if (asset_sched->arm_at(item, next) != ZOIB_OK) finish(ZOIB_EQUARANTINED);
 }
 
@@ -219,14 +219,14 @@ zoib_result asset_attach(zinst_t *inst, volatile int *status)
 {
     zoib_result bound = asset_api->bind(inst, &asset_format.type, selected);
     if (bound != ZOIB_OK) return bound;
-    if (job.phase == STOPPED) return ZOIB_EQUARANTINED;
+    if (job.phase == AssetPhase::Stopped) return ZOIB_EQUARANTINED;
     if (job.owner) return ZOIB_EBUSY;
     if (!status) return ZOIB_EINVAL;
-    if (job.phase == IDLE) {
+    if (job.phase == AssetPhase::Idle) {
         /* SCHED never calls back inline. A refused arm must not claim ownership. */
         zoib_result result = asset_sched->arm_at(&work, 0);
         if (result != ZOIB_OK) return result;
-        job.phase = WATCH;
+        job.phase = AssetPhase::Watch;
     }
     job.owner = inst;
     job.status = status;
@@ -240,7 +240,7 @@ void asset_detach(zinst_t *inst)
     job.owner = 0;
     job.status = 0;
     job.valid = 0;
-    if (job.phase == WATCH || job.phase == OPEN || job.phase == BUILD) {
+    if (job.phase == AssetPhase::Watch || job.phase == AssetPhase::Open || job.phase == AssetPhase::Build) {
         (void)asset_sched->cancel(&work);
         finish(ZOIB_OK);
     }

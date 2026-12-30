@@ -92,8 +92,8 @@ zoib_result live_init(struct live_bridge *b, int fid, const int *opts, size_t co
         }
 
         if (!strcmp(dir, "in")) {
-            j->role = !strcmp(kind, "audio") ? LIVE_AUDIO_IN : LIVE_CV_IN;
-            if (j->role == LIVE_CV_IN) {
+            j->role = !strcmp(kind, "audio") ? LiveRole::AudioIn : LiveRole::CvIn;
+            if (j->role == LiveRole::CvIn) {
                 rc = zhost_read_knob(b->inst, i, &knob);
                 if (rc != ZOIB_OK) {
                     break;
@@ -102,7 +102,7 @@ zoib_result live_init(struct live_bridge *b, int fid, const int *opts, size_t co
                 j->knob.store(knob, std::memory_order_relaxed);
             }
         } else {
-            j->role = !strcmp(kind, "audio") ? LIVE_AUDIO_OUT : LIVE_CV_OUT;
+            j->role = !strcmp(kind, "audio") ? LiveRole::AudioOut : LiveRole::CvOut;
         }
     }
 
@@ -127,10 +127,10 @@ zoib_result live_set_knob(struct live_bridge *b, int index, uint16_t value)
     if (index < 0 || index >= b->count) {
         return ZOIB_EINVAL;
     }
-    if (b->jacks[index].role == LIVE_ABSENT) {
+    if (b->jacks[index].role == LiveRole::Absent) {
         return ZOIB_ENOENT;
     }
-    if (b->jacks[index].role != LIVE_CV_IN) {
+    if (b->jacks[index].role != LiveRole::CvIn) {
         return ZOIB_EWIRING;
     }
 
@@ -157,9 +157,9 @@ static zoib_result process_block(struct live_bridge *b)
     for (int i = 0; i < b->count; ++i) {
         struct live_jack *j = &b->jacks[i];
 
-        if (j->role == LIVE_AUDIO_IN) {
+        if (j->role == LiveRole::AudioIn) {
             rc = zhost_write_audio(b->inst, i, j->block, ZOIA_BLOCK);
-        } else if (j->role == LIVE_CV_IN) {
+        } else if (j->role == LiveRole::CvIn) {
             rc = zhost_write_cv(b->inst, i, j->block[0]);
             if (rc == ZOIB_OK) {
                 rc = zhost_write_knob(b->inst, i, j->knob.load());
@@ -181,9 +181,9 @@ static zoib_result process_block(struct live_bridge *b)
     for (int i = 0; i < b->count; ++i) {
         struct live_jack *j = &b->jacks[i];
 
-        if (j->role == LIVE_AUDIO_OUT) {
+        if (j->role == LiveRole::AudioOut) {
             rc = zhost_read_audio(b->inst, i, j->block, ZOIA_BLOCK);
-        } else if (j->role == LIVE_CV_OUT) {
+        } else if (j->role == LiveRole::CvOut) {
             rc = zhost_read_cv(b->inst, i, j->block);
         } else {
             continue;
@@ -210,7 +210,7 @@ void live_process(struct live_bridge *b, uint32_t frames)
     }
 
     for (int i = 0; i < b->count; ++i) {
-        if (b->jacks[i].role != LIVE_ABSENT && !b->jacks[i].buffer) {
+        if (b->jacks[i].role != LiveRole::Absent && !b->jacks[i].buffer) {
             rc = ZOIB_EINVAL;
             goto silence;
         }
@@ -229,27 +229,27 @@ void live_process(struct live_bridge *b, uint32_t frames)
             struct live_jack *j = &b->jacks[i];
 
             switch (j->role) {
-            case LIVE_AUDIO_IN:
+            case LiveRole::AudioIn:
                 for (unsigned k = 0; k < n; ++k) {
                     j->block[phase + k] = to_q31(j->buffer[offset + k]);
                 }
                 break;
-            case LIVE_CV_IN:
+            case LiveRole::CvIn:
                 if (!phase) {
                     j->block[0] = to_q31(j->buffer[offset]);
                 }
                 break;
-            case LIVE_AUDIO_OUT:
+            case LiveRole::AudioOut:
                 for (unsigned k = 0; k < n; ++k) {
                     j->buffer[offset + k] = from_q31(j->block[phase + k]);
                 }
                 break;
-            case LIVE_CV_OUT:
+            case LiveRole::CvOut:
                 for (unsigned k = 0; k < n; ++k) {
                     j->buffer[offset + k] = from_q31(j->block[0]);
                 }
                 break;
-            case LIVE_ABSENT:
+            case LiveRole::Absent:
                 break;
             }
         }
@@ -277,7 +277,7 @@ silence:
     for (int i = 0; i < b->count; ++i) {
         const struct live_jack *j = &b->jacks[i];
 
-        if ((j->role == LIVE_AUDIO_OUT || j->role == LIVE_CV_OUT) && j->buffer) {
+        if ((j->role == LiveRole::AudioOut || j->role == LiveRole::CvOut) && j->buffer) {
             memset(j->buffer, 0, (size_t)frames * sizeof *j->buffer);
         }
     }

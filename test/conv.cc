@@ -13,7 +13,7 @@ unsigned long cache_fills(void);
 
 /* Compare whole windows after the IR covers the input. Count the fills
  * over the last 256 callbacks, two full tail hops. */
-enum { LENGTH = 5 * ROOM_RATE, WINDOW = 512, WINDOWS = 8, SETTLED = 256 };
+constexpr int LENGTH = 5 * ROOM_RATE, WINDOW = 512, WINDOWS = 8, SETTLED = 256;
 static int32_t ir[2 * ROOM_FRAMES], in[LENGTH], out[2][LENGTH];
 
 /* Native counterpart of the firmware sine table, as in the native host. */

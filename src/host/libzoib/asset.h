@@ -6,14 +6,14 @@
 /* One compiler behind zoib_compile. On success the plug writes its summary
  * line first, then warnings. On failure it writes only errors. The log calls
  * back into asset.cc, so a plug links without it (test/ir.cc). */
-enum asset_line { ASSET_SUMMARY, ASSET_WARNING, ASSET_ERROR };
+enum class AssetLine { Summary, Warning, Error };
 struct asset_log {
-    void (*line)(struct asset_log *, enum asset_line, const char *format, va_list);
+    void (*line)(struct asset_log *, AssetLine, const char *format, va_list);
 };
 #if defined __GNUC__
 __attribute__((format(printf, 3, 4)))
 #endif
-static inline void asset_line(struct asset_log *log, enum asset_line kind, const char *format, ...)
+static inline void asset_line(struct asset_log *log, AssetLine kind, const char *format, ...)
 {
     va_list args;
     va_start(args, format);

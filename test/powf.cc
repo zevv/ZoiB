@@ -178,7 +178,7 @@ TEST metrics_name_the_counters(void)
                                          &cache.bypass };
     for (unsigned i = 0; i < 5; ++i) {
         ASSERT_EQ(ZMET_PACKAGE, records[i]->scope);
-        ASSERT_EQ(ZMETRIC_VARIABLE, records[i]->form);
+        ASSERT_EQ(MetricForm::Variable, (MetricForm)records[i]->form);
         ASSERT_EQ(counters[i], records[i]->at.variable);
     }
     PASS();

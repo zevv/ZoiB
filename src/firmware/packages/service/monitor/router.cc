@@ -7,7 +7,7 @@
 #include "wire/metrics.h"
 #include "zpackage.h"
 
-ZOIB_QUALITY(ZOIB_GOOD);
+ZOIB_QUALITY(Quality::Good);
 
 struct zmon_counts zmon_counts;
 

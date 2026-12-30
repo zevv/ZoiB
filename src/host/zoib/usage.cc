@@ -39,11 +39,11 @@ void section(const char *title)
     putchar('\n');
 }
 
-enum { DESCRIPTION = 29 };
+constexpr int DESCRIPTION = 29;
 
-static void option_name(FILE *f, enum layout layout, const struct option *o, const char *arg, int nested)
+static void option_name(FILE *f, Layout layout, const struct option *o, const char *arg, int nested)
 {
-    if (layout == MARKDOWN) {
+    if (layout == Layout::Markdown) {
         fputs(nested ? "  * `" : "* `", f);
         if (o->alias) fprintf(f, "%s, ", o->alias);
         fputs(o->name, f);
@@ -58,9 +58,9 @@ static void option_name(FILE *f, enum layout layout, const struct option *o, con
     }
 }
 
-static void option_summary(FILE *f, enum layout layout, const char *text)
+static void option_summary(FILE *f, Layout layout, const char *text)
 {
-    if (layout == MARKDOWN) {
+    if (layout == Layout::Markdown) {
         markdown(f, text);
         return;
     }
@@ -83,12 +83,12 @@ static void option_summary(FILE *f, enum layout layout, const char *text)
     }
 }
 
-void option_help(FILE *f, const struct path &path, enum layout layout)
+void option_help(FILE *f, const struct path &path, Layout layout)
 {
     const struct command *c = path.command;
     if (!c->options || !c->options->name) return;
     fputc('\n', f);
-    if (layout == TERMINAL) {
+    if (layout == Layout::Terminal) {
         if (c == &cmd_zoib) fprintf(f, "%s:\n", global_title);
         else {
             fputs("Options for the command '", f);
@@ -100,7 +100,7 @@ void option_help(FILE *f, const struct path &path, enum layout layout)
         if (o->choice) {
             const char *name;
             for (size_t i = 0; (name = o->choice(i)); ++i) {
-                if (layout == MARKDOWN) option_name(f, layout, o, name, 1);
+                if (layout == Layout::Markdown) option_name(f, layout, o, name, 1);
                 else {
                     if (!i) option_name(f, layout, o, o->arg, 1);
                     else fprintf(f, "%*s", DESCRIPTION, "");
@@ -122,13 +122,13 @@ void option_help(FILE *f, const struct path &path, enum layout layout)
     }
 }
 
-void usage(FILE *f, const struct path &path, enum layout layout)
+void usage(FILE *f, const struct path &path, Layout layout)
 {
     const struct command *c = path.command;
-    fprintf(f, "%s%s ", layout == MARKDOWN ? "\n* `" : "usage: ", cmd_zoib.name);
+    fprintf(f, "%s%s ", layout == Layout::Markdown ? "\n* `" : "usage: ", cmd_zoib.name);
     command_path(f, path);
     synopsis(f, c);
-    if (layout == MARKDOWN) {
+    if (layout == Layout::Markdown) {
         fputc('`', f);
         if (c->summary) {
             fputs(": ", f);
@@ -138,20 +138,20 @@ void usage(FILE *f, const struct path &path, enum layout layout)
     fputc('\n', f);
 }
 
-static void reference(const struct path &path, enum layout layout)
+static void reference(const struct path &path, Layout layout)
 {
     const struct command *c = path.command;
-    if (layout == MARKDOWN && c->children) {
+    if (layout == Layout::Markdown && c->children) {
         fprintf(stdout, "\n### %s ", cmd_zoib.name);
         command_path(stdout, path);
         putchar('\n');
     }
     if (executable(c)) {
-        if (layout == TERMINAL) putchar('\n');
+        if (layout == Layout::Terminal) putchar('\n');
         usage(stdout, path, layout);
     }
     option_help(stdout, path, layout);
-    if (layout == MARKDOWN) {
+    if (layout == Layout::Markdown) {
         if (!executable(c) && c->summary) {
             putchar('\n');
             markdown(stdout, c->summary);
@@ -166,15 +166,19 @@ static void reference(const struct path &path, enum layout layout)
     }
     const struct command *sub;
     for (size_t i = 0; (sub = child_at(c, i)); ++i)
-        if (sub->audience != HIDDEN) reference({ c, sub }, layout);
+        if (sub->audience != Audience::Hidden) reference({ c, sub }, layout);
 }
 
-void all_commands(enum layout layout)
+void all_commands(Layout layout)
 {
-    static constexpr const char *titles[] = { [REGULAR] = "Commands", [DEVELOPER] = "Developer commands" };
-    for (int audience = REGULAR; audience <= DEVELOPER; ++audience) {
-        if (layout == MARKDOWN) section(titles[audience]);
-        else printf("%s%s:\n", audience == REGULAR ? "" : "\n", titles[audience]);
+    static constexpr const char *titles[] = {
+        [(int)Audience::Regular] = "Commands",
+        [(int)Audience::Developer] = "Developer commands",
+    };
+    for (unsigned i = 0; i < sizeof titles / sizeof *titles; ++i) {
+        auto audience = (Audience)i;
+        if (layout == Layout::Markdown) section(titles[i]);
+        else printf("%s%s:\n", audience == Audience::Regular ? "" : "\n", titles[i]);
         for (const struct command *const *p = commands; *p; ++p)
             if ((*p)->audience == audience) reference({ nullptr, *p }, layout);
     }

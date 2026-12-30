@@ -22,8 +22,10 @@
 
 /* Controls and time scales */
 
-enum { AUDIO_IN, SHIFT, AUDIO_OUT };
-enum { LOWEST_NOTE };
+namespace {
+enum class Jack { AudioIn, Shift, AudioOut };
+enum class Option { LowestNote };
+}
 
 #define ONE             ZF_Q16_ONE    /* one sample of delay, or unity rate */
 #define MAX_RATE        (32 * ONE)
@@ -54,10 +56,8 @@ static const int periods[] = {
     437,               /* A2 */
 };
 
-enum {
-    LOWEST_COUNT   = sizeof periods / sizeof periods[0],
-    LOWEST_DEFAULT = 2     /* E1 */
-};
+constexpr int LOWEST_COUNT   = sizeof periods / sizeof periods[0];
+constexpr int LOWEST_DEFAULT = 2; /* E1 */
 
 #ifdef REPITCH_CHECK
 #define CHECK(ok)                 \
@@ -191,7 +191,7 @@ static char *repitch_digits(char *buf, unsigned n, int pad)
  * Example: +6.88 semitones is written as "+7st-12c". */
 static void repitch_fmt(zjack_t *jack, int32_t value, char *buf)
 {
-    enum { SPAN = 2 * REPITCH_CENTS_LIMIT };
+    constexpr int SPAN = 2 * REPITCH_CENTS_LIMIT;
 
     int32_t delta = (int32_t)((uint32_t)value - 0x80000000u);
     int32_t whole;
@@ -240,14 +240,14 @@ static int repitch_turn(zjack_t *jack, int detents, int push_fine)
 static void repitch_init(zinst_t *inst, const uint8_t *opts)
 {
     struct repitch *s = (repitch *)zmod_alloc_state(inst, ZALLOC_SDRAM, sizeof *s);
-    zjack_t *shift = zmod_jack_at(inst, SHIFT);
+    zjack_t *shift = zmod_jack_at(inst, (int)Jack::Shift);
 
     shift->knob = REPITCH_KNOB_CENTER;
     shift->fmt = repitch_fmt;
     shift->turn = repitch_turn;
 
     if (s)
-        repitch_reset(s, lowest_note(opts[LOWEST_NOTE]));
+        repitch_reset(s, lowest_note(opts[(int)Option::LowestNote]));
 }
 
 
@@ -392,8 +392,8 @@ static zq31_t read_head(const struct repitch *s, zq16_t age)
 /* Integer waveform match */
 
 /* Moving to older audio increases the head's age, but decreases its index. */
-enum direction { OLDER = 1, NEWER = -1 };
-enum resolution { COARSE, FINE };
+enum class Direction { Older = 1, Newer = -1 };
+enum class Resolution { Coarse, Fine };
 
 struct score {
     int32_t error;       /* sum of absolute differences */
@@ -415,26 +415,26 @@ static inline int better(struct score candidate, struct score best,
 
 /* Both passes take ages and lags in full-rate samples. Only the coarse
  * ring is decimated; only the full-rate ring still needs conversion to Q15. */
-static ZDSP_INLINE int search(const struct repitch *s, enum resolution pass,
-                              int oldest, enum direction dir, int lo, int hi,
+static ZDSP_INLINE int search(const struct repitch *s, Resolution pass,
+                              int oldest, Direction dir, int lo, int hi,
                               int preferred)
 {
-    const int32_t *ring = pass == COARSE ? s->coarse        : s->ring;
-    unsigned mask       = pass == COARSE ? COARSE_MASK      : RING_MASK;
-    int length          = pass == COARSE ? s->coarse_length : FINE_LENGTH;
-    int sample_shift    = pass == COARSE ? 0                : 16;
-    int index_shift     = pass == COARSE ? DECIM_SHIFT      : 0;
+    const int32_t *ring = pass == Resolution::Coarse ? s->coarse        : s->ring;
+    unsigned mask       = pass == Resolution::Coarse ? COARSE_MASK      : RING_MASK;
+    int length          = pass == Resolution::Coarse ? s->coarse_length : FINE_LENGTH;
+    int sample_shift    = pass == Resolution::Coarse ? 0                : 16;
+    int index_shift     = pass == Resolution::Coarse ? DECIM_SHIFT      : 0;
 
     /* Windows run oldest to newest. The reference stays put while the
      * candidate slides one ring slot per search step. */
     unsigned ref = (s->write - (unsigned)oldest) >> index_shift;
-    unsigned pos = ref - (unsigned)(dir * (lo >> index_shift));
+    unsigned pos = ref - (unsigned)((int)dir * (lo >> index_shift));
     const int32_t *reference = ring + (ref & mask);
     const int32_t *candidate = ring + (pos & mask);
 
     int32_t ref_amp = zdsp_l1(reference, length, sample_shift);
     int32_t amp = zdsp_l1(candidate, length, sample_shift);
-    int leaving = dir == OLDER ? length - 1 : 0;
+    int leaving = dir == Direction::Older ? length - 1 : 0;
     int entering = length - 1 - leaving;
 
     /* Every valid score lies in [0, 1], including silence against silence. */
@@ -471,11 +471,9 @@ static ZDSP_INLINE int search(const struct repitch *s, enum resolution pass,
 
 /* Subsample alignment */
 
-enum {
-    FIT_STRIDE = 4,
-    FIT_COUNT  = FINE_LENGTH / FIT_STRIDE,
-    FIT_LIMIT  = 8191
-};
+constexpr int FIT_STRIDE = 4;
+constexpr int FIT_COUNT  = FINE_LENGTH / FIT_STRIDE;
+constexpr int FIT_LIMIT  = 8191;
 
 ZOIB_ASSERT(FIT_COUNT > 0 && FIT_COUNT <= 0x7fffffff / FIT_LIMIT / FIT_LIMIT,
             repitch_fit_accumulator);
@@ -547,13 +545,13 @@ static int fractional_offset(const zq31_t *reference, const zq31_t *candidate)
 
 /* At startup only a jump to older audio can run out of history. Clip the
  * upper lag, leaving the search order and coarse grid alignment intact. */
-static int available_lag(const struct repitch *s, enum direction dir, int oldest, int hi)
+static int available_lag(const struct repitch *s, Direction dir, int oldest, int hi)
 {
     int available = (int)s->filled - oldest - 1;
-    return dir == OLDER && hi > available ? available : hi;
+    return dir == Direction::Older && hi > available ? available : hi;
 }
 
-static int coarse_lag(const struct repitch *s, enum direction dir, int anchor)
+static int coarse_lag(const struct repitch *s, Direction dir, int anchor)
 {
     const struct lag_range *lags = &s->lags;
 
@@ -564,18 +562,18 @@ static int coarse_lag(const struct repitch *s, enum direction dir, int anchor)
     int oldest = newest + (s->coarse_length - 1) * DECIM;
 
     CHECK(newest >= 0 && oldest <= RING_MASK);
-    CHECK(newest + (dir == OLDER ? lags->min : -lags->max) >= 0);
-    CHECK(oldest + (dir == OLDER ? lags->max : -lags->min) <= RING_MASK);
+    CHECK(newest + (dir == Direction::Older ? lags->min : -lags->max) >= 0);
+    CHECK(oldest + (dir == Direction::Older ? lags->max : -lags->min) <= RING_MASK);
 
     int hi = available_lag(s, dir, oldest, lags->max);
 
     if (oldest >= (int)s->filled || hi < lags->min)
         return lags->preferred;
 
-    return search(s, COARSE, oldest, dir, lags->min, hi, lags->preferred);
+    return search(s, Resolution::Coarse, oldest, dir, lags->min, hi, lags->preferred);
 }
 
-static zq16_t splice(const struct repitch *s, enum direction dir)
+static zq16_t splice(const struct repitch *s, Direction dir)
 {
     const struct lag_range *lags = &s->lags;
     int anchor = zf_ceil_q16(s->age);
@@ -593,28 +591,28 @@ static zq16_t splice(const struct repitch *s, enum direction dir)
         hi = lags->max;
 
     CHECK(oldest >= FINE_LENGTH - 1 && oldest <= RING_MASK);
-    CHECK(oldest + (dir == OLDER ? lo : -hi) >= FINE_LENGTH - 1);
-    CHECK(oldest + (dir == OLDER ? hi : -lo) <= RING_MASK);
+    CHECK(oldest + (dir == Direction::Older ? lo : -hi) >= FINE_LENGTH - 1);
+    CHECK(oldest + (dir == Direction::Older ? hi : -lo) <= RING_MASK);
 
     hi = available_lag(s, dir, oldest, hi);
 
     if (oldest < (int)s->filled && lo <= hi) {
-        lag = search(s, FINE, oldest, dir, lo, hi, lags->preferred);
+        lag = search(s, Resolution::Fine, oldest, dir, lo, hi, lags->preferred);
 
         unsigned ref = s->write - (unsigned)oldest;
-        unsigned pos = ref - (unsigned)(dir * lag);
+        unsigned pos = ref - (unsigned)((int)dir * lag);
 
         phase = fractional_offset(s->ring + (ref & RING_MASK),
                                   s->ring + (pos & RING_MASK));
 
         /* A fractional correction must not cross either lag limit. */
-        if ((lag == lags->min && dir * phase > 0) ||
-            (lag == lags->max && dir * phase < 0))
+        if ((lag == lags->min && (int)dir * phase > 0) ||
+            (lag == lags->max && (int)dir * phase < 0))
             phase = 0;
     }
 
     /* A positive phase advances time, reducing age in either direction. */
-    return dir * lag * ONE - phase * PHASE_STEP;
+    return (int)dir * lag * ONE - phase * PHASE_STEP;
 }
 
 
@@ -683,8 +681,8 @@ static inline zq31_t play(struct repitch *s, zq16_t step)
 static void repitch_process(zinst_t *inst)
 {
     struct repitch *s = (repitch *)inst->state;
-    const zq31_t *in = zmod_audio_in(inst, AUDIO_IN);
-    zq31_t *out = zmod_audio_out(inst, AUDIO_OUT);
+    const zq31_t *in = zmod_audio_in(inst, (int)Jack::AudioIn);
+    zq31_t *out = zmod_audio_out(inst, (int)Jack::AudioOut);
 
     if (!s) {
         for (int i = 0; i < ZOIA_BLOCK; ++i)
@@ -692,11 +690,11 @@ static void repitch_process(zinst_t *inst)
         return;
     }
 
-    unsigned lowest = lowest_note(inst->opt[LOWEST_NOTE]);
+    unsigned lowest = lowest_note(inst->opt[(int)Option::LowestNote]);
     if (lowest != s->lowest)
         repitch_reset(s, lowest);
 
-    zq16_t target = target_rate(zmod_control(inst, SHIFT));
+    zq16_t target = target_rate(zmod_control(inst, (int)Jack::Shift));
     CHECK(target >= ONE / 32 && target <= MAX_RATE);
 
     zq16_t jump = 0;
@@ -714,7 +712,7 @@ static void repitch_process(zinst_t *inst)
         if (!s->remain && (young || s->age >= s->old_trigger * ONE)) {
             /* Search at most once per block. Fast retriggers move the same way. */
             if (!jump)
-                jump = splice(s, young ? OLDER : NEWER);
+                jump = splice(s, young ? Direction::Older : Direction::Newer);
             begin_fade(s, step, jump);
         }
 
@@ -724,7 +722,7 @@ static void repitch_process(zinst_t *inst)
 }
 
 static constexpr zmod_opt repitch_options[] = {
-    [LOWEST_NOTE] = {
+    [(int)Option::LowestNote] = {
         .name = "lowest note",
         .help = "Lowest expected fundamental; lower notes use longer delay and search.",
         ZMOD_VALUES(LOWEST_DEFAULT, "A0", "B0", "E1", "A1", "B1", "E2", "A2"),
@@ -732,17 +730,17 @@ static constexpr zmod_opt repitch_options[] = {
 };
 
 static constexpr zmod_jackdef repitch_jacks[] = {
-    [AUDIO_IN] = ZMOD_AUDIO_IN(
+    [(int)Jack::AudioIn] = ZMOD_AUDIO_IN(
         .name = "audio in",
         .help = "Mono input.",
     ),
 
-    [SHIFT] = ZMOD_CV_IN(
+    [(int)Jack::Shift] = ZMOD_CV_IN(
         .name = "shift",
         .help = "Center is unity; 0.1 CV/octave, +/- 5 octaves.",
     ),
 
-    [AUDIO_OUT] = ZMOD_AUDIO_OUT(
+    [(int)Jack::AudioOut] = ZMOD_AUDIO_OUT(
         .name = "audio out",
         .help = "Pitch shifted mono output.",
     ),
@@ -750,9 +748,9 @@ static constexpr zmod_jackdef repitch_jacks[] = {
 
 static constexpr zmod_spec repitch = {
     .fid = 2,
-    .quality = ZOIB_GOOD,
+    .quality = Quality::Good,
     .name = "Repitch",
-    .category = ZMOD_EFFECT,
+    .category = ModuleCategory::Effect,
     .help = "Waveform Similarity Overlap-Add pitch shifter",
     .options = repitch_options,
     .jacks = repitch_jacks,

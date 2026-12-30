@@ -4,7 +4,7 @@
 #include "wire/patchmid.h"
 
 /* Decoded payloads are borrowed until the next operation on this handle. */
-zoib_result patch_snapshot(zoib_patch *, enum op, struct reply *);
+zoib_result patch_snapshot(zoib_patch *, PatchOp, struct reply *);
 /* A zero previous starts the catalogue; next is zero on the last page. */
 zoib_result patch_type_page(zoib_patch *, uint32_t previous, struct reply *page, uint32_t *next);
 

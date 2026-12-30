@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { LINE = 5, SETS = 16384 >> (LINE + 1) };
+constexpr int LINE = 5, SETS = 16384 >> (LINE + 1);
 static uintptr_t lo, hi, tag[SETS][2];
 static unsigned char lru[SETS];
 static unsigned long fills;

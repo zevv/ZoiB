@@ -6,15 +6,15 @@
 
 extern const zinfo_t zoib_info;
 
-enum zoib_stage0_state {
-    ZOIB_STAGE0_WAITING = 0,
-    ZOIB_STAGE0_READING = 1,
-    ZOIB_STAGE0_DONE = 2,
+enum class Stage0State : unsigned {
+    Waiting = 0,
+    Reading = 1,
+    Done = 2,
 };
 
 /* Resident diagnostics: the result is valid only in DONE and describes
  * validation, never the stage1 or package outcome. */
-volatile enum zoib_stage0_state zoib_stage0_state = ZOIB_STAGE0_WAITING;
+volatile Stage0State zoib_stage0_state = Stage0State::Waiting;
 volatile zoib_result zoib_stage0_result = ZOIB_OK;
 
 extern "C" int zoib_sd_ready(void);
@@ -35,10 +35,10 @@ int zoib_sd_ready(void)
 
     /* Always call the original, even if the vendor revisits this path.
      * Never reload an aperture that may already contain live code. */
-    if (!ready || zoib_stage0_state != ZOIB_STAGE0_WAITING) {
+    if (!ready || zoib_stage0_state != Stage0State::Waiting) {
         return ready;
     }
-    zoib_stage0_state = ZOIB_STAGE0_READING;
+    zoib_stage0_state = Stage0State::Reading;
 
     /* Keep the existing SD boundary: positive length, zero absent, negative error. */
     int n = zoib_sd_read((void *)ZOIB_BASE, ZOIB_CAPACITY);
@@ -52,7 +52,7 @@ int zoib_sd_ready(void)
     }
 
     zoib_stage0_result = rv;
-    zoib_stage0_state = ZOIB_STAGE0_DONE;
+    zoib_stage0_state = Stage0State::Done;
     fw_display_send(0x11, sizeof messages[0], messages[rv], 0);
     if (rv == ZOIB_OK) {
         bfin::sync_code(ZOIB_BASE, (unsigned)n);

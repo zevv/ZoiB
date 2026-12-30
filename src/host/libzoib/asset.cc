@@ -34,7 +34,7 @@ struct builder {
     bool failed = false;
 };
 
-static void line(struct asset_log *log, enum asset_line kind, const char *format, va_list args)
+static void line(struct asset_log *log, AssetLine kind, const char *format, va_list args)
 {
     auto *b = (builder *)log;
     if (b->failed) return;
@@ -64,8 +64,8 @@ static void line(struct asset_log *log, enum asset_line kind, const char *format
         return;
     }
     b->length += (size_t)n;
-    b->warnings += kind == ASSET_WARNING;
-    b->errors += kind == ASSET_ERROR;
+    b->warnings += kind == AssetLine::Warning;
+    b->errors += kind == AssetLine::Error;
 }
 
 /* Fill values from the settings and the fallbacks. */
@@ -80,11 +80,11 @@ static zoib_result settle(const struct zoib_asset_option *options, const struct 
         unsigned k = 0;
         while (k < n && !(name && !strcmp(name, options[k].name))) ++k;
         if (k == n) {
-            asset_line(log, ASSET_ERROR, "unknown option %s", name ? name : "(null)");
+            asset_line(log, AssetLine::Error, "unknown option %s", name ? name : "(null)");
             return ZOIB_EINVAL;
         }
         if (!(v >= options[k].lo && v <= options[k].hi)) {
-            asset_line(log, ASSET_ERROR, "option %s: %g outside %g..%g", name, v, options[k].lo,
+            asset_line(log, AssetLine::Error, "option %s: %g outside %g..%g", name, v, options[k].lo,
                        options[k].hi);
             return ZOIB_EINVAL;
         }

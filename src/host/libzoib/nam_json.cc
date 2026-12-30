@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MAX_TOKENS = 100000, MAX_DEPTH = 48 };
+constexpr int MAX_TOKENS = 100000, MAX_DEPTH = 48;
 struct token {
     const char *text;
     struct token *next; /* first sibling after this complete value */

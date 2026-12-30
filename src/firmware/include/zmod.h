@@ -36,8 +36,8 @@
 #define ZMOD_MAX_VALUES 16
 
 /* Descriptor category, independent of picker order. */
-enum zmod_category {
-    ZMOD_INTERFACE = 0, ZMOD_AUDIO = 1, ZMOD_CV = 2, ZMOD_ANALYSIS = 3, ZMOD_EFFECT = 4
+enum class ModuleCategory : unsigned {
+    Interface = 0, Audio = 1, Cv = 2, Analysis = 3, Effect = 4
 };
 
 struct zmod_opt {
@@ -149,9 +149,9 @@ struct zmod_table {
 
 struct zmod_spec {
     uint32_t fid;
-    enum zoib_quality quality;
+    Quality quality;
     const char *name;
-    enum zmod_category category;
+    ModuleCategory category;
     const char *help;
     zmod_table<zmod_opt> options;
     zmod_table<zmod_jackdef> jacks;
@@ -165,11 +165,11 @@ struct zmod_spec {
         __attribute__((section(ZMETRIC_SECTION), used, aligned(4))) = { __VA_ARGS__ }
 /* A uint32_t member of the instance state. */
 #define ZMOD_METRIC_VAR(id, type, member) \
-    ZMETRIC_ITEM(id, ZMET_INSTANCE, ZMETRIC_VARIABLE, offset, __builtin_offsetof(type, member), \
+    ZMETRIC_ITEM(id, ZMET_INSTANCE, MetricForm::Variable, offset, __builtin_offsetof(type, member), \
                  __is_same(decltype(((type *)0)->member), uint32_t) && \
                  !(__builtin_offsetof(type, member) & 3))
 #define ZMOD_METRIC_FN(id, fn) \
-    ZMETRIC_ITEM(id, ZMET_INSTANCE, ZMETRIC_FUNCTION, instance, fn, \
+    ZMETRIC_ITEM(id, ZMET_INSTANCE, MetricForm::Function, instance, fn, \
                  __is_same(decltype(fn), uint32_t (struct zinst *)))
 /* Populate both fields of the fixed-size option record. */
 template<unsigned initial, unsigned N>
@@ -219,7 +219,7 @@ consteval unsigned zmod_values(const char *const (&)[N])
     } \
     const struct zmod zmod_rec_##c __attribute__((section(ZMOD_SECTION), used, aligned(ZMOD_ALIGN))) = { \
         .vdesc = { \
-            .id = ZMOD_VENDOR_ID, .category = (c).category, .nopts = (c).options.count, \
+            .id = ZMOD_VENDOR_ID, .category = (uint8_t)(c).category, .nopts = (c).options.count, \
             .name = (c).name, .process = zmod_process, .init = zmod_init, \
             .opt_name = c##_v_opt_name, .opt_help = c##_v_opt_help, .jack_help = c##_v_jack_help, \
             .opt_count = c##_v_opt_count, .opt_value_name = c##_v_opt_value_name, \

@@ -58,7 +58,7 @@ static const struct option options[] = {
       .alias = "-t",
       .lo = 1, .hi = 60000, .scale = 1000, .parse = timeout },
     { .name = "--help", .arg = nullptr, .summary = "show help",
-      .alias = "-h", .help = HELP },
+      .alias = "-h", .help = HelpMode::Help },
     { .name = "--verbose", .arg = nullptr, .summary = "MIDI byte trace on stderr",
       .alias = "-v", .parse = verbose },
     {0}

@@ -5,10 +5,8 @@
 #ifndef ZNAME_H
 #define ZNAME_H
 
-enum {
-    ZNAME_SIZE = 64,                    /* 63 bytes and the NUL */
-    ZFILE_MAX_SIZE = 16 * 1024 * 1024   /* largest file ZoiB reads or writes */
-};
+constexpr int ZNAME_SIZE = 64; /* 63 bytes and the NUL */
+constexpr int ZFILE_MAX_SIZE = 16 * 1024 * 1024; /* largest file ZoiB reads or writes */
 
 static inline char zname_upper(char c)
 {

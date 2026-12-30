@@ -15,15 +15,15 @@
 
 static_assert(ATOMIC_INT_LOCK_FREE == 2, "JACK requires lock-free int atomics");
 
-enum tx_state { IDLE, QUEUED, WRITTEN };
-static_assert(std::atomic<tx_state>::is_always_lock_free);
+enum class TxState { Idle, Queued, Written };
+static_assert(std::atomic<TxState>::is_always_lock_free);
 struct jack_midi {
     jack_client_t *client;
     jack_port_t *in, *out;
     char *source, *destination;
     jack_ringbuffer_t *rx;
     std::atomic_int fault;
-    std::atomic<tx_state> state{IDLE};
+    std::atomic<TxState> state{TxState::Idle};
     size_t size;
     uint8_t message[256]; /* one complete panel CC or protocol SysEx */
 };
@@ -52,17 +52,17 @@ static int process(jack_nframes_t frames, void *ctx)
     /* A subsequent cycle lets downstream clients consume the last CC
      * before a short-lived command disconnects its ports. */
     switch (m->state.load()) {
-    case IDLE:
+    case TxState::Idle:
         break;
-    case WRITTEN:
-        m->state.store(IDLE);
+    case TxState::Written:
+        m->state.store(TxState::Idle);
         break;
-    case QUEUED:
+    case TxState::Queued:
         if (jack.midi_event_write(out, 0, m->message, m->size)) {
             set_fault(m, EMSGSIZE);
             return 0;
         }
-        m->state.store(WRITTEN);
+        m->state.store(TxState::Written);
         break;
     }
 
@@ -163,8 +163,8 @@ static zoib_result send_event(void *ctx, const uint8_t *p, size_t size)
     }
     memcpy(m->message, p, size);
     m->size = size;
-    m->state.store(QUEUED);
-    while (m->state.load() != IDLE) {
+    m->state.store(TxState::Queued);
+    while (m->state.load() != TxState::Idle) {
         rv = failed(m);
         if (rv != ZOIB_OK) {
             return rv;

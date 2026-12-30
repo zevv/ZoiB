@@ -143,41 +143,41 @@ static void setup(void *udata)
 
 /* One MIDI port life. Each stage names the state it ends in; replay(s)
  * leaves the state that the tests of stage s start from. */
-enum stage {
-    OPENED,         /* winmm:2,10 is open */
-    SYSEX_SENT,     /* a short message, then one SysEx */
-    PARTIAL_READ,   /* two buffers delivered, two bytes read */
-    ALL_READ,       /* the rest of both buffers read */
-    EMPTY_READ,     /* an empty buffer timed out */
-    OVERFLOWED,     /* every buffer delivered, the read failed */
+enum class MidiStage {
+    Opened,         /* winmm:2,10 is open */
+    SysexSent,     /* a short message, then one SysEx */
+    PartialRead,   /* two buffers delivered, two bytes read */
+    AllRead,       /* the rest of both buffers read */
+    EmptyRead,     /* an empty buffer timed out */
+    Overflowed,     /* every buffer delivered, the read failed */
 };
 
-static enum greatest_test_res run_stage(enum stage stage)
+static enum greatest_test_res run_stage(MidiStage stage)
 {
     switch (stage) {
-    case OPENED:
+    case MidiStage::Opened:
         ASSERT_RC(ZOIB_OK, midi_open(&midi, "winmm:2,10", 0));
         m = (winmm *)midi.io.context;
         break;
-    case SYSEX_SENT:
+    case MidiStage::SysexSent:
         ASSERT_RC(ZOIB_OK, midi.io.send(m, short_msg, sizeof short_msg));
         ASSERT_RC(ZOIB_OK, midi.io.send(m, msg, sizeof msg));
         break;
-    case PARTIAL_READ:
+    case MidiStage::PartialRead:
         deliver(m, 0, "abc");
         deliver(m, 1, "def");
         ASSERT_RC(ZOIB_OK, midi.io.receive(m, bytes, 2, 100, &received));
         break;
-    case ALL_READ:
+    case MidiStage::AllRead:
         ASSERT_RC(ZOIB_OK, midi.io.receive(m, bytes + 2, 8, 100, &received));
         ASSERT_RC(ZOIB_OK, midi.io.receive(m, bytes + 3, 7, 100, &received));
         break;
-    case EMPTY_READ:
+    case MidiStage::EmptyRead:
         deliver(m, 0, "");
         received = SIZE_MAX;
         ASSERT_RC(ZOIB_ETIMEDOUT, midi.io.receive(m, bytes, sizeof bytes, 10, &received));
         break;
-    case OVERFLOWED:
+    case MidiStage::Overflowed:
         for (unsigned i = 0; i < BUFFERS; ++i) {
             deliver(m, i, "x");
         }
@@ -188,9 +188,9 @@ static enum greatest_test_res run_stage(enum stage stage)
 }
 
 /* Run every stage up to and including last. */
-static enum greatest_test_res replay(enum stage last)
+static enum greatest_test_res replay(MidiStage last)
 {
-    for (int i = OPENED; i <= last; ++i) CHECK_CALL(run_stage((stage)i));
+    for (int i = (int)MidiStage::Opened; i <= (int)last; ++i) CHECK_CALL(run_stage((MidiStage)i));
     PASS();
 }
 
@@ -249,21 +249,21 @@ TEST failed_start_releases_buffers(void)
 
 TEST short_message_is_sent(void)
 {
-    CHECK_CALL(replay(OPENED));
+    CHECK_CALL(replay(MidiStage::Opened));
     ASSERT_RC(ZOIB_OK, midi.io.send(m, short_msg, sizeof short_msg));
     PASS();
 }
 
 TEST sysex_is_sent_once(void)
 {
-    CHECK_CALL(replay(SYSEX_SENT));
+    CHECK_CALL(replay(MidiStage::SysexSent));
     ASSERT_EQ_FMT(1u, sent, "%u");
     PASS();
 }
 
 TEST partial_read_keeps_rest_queued(void)
 {
-    CHECK_CALL(replay(PARTIAL_READ));
+    CHECK_CALL(replay(MidiStage::PartialRead));
     ASSERT_EQ_FMT((size_t)2, received, "%zu");
     ASSERT_EQ_FMT(BUFFERS - 2u, queued, "%u");
     PASS();
@@ -271,7 +271,7 @@ TEST partial_read_keeps_rest_queued(void)
 
 TEST reads_end_at_buffer_boundaries(void)
 {
-    CHECK_CALL(replay(PARTIAL_READ));
+    CHECK_CALL(replay(MidiStage::PartialRead));
     ASSERT_RC(ZOIB_OK, midi.io.receive(m, bytes + 2, 8, 100, &received));
     ASSERT_EQ_FMT((size_t)1, received, "%zu");
     ASSERT_RC(ZOIB_OK, midi.io.receive(m, bytes + 3, 7, 100, &received));
@@ -281,7 +281,7 @@ TEST reads_end_at_buffer_boundaries(void)
 
 TEST read_buffers_are_requeued_in_order(void)
 {
-    CHECK_CALL(replay(ALL_READ));
+    CHECK_CALL(replay(MidiStage::AllRead));
     ASSERT_MEM_EQ("abcdef", bytes, 6);
     ASSERT_EQ_FMT((unsigned)BUFFERS, queued, "%u");
     PASS();
@@ -289,7 +289,7 @@ TEST read_buffers_are_requeued_in_order(void)
 
 TEST empty_buffer_times_out(void)
 {
-    CHECK_CALL(replay(EMPTY_READ));
+    CHECK_CALL(replay(MidiStage::EmptyRead));
     ASSERT_EQ_FMT(SIZE_MAX, received, "%zu");
     ASSERT_EQ_FMT((unsigned)BUFFERS, queued, "%u");
     PASS();
@@ -297,14 +297,14 @@ TEST empty_buffer_times_out(void)
 
 TEST full_queue_is_io_error(void)
 {
-    CHECK_CALL(replay(OVERFLOWED));
+    CHECK_CALL(replay(MidiStage::Overflowed));
     ASSERT_EQ_FMT(SIZE_MAX, received, "%zu");
     PASS();
 }
 
 TEST close_after_overflow_releases_buffers(void)
 {
-    CHECK_CALL(replay(OVERFLOWED));
+    CHECK_CALL(replay(MidiStage::Overflowed));
     ASSERT_RC(ZOIB_OK, midi.close(m));
     PASS();
 }
@@ -312,7 +312,7 @@ TEST close_after_overflow_releases_buffers(void)
 /* A delivered buffer cannot go back to the driver. */
 static enum greatest_test_res requeue_failed(void)
 {
-    CHECK_CALL(replay(OPENED));
+    CHECK_CALL(replay(MidiStage::Opened));
     deliver(m, 0, "x");
     fail_add = 1;
     ASSERT_RC(ZOIB_EIO, midi.io.receive(m, bytes, sizeof bytes, 10, &received));
@@ -337,7 +337,7 @@ TEST close_after_requeue_failure_releases_buffers(void)
 /* The driver refuses a SysEx and leaves its acceptance ambiguous. */
 static enum greatest_test_res send_failed(void)
 {
-    CHECK_CALL(replay(OPENED));
+    CHECK_CALL(replay(MidiStage::Opened));
     fail_send = 1;
     ASSERT_RC(ZOIB_EIO, midi.io.send(m, msg, sizeof msg));
     PASS();

@@ -16,11 +16,19 @@
 
 /* Controls and position */
 
-enum { TEMPO, RUN, RESET };
-enum { METER_BEATS, METER_NOTE, TRANSPORT_ID, CLOCK };
-enum { RATE_CV, TAP, MIDI_SLAVE, MIDI_MASTER };
+namespace {
+enum class Jack { Tempo, Run, Reset };
+enum class Option { MeterBeats, MeterNote, TransportId, Clock };
+}
 
-enum { TAP_WINDOW = 16 };
+enum class ClockSource : uint8_t { RateCv, Tap, MidiSlave, MidiMaster };
+
+static ClockSource clock_source(const zinst_t *inst)
+{
+    return (ClockSource)inst->opt[(int)Option::Clock];
+}
+
+constexpr int TAP_WINDOW = 16;
 
 struct taps {
     struct ztime_block last;
@@ -63,8 +71,9 @@ struct transport {
 
 /* Panel — metronome and tempo display */
 
-enum { TEMPO_BPM, TEMPO_HZ, TEMPO_MS, TEMPO_ARMED = 4 };
-enum { TEMPO_DIM = 0x0800, TEMPO_BEAT = 0x5999, TEMPO_ACCENT = 0xffff };
+enum class TempoView : uint8_t { Bpm, Hz, Ms };
+constexpr unsigned TEMPO_ARMED = 4;
+constexpr unsigned TEMPO_DIM = 0x0800, TEMPO_BEAT = 0x5999, TEMPO_ACCENT = 0xffff;
 
 static unsigned metronome(const struct ztime_position *p)
 {
@@ -95,37 +104,38 @@ static unsigned metronome(const struct ztime_position *p)
 static uint32_t tempo_level(zjack_t *jack)
 {
     const struct transport *s = jack->inst ? (const struct transport *)jack->inst->state : 0;
-    return s && s->level ? s->level : (unsigned)TEMPO_DIM;
+    return s && s->level ? s->level : TEMPO_DIM;
 }
 
 static void tempo_fmt(zjack_t *jack, int32_t value, char *buf)
 {
     const zinst_t *inst = jack->inst;
     const struct transport *s = inst ? (const struct transport *)inst->state : 0;
-    unsigned id = inst ? ZTIME_ID(inst->opt[TRANSPORT_ID]) : 0;
+    unsigned id = inst ? ZTIME_ID(inst->opt[(int)Option::TransportId]) : 0;
 
     buf = ztime_label(buf, id);
     if (!s || s->result != ZOIB_OK) {
         ztime_text(buf, "unavailable");
     } else if (s->id == id && s->status == ZTIME_CONFLICT) {
         ztime_text(buf, "conflict");
-    } else if (inst->opt[CLOCK] == MIDI_MASTER && s->output != ZOIB_OK) {
+    } else if (clock_source(inst) == ClockSource::MidiMaster && s->output != ZOIB_OK) {
         ztime_text(buf, s->output == ZOIB_ECONFLICT ? "MIDI conflict" :
                         s->output == ZOIB_ELIMIT ? "SPP range" : "MIDI TX busy");
     } else {
         /* Stock passes unsigned Q0.32 bits: effective value or knob-only. */
-        unsigned bpm = inst->opt[CLOCK] == MIDI_SLAVE ? s->position.bpm :
-                       inst->opt[CLOCK] == TAP ? tap_bpm(&s->taps) : ztempo_bpm((uint32_t)value >> 1);
+        auto source = clock_source(inst);
+        unsigned bpm = source == ClockSource::MidiSlave ? s->position.bpm :
+                       source == ClockSource::Tap ? tap_bpm(&s->taps) : ztempo_bpm((uint32_t)value >> 1);
         if (!bpm) {
             ztime_text(buf, "waiting");
             return;
         }
 
-        switch (s->panel & ~TEMPO_ARMED) {
-        case TEMPO_HZ:
+        switch ((TempoView)(s->panel & ~TEMPO_ARMED)) {
+        case TempoView::Hz:
             ztime_hz(buf, bpm);
             break;
-        case TEMPO_MS:
+        case TempoView::Ms:
             ztime_ms(buf, bpm);
             break;
         default:
@@ -147,40 +157,42 @@ static inline int tempo_turn(zjack_t *jack, int detents, int push_fine)
             s->panel |= TEMPO_ARMED;
         else if (s->panel & TEMPO_ARMED) {
             unsigned view = s->panel & ~TEMPO_ARMED;
-            s->panel = view == TEMPO_MS ? (unsigned)TEMPO_BPM : view + 1;
+            s->panel = view == (int)TempoView::Ms ? (unsigned)TempoView::Bpm : view + 1;
             return 1;
         }
     }
 
-    if (jack->inst->opt[CLOCK] == MIDI_SLAVE || jack->inst->opt[CLOCK] == TAP)
+    auto source = clock_source(jack->inst);
+    if (source == ClockSource::MidiSlave || source == ClockSource::Tap)
         return 1;
     /* Only the period text is reciprocal. Both views edit rate. */
-    if (s && detents && s->panel != TEMPO_BPM)
+    if (s && detents && s->panel != (int)TempoView::Bpm)
         return ztempo_rate_turn(&jack->knob, &s->previous_turn, detents, push_fine, zmod_shift_down());
     return ztempo_turn(&jack->knob, detents, push_fine);
 }
 
 static void run_fmt(zjack_t *jack, int32_t value, char *buf)
 {
-    ztime_text(buf, jack->inst->opt[CLOCK] == MIDI_SLAVE ? "midi in" :
+    ztime_text(buf, clock_source(jack->inst) == ClockSource::MidiSlave ? "midi in" :
                     zgate_display_high(value) ? "running" : "stopped");
 }
 
 static int run_turn(zjack_t *jack, int detents, int push)
 {
-    return jack->inst->opt[CLOCK] == MIDI_SLAVE || zgate_toggle_turn(jack, detents, push);
+    return clock_source(jack->inst) == ClockSource::MidiSlave || zgate_toggle_turn(jack, detents, push);
 }
 
 static void reset_fmt(zjack_t *jack, int32_t value, char *buf)
 {
-    ztime_text(buf, jack->inst->opt[CLOCK] == MIDI_SLAVE ? "midi in" :
+    ztime_text(buf, clock_source(jack->inst) == ClockSource::MidiSlave ? "midi in" :
                     zgate_display_high(value) ? "gate high" : "press to reset");
 }
 
 static int reset_turn(zjack_t *jack, int detents, int push)
 {
     struct transport *s = (struct transport *)jack->inst->state;
-    return !s || jack->inst->opt[CLOCK] == MIDI_SLAVE || zgate_trigger_turn(&s->reset, detents, push);
+    return !s || clock_source(jack->inst) == ClockSource::MidiSlave ||
+           zgate_trigger_turn(&s->reset, detents, push);
 }
 
 
@@ -189,26 +201,26 @@ static int reset_turn(zjack_t *jack, int detents, int push)
 static void transport_init(zinst_t *inst, const uint8_t *opts)
 {
     struct transport *s = (struct transport *)zmod_alloc_state(inst, ZALLOC_SDRAM, sizeof *s);
-    zjack_t *tempo = zmod_jack_at(inst, TEMPO);
+    zjack_t *tempo = zmod_jack_at(inst, (int)Jack::Tempo);
 
     tempo->knob = ztempo_knob[ZTEMPO_DEFAULT - ZTEMPO_MIN];
     tempo->fmt = tempo_fmt;
     tempo->level = tempo_level;
     tempo->turn = tempo_turn;
 
-    zjack_t *run = zmod_jack_at(inst, RUN);
+    zjack_t *run = zmod_jack_at(inst, (int)Jack::Run);
     run->knob = 65535;
     run->fmt = run_fmt;
     run->turn = run_turn;
 
-    zjack_t *reset = zmod_jack_at(inst, RESET);
+    zjack_t *reset = zmod_jack_at(inst, (int)Jack::Reset);
     reset->fmt = reset_fmt;
     reset->turn = reset_turn;
 
     if (s) {
-        s->panel = TEMPO_BPM;
-        s->position.numerator = (opts[METER_BEATS] & 7u) + 1u;
-        s->position.denom_shift = (opts[METER_NOTE] & 3u) + 1u;
+        s->panel = (int)TempoView::Bpm;
+        s->position.numerator = (opts[(int)Option::MeterBeats] & 7u) + 1u;
+        s->position.denom_shift = (opts[(int)Option::MeterNote] & 3u) + 1u;
         s->result = zmod_time_acquire(&s->publisher, &s->owner);
     }
 }
@@ -416,24 +428,25 @@ static void transport_process(zinst_t *inst)
     }
 
     struct ztime_position *p = &s->position;
-    unsigned numerator = (inst->opt[METER_BEATS] & 7u) + 1u;
-    unsigned shift = (inst->opt[METER_NOTE] & 3u) + 1u;
-    unsigned id = ZTIME_ID(inst->opt[TRANSPORT_ID]);
+    unsigned numerator = (inst->opt[(int)Option::MeterBeats] & 7u) + 1u;
+    unsigned shift = (inst->opt[(int)Option::MeterNote] & 3u) + 1u;
+    unsigned id = ZTIME_ID(inst->opt[(int)Option::TransportId]);
 
-    if (inst->opt[CLOCK] != TAP) {
+    auto source = clock_source(inst);
+    if (source != ClockSource::Tap) {
         s->taps.previous = s->taps.bpm = s->taps.rising = s->taps.count = 0;
         s->taps.period = s->taps.left = 0;
     }
 
-    if (inst->opt[CLOCK] == MIDI_SLAVE) {
+    if (source == ClockSource::MidiSlave) {
         (void)zgate_trigger_read(&s->reset, 0); /* discard pending local presses */
         rv = follow_midi(s, numerator, shift);
     } else {
-        int tap = inst->opt[CLOCK] == TAP;
-        unsigned running = zgate_high(inst, RUN);
-        int reset = zgate_trigger_read(&s->reset, zgate_high(inst, RESET));
+        int tap = source == ClockSource::Tap;
+        unsigned running = zgate_high(inst, (int)Jack::Run);
+        int reset = zgate_trigger_read(&s->reset, zgate_high(inst, (int)Jack::Reset));
         if (!tap) {
-            int32_t tempo = zmod_control(inst, TEMPO);
+            int32_t tempo = zmod_control(inst, (int)Jack::Tempo);
             p->bpm = ztempo_bpm(tempo > 0 ? (uint32_t)tempo : 0);
         }
         if (reset) {
@@ -445,7 +458,8 @@ static void transport_process(zinst_t *inst)
             advance_position(s, tap ? tap_step(&s->taps) : p->bpm, numerator, shift);
         }
         if (tap) {
-            tap_update(&s->taps, s->cursor.stamp, zmod_cv_in(inst, TEMPO), p->quarter_tick, running, reset);
+            tap_update(&s->taps, s->cursor.stamp, zmod_cv_in(inst, (int)Jack::Tempo),
+                       p->quarter_tick, running, reset);
             p->bpm = tap_bpm(&s->taps);
         }
         s->following = 0;
@@ -462,44 +476,45 @@ static void transport_process(zinst_t *inst)
     if (rv == ZOIB_OK) {
         rv = zmod_time_publish(&s->publisher, s->owner, id, p);
     }
-    s->output = rv == ZOIB_OK && inst->opt[CLOCK] == MIDI_MASTER ? zmod_clock_master(id, s->owner) : ZOIB_OK;
+    s->output = rv == ZOIB_OK && source == ClockSource::MidiMaster
+                    ? zmod_clock_master(id, s->owner) : ZOIB_OK;
     s->result = rv;
-    s->level = rv != ZOIB_OK || s->status == ZTIME_CONFLICT ? (unsigned)TEMPO_DIM : metronome(p);
+    s->level = rv != ZOIB_OK || s->status == ZTIME_CONFLICT ? TEMPO_DIM : metronome(p);
 }
 
 static constexpr zmod_opt transport_options[] = {
-    [METER_BEATS] = {
+    [(int)Option::MeterBeats] = {
         .name = "meter beats",
         .help = "Top of meter. Latest requested meter takes effect on the next old downbeat, or reset.",
         ZMOD_VALUES(3, "1", "2", "3", "4", "5", "6", "7", "8"),
     },
 
-    [METER_NOTE] = {
+    [(int)Option::MeterNote] = {
         .name = "meter note",
         .help = "Bottom of meter. A stopped Transport keeps its old meter until reset or the next downbeat.",
         ZMOD_VALUES(1, "2", "4", "8", "16"),
     },
 
-    [TRANSPORT_ID] = ZTIME_TRANSPORT_OPTION,
-    [CLOCK] = {
+    [(int)Option::TransportId] = ZTIME_TRANSPORT_OPTION,
+    [(int)Option::Clock] = {
         .name = "clock",
         .help = "CV sets rate. Tap aligns each quarter pulse; three taps set tempo. MIDI in follows transport. MIDI out sends clock while running.",
-        ZMOD_VALUES(RATE_CV, "CV", "tap", "midi in", "midi out"),
+        ZMOD_VALUES((int)ClockSource::RateCv, "CV", "tap", "midi in", "midi out"),
     },
 };
 
 static constexpr zmod_jackdef transport_jacks[] = {
-    [TEMPO] = ZMOD_CV_IN(
+    [(int)Jack::Tempo] = ZMOD_CV_IN(
         .name = "tempo",
         .help = "Stock exponential rate CV. 20 to 300 BPM, default 66. Click for BPM, Hz or ms. Turn left again at minimum for zero bias.",
     ),
 
-    [RUN] = ZMOD_CV_IN(
+    [(int)Jack::Run] = ZMOD_CV_IN(
         .name = "run",
         .help = "Press to toggle. Right runs, left stops. Defaults running. Set stopped for an external gate. Threshold 0.5.",
     ),
 
-    [RESET] = ZMOD_CV_IN(
+    [(int)Jack::Reset] = ZMOD_CV_IN(
         .name = "reset",
         .help = "Press the encoder or send a rising gate at 0.5 to return to zero and apply the requested meter.",
     ),
@@ -507,9 +522,9 @@ static constexpr zmod_jackdef transport_jacks[] = {
 
 static constexpr zmod_spec transport = {
     .fid = ZTIME_TRANSPORT_FID,
-    .quality = ZOIB_GOOD,
+    .quality = Quality::Good,
     .name = "Transport",
-    .category = ZMOD_CV,
+    .category = ModuleCategory::Cv,
     .help = "Time transport master",
     .options = transport_options,
     .jacks = transport_jacks,

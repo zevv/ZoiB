@@ -6,23 +6,28 @@
 #define ZGRAPH_NODE_BYTES 56
 
 /* Boot dependency ordering only; no SD I/O, package parsing or allocation. */
-enum zgraph_result {
-    ZGRAPH_UNRESOLVED = 0,
-    ZGRAPH_PENDING = 1,
-    ZGRAPH_LOADED = 2,
-    ZGRAPH_MALFORMED = 3,
-    ZGRAPH_DUPLICATE_NAME = 4,
-    ZGRAPH_CYCLE = 8,
-    ZGRAPH_BLOCKED = 9,
-    ZGRAPH_LOAD_FAILED = 10,
-    ZGRAPH_INTERFACE_ERROR = 11,
+enum class GraphResult : unsigned {
+    Unresolved = 0,
+    Pending = 1,
+    Loaded = 2,
+    Malformed = 3,
+    DuplicateName = 4,
+    Cycle = 8,
+    Blocked = 9,
+    LoadFailed = 10,
+    InterfaceError = 11,
 };
+
+enum class ErrorStage : unsigned;
 
 /* The validated prefix is back bytes below the node (zero means absent).
  * It occupies span bytes, immediately followed by the reserved edge slots. */
 struct zgraph_node {
     struct zoib_sd_file file;
-    unsigned back, span, ndeps, result, mark, next, attempt, destination, error_stage;
+    unsigned back, span, ndeps;
+    GraphResult result;
+    unsigned mark, next, attempt, destination;
+    ErrorStage error_stage;
     zoib_result detail;
 };
 
@@ -48,7 +53,7 @@ typedef zoib_result (*zgraph_load_fn)(void *context, struct zgraph_node *node);
  * Pending edges are direct array indices. Load the smallest ready name;
  * only a callback returning ZOIB_OK satisfies other nodes. The callback may
  * update attempt, destination and error_stage. For a refused load, the
- * graph sets ZGRAPH_LOAD_FAILED and records the callback's result as detail.
+ * graph sets GraphResult::LoadFailed and records the callback's result as detail.
  * Load and out are required; nodes may be null only when count is zero.
  * On ZOIB_OK, *out receives the number loaded (possibly zero). Invalid
  * arguments (ZOIB_EINVAL) or graph data (ZOIB_EBADMSG) leave *out untouched

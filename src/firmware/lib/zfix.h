@@ -15,7 +15,7 @@
 typedef int32_t zq31_t;     /* 31 fractional bits */
 typedef int32_t zq16_t;     /* 16 fractional bits */
 
-enum { ZF_Q16_ONE = 1 << 16 };
+constexpr int ZF_Q16_ONE = 1 << 16;
 
 static inline int32_t zf_ceil_q16(zq16_t x)
 {

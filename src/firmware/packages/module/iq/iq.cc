@@ -1,8 +1,11 @@
 /* Quadrature pair, 48 kHz. Q lags I by 90 degrees; neither is dry. */
 #include "zmod_io.h"
 
-enum { INPUT, OUT_I, OUT_Q };
-enum { STAGES = 7, HEADROOM = 3 };
+namespace {
+enum class Jack { Input, OutI, OutQ };
+}
+
+constexpr int STAGES = 7, HEADROOM = 3;
 
 /* A(c) = (z^-2 - c)/(1 - c z^-2). Q has one extra sample of delay.
  * Minimax fit of arg(Q/I) on 20..12000 Hz (mirrored about 12 kHz):
@@ -65,9 +68,9 @@ static void cascade(int32_t *buf, struct history state[][2], const zq31_t *coeff
 static void iq_process(zinst_t *inst)
 {
     struct iq_state *s = (iq_state *)inst->state;
-    const int32_t *in = zmod_audio_in(inst, INPUT);
-    int32_t *i = zmod_audio_out(inst, OUT_I);
-    int32_t *q = zmod_audio_out(inst, OUT_Q);
+    const int32_t *in = zmod_audio_in(inst, (int)Jack::Input);
+    int32_t *i = zmod_audio_out(inst, (int)Jack::OutI);
+    int32_t *q = zmod_audio_out(inst, (int)Jack::OutQ);
     if (!s) {
         for (int n = 0; n < ZOIA_BLOCK; ++n) i[n] = q[n] = 0;
         return;
@@ -90,16 +93,16 @@ static void iq_process(zinst_t *inst)
 }
 
 static constexpr zmod_jackdef iq_jacks[] = {
-    [INPUT] = ZMOD_AUDIO_IN(.name = "in", .help = ""),
-    [OUT_I] = ZMOD_AUDIO_OUT(.name = "I", .help = ""),
-    [OUT_Q] = ZMOD_AUDIO_OUT(.name = "Q", .help = ""),
+    [(int)Jack::Input] = ZMOD_AUDIO_IN(.name = "in", .help = ""),
+    [(int)Jack::OutI] = ZMOD_AUDIO_OUT(.name = "I", .help = ""),
+    [(int)Jack::OutQ] = ZMOD_AUDIO_OUT(.name = "Q", .help = ""),
 };
 
 static constexpr zmod_spec iq = {
     .fid = 15,
-    .quality = ZOIB_BAD,
+    .quality = Quality::Bad,
     .name = "I/Q",
-    .category = ZMOD_AUDIO,
+    .category = ModuleCategory::Audio,
     .help = "Quadrature splitter, one signal on, 90° phase different Q/I signals out.\n",
     .options = {},
     .jacks = iq_jacks,

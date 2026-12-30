@@ -4,7 +4,7 @@
 #include "ztime_panel.h"
 
 /* Saved note indices: 0 and 1 retain the original quarters/bars meanings. */
-enum ztime_note { ZTIME_4TH, ZTIME_BAR, ZTIME_WHOLE, ZTIME_HALF, ZTIME_8TH, ZTIME_16TH, ZTIME_32ND };
+enum class Note : uint8_t { Quarter, Bar, Whole, Half, Eighth, Sixteenth, ThirtySecond };
 
 #define ZTIME_NOTES "1/4", "bar", "1/1", "1/2", "1/8", "1/16", "1/32"
 
@@ -25,7 +25,8 @@ struct ztime_track {
     struct ztime_block previous;
     uint32_t owner, phase, reset;
     uint16_t bpm;
-    uint8_t note, mul, div, running, id;
+    Note note;
+    uint8_t mul, div, running, id;
     enum ztime_status status;
     zoib_result result;
 };
@@ -74,19 +75,19 @@ static inline uint32_t ztime_phase(uint32_t whole, unsigned tick, unsigned width
  * quarter ordinal before multiplying it, and split its tick exactly (45000
  * is divisible by 8). For long notes keep the low ordinal bits in the tick.
  * Bar uses its own ordinal and current meter, not a whole note. */
-static inline ztime_unit ztime_note_position(const ztime_position *p, unsigned note, unsigned span)
+static inline ztime_unit ztime_note_position(const ztime_position *p, Note note, unsigned span)
 {
     uint32_t whole = p->quarter;
     unsigned tick = p->quarter_tick, width = ZTIME_QUARTER;
-    if (note == ZTIME_BAR)
+    if (note == Note::Bar)
         return {p->bar, p->bar_tick, ztime_bar_width(p->numerator, p->denom_shift)};
-    if (note == ZTIME_WHOLE || note == ZTIME_HALF) {
-        unsigned shift = note == ZTIME_WHOLE ? 2 : 1;
+    if (note == Note::Whole || note == Note::Half) {
+        unsigned shift = note == Note::Whole ? 2 : 1;
         tick += (whole & ((1u << shift) - 1u)) * ZTIME_QUARTER;
         whole >>= shift;
         width <<= shift;
-    } else if (note >= ZTIME_8TH) {
-        unsigned shift = note - ZTIME_8TH + 1, units = 0, i;
+    } else if (note >= Note::Eighth) {
+        unsigned shift = (int)note - (int)Note::Eighth + 1, units = 0, i;
         for (i = 0; i < shift; ++i) {
             width >>= 1;
             units <<= 1;
@@ -106,7 +107,7 @@ static inline ztime_unit ztime_note_position(const ztime_position *p, unsigned n
  * from the same owner, name and grid. Loss and reset compare with the last
  * matching block, adjacent or not. Call only on a new dispatch. */
 static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, unsigned id,
-                                                      zoib_result rv, unsigned note, unsigned mul,
+                                                      zoib_result rv, Note note, unsigned mul,
                                                       unsigned div, ztime_sample &sample)
 {
     const struct ztime_position *p = &sample.position;
@@ -122,8 +123,8 @@ static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, un
         t->owner = 0;
         return grid;
     }
-    if (note > ZTIME_32ND) {
-        note = ZTIME_4TH;
+    if (note > Note::ThirtySecond) {
+        note = Note::Quarter;
     }
     ztime_unit unit = ztime_note_position(p, note, div);
     grid.tick = unit.tick;
@@ -146,7 +147,7 @@ static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, un
     t->previous = sample.block;
     t->running = (uint8_t)p->running;
     t->reset = p->reset;
-    t->note = (uint8_t)note;
+    t->note = note;
     t->mul = (uint8_t)mul;
     t->div = (uint8_t)div;
     t->phase = grid.phase;

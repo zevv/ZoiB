@@ -6,7 +6,7 @@
 #include "zpackage.h"
 #include "zsched.h"
 
-ZOIB_QUALITY(ZOIB_GOOD);
+ZOIB_QUALITY(Quality::Good);
 
 struct zreg zmod_registry;      /* zero-filled by the package loader */
 const struct zoib_SCHED_v1 *zasset_sched ZOIB_IMPORTS;

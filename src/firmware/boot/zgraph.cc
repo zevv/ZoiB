@@ -19,12 +19,12 @@ static int cmp_name(const struct zgraph_node *a, const struct zgraph_node *b)
 void zgraph_index(struct zgraph_node *nodes, unsigned count)
 {
     for (unsigned i = 0; i < count; ++i) {
-        if (nodes[i].result == ZGRAPH_DUPLICATE_NAME) {
+        if (nodes[i].result == GraphResult::DuplicateName) {
             continue;
         }
         for (unsigned j = i + 1; j < count; ++j) {
             if (zpk_same_name(&nodes[i].file.name, &nodes[j].file.name)) {
-                nodes[i].result = nodes[j].result = ZGRAPH_DUPLICATE_NAME;
+                nodes[i].result = nodes[j].result = GraphResult::DuplicateName;
             }
         }
     }
@@ -52,7 +52,7 @@ static int in_cycle(struct zgraph_node *nodes, unsigned count, unsigned source)
 
             struct zgraph_node *target = &nodes[dep];
             if (target->mark != stamp &&
-                (target->result == ZGRAPH_PENDING || target->result == ZGRAPH_CYCLE)) {
+                (target->result == GraphResult::Pending || target->result == GraphResult::Cycle)) {
                 target->mark = stamp;
                 target->next = todo;
                 todo = dep;
@@ -75,7 +75,7 @@ zoib_result zgraph_run(struct zgraph_node *nodes, unsigned count, zgraph_load_fn
      * incomplete edges. */
     for (unsigned i = 0; i < count; ++i) {
         struct zgraph_node *node = &nodes[i];
-        if (node->result == ZGRAPH_PENDING) {
+        if (node->result == GraphResult::Pending) {
             if (node->ndeps && !node->back) {
                 return ZOIB_EBADMSG;
             }
@@ -85,8 +85,8 @@ zoib_result zgraph_run(struct zgraph_node *nodes, unsigned count, zgraph_load_fn
                     return ZOIB_EBADMSG;
                 }
             }
-        } else if (node->result != ZGRAPH_MALFORMED && node->result != ZGRAPH_DUPLICATE_NAME &&
-                   node->result != ZGRAPH_INTERFACE_ERROR) {
+        } else if (node->result != GraphResult::Malformed && node->result != GraphResult::DuplicateName &&
+                   node->result != GraphResult::InterfaceError) {
             return ZOIB_EBADMSG;
         }
     }
@@ -98,20 +98,20 @@ zoib_result zgraph_run(struct zgraph_node *nodes, unsigned count, zgraph_load_fn
 
         for (unsigned i = 0; i < count; ++i) {
             struct zgraph_node *node = &nodes[i];
-            if (node->result != ZGRAPH_PENDING) {
+            if (node->result != GraphResult::Pending) {
                 continue;
             }
 
             int ready = 1;
             const unsigned *edges = node->ndeps ? zgraph_edges(node) : 0;
             for (unsigned j = 0; j < node->ndeps; ++j) {
-                unsigned result = nodes[edges[j]].result;
-                if (result == ZGRAPH_LOADED) {
+                GraphResult result = nodes[edges[j]].result;
+                if (result == GraphResult::Loaded) {
                     continue;
                 }
                 ready = 0;
-                if (result != ZGRAPH_PENDING) {
-                    node->result = ZGRAPH_BLOCKED;
+                if (result != GraphResult::Pending) {
+                    node->result = GraphResult::Blocked;
                     changed = 1;
                     break;
                 }
@@ -127,10 +127,10 @@ zoib_result zgraph_run(struct zgraph_node *nodes, unsigned count, zgraph_load_fn
             zoib_result result = load(context, node);
 
             if (result == ZOIB_OK) {
-                node->result = ZGRAPH_LOADED;
+                node->result = GraphResult::Loaded;
                 ++loaded;
             } else {
-                node->result = ZGRAPH_LOAD_FAILED;
+                node->result = GraphResult::LoadFailed;
                 node->detail = result;
             }
         } else if (!changed) {
@@ -144,8 +144,8 @@ zoib_result zgraph_run(struct zgraph_node *nodes, unsigned count, zgraph_load_fn
         nodes[i].mark = 0;
     }
     for (unsigned i = 0; i < count; ++i) {
-        if (nodes[i].result == ZGRAPH_PENDING) {
-            nodes[i].result = in_cycle(nodes, count, i) ? ZGRAPH_CYCLE : ZGRAPH_BLOCKED;
+        if (nodes[i].result == GraphResult::Pending) {
+            nodes[i].result = in_cycle(nodes, count, i) ? GraphResult::Cycle : GraphResult::Blocked;
         }
     }
 

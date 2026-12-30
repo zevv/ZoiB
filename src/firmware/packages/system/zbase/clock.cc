@@ -7,9 +7,11 @@
 #include "bfin.hh"
 #endif
 
-enum { SPP = 0xf2, TICK = 0xf8, START = 0xfa, CONTINUE = 0xfb, STOP = 0xfc };
-enum { CAPACITY = 16, PULSE = ZTIME_QUARTER / 24,
-       FASTEST = (PULSE << 8) / ZTEMPO_MAX, SLOWEST = (PULSE << 8) / ZTEMPO_MIN };
+constexpr uint8_t SPP = 0xf2, TICK = 0xf8, START = 0xfa, CONTINUE = 0xfb, STOP = 0xfc;
+constexpr unsigned CAPACITY = 16;
+constexpr unsigned PULSE = ZTIME_QUARTER / 24;
+constexpr unsigned FASTEST = (PULSE << 8) / ZTEMPO_MAX;
+constexpr unsigned SLOWEST = (PULSE << 8) / ZTEMPO_MIN;
 
 /* The only information shared with stock thru is this aligned owner ID.
  * No module pointer escapes the graph. */
@@ -84,9 +86,9 @@ static struct {
     uint32_t owner;
     unsigned id, conflict;
 } claim;
-enum clock_state { UNLOCATED, PLAYING, PAUSED };
+enum class ClockState { Unlocated, Playing, Paused };
 static struct {
-    clock_state state;
+    ClockState state;
     unsigned reset, pulse;
     zoib_result result;
 } output;
@@ -126,9 +128,9 @@ static int send_clock(unsigned n, const uint8_t *bytes)
 static int disconnect(void)
 {
     const uint8_t stop = STOP;
-    if (output.state == PLAYING && !send_clock(1, &stop))
+    if (output.state == ClockState::Playing && !send_clock(1, &stop))
         return 0;
-    output.state = UNLOCATED;
+    output.state = ClockState::Unlocated;
     return 1;
 }
 
@@ -151,9 +153,9 @@ static zoib_result transmit(const struct ztime_position *p)
     unsigned n = 0;
     unsigned pulse = zudiv(p->quarter_tick, PULSE);
     int reset = p->reset != output.reset;
-    if (output.state == PLAYING && (!p->running || reset)) {
+    if (output.state == ClockState::Playing && (!p->running || reset)) {
         bytes[n++] = STOP;
-        output.state = PAUSED;
+        output.state = ClockState::Paused;
     }
     if (!p->running) {
         if (reset) {
@@ -161,11 +163,11 @@ static zoib_result transmit(const struct ztime_position *p)
             bytes[n++] = 0;
             bytes[n++] = 0;
         }
-    } else if (output.state != PLAYING) {
+    } else if (output.state != ClockState::Playing) {
         if (!(p->quarter | p->quarter_tick)) {
             bytes[n++] = START;
             bytes[n++] = TICK;
-        } else if (output.state == PAUSED) {
+        } else if (output.state == ClockState::Paused) {
             /* No extra pulse on Continue. The next actual crossing is
              * the first clock of the resumed stream. */
             bytes[n++] = CONTINUE;
@@ -185,14 +187,14 @@ static zoib_result transmit(const struct ztime_position *p)
             bytes[n++] = CONTINUE;
             bytes[n++] = TICK;
         }
-        output.state = PLAYING;
+        output.state = ClockState::Playing;
     } else if (pulse != output.pulse) {
         bytes[n++] = TICK;
     }
     output.pulse = pulse;
     output.reset = p->reset;
     if (n && !send_clock(n, bytes)) {
-        output.state = PLAYING; /* force Stop before any resynchronization */
+        output.state = ClockState::Playing; /* force Stop before any resynchronization */
         return ZOIB_EBUSY;
     }
     return ZOIB_OK;

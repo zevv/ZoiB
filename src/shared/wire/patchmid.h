@@ -15,10 +15,10 @@
 #define ZPM_MIN_BYTES 32u
 #define FRAGMENT ZTRANSFER_FRAGMENT
 
-enum op {
-    SNAPSHOT, READ, FETCH, BEGIN, DATA, BLOCK, COMMIT, STATUS,
-    PARAMS, INSPECT, SET, COMPARE_SET, TYPES, GRAPH, REVISION, EDIT,
-    OBSERVE = 17, GUARDED_SET, FEATURES, SAMPLE_CV
+enum class PatchOp : unsigned {
+    Snapshot, Read, Fetch, Begin, Data, Block, Commit, Status,
+    Params, Inspect, Set, CompareSet, Types, Graph, Revision, Edit,
+    Observe = 17, GuardedSet, Features, SampleCv
 };
 #define ZPM_OBSERVE_DSP 1 /* optional request byte: append meter u16 and block cycles u32 */
 /* Type codes are u16le; sizes below exclude labels and optional fields. */

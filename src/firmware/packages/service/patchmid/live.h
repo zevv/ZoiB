@@ -10,7 +10,7 @@ typedef struct {
     word gain, current, ramp, strength; /* target gain +8, serialized centidB +0x14 */
 } cable;
 
-enum { PATCH_STOCK_COUNT = 110 };
+constexpr int PATCH_STOCK_COUNT = 110;
 ZOIB_ASSERT(ZMOD_MAX_FID + 1u == ZPATCH_CUSTOM, patch_fid_domain);
 
 extern const struct zoib_ZLOOKUP_v3 *patch_zlookup;

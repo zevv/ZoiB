@@ -47,11 +47,11 @@ static zoib_result register_ports(struct audio *a)
         const struct live_jack *j = &b->jacks[i];
         char name[128];
         const unsigned char *p = (const unsigned char *)j->name;
-        if (j->role == LIVE_ABSENT) {
+        if (j->role == LiveRole::Absent) {
             continue;
         }
-        int in = j->role == LIVE_AUDIO_IN || j->role == LIVE_CV_IN;
-        int audio = j->role == LIVE_AUDIO_IN || j->role == LIVE_AUDIO_OUT;
+        int in = j->role == LiveRole::AudioIn || j->role == LiveRole::CvIn;
+        int audio = j->role == LiveRole::AudioIn || j->role == LiveRole::AudioOut;
         int n = snprintf(name, sizeof name, "j%d_%s_%s", i, audio ? "audio" : "cv",
                          in ? "in" : "out");
         if (n >= room) {

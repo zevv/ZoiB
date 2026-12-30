@@ -5,7 +5,7 @@
 #include "zpackage.h"
 #include "zfs.h"
 
-ZOIB_QUALITY(ZOIB_BAD);
+ZOIB_QUALITY(Quality::Bad);
 
 const struct zoib_MIDI_v2 *zsd_midi ZOIB_IMPORTS;
 const struct zoib_SDFS_v2 *zsd_fs ZOIB_IMPORTS;
@@ -14,20 +14,20 @@ ZOIB_ASSERT(2 + 6 + ZSD_FRAGMENT <= ZL_MAX_PAYLOAD, zsd_data_request_fit);
 ZOIB_ASSERT(ZSD_LIST_HEADER + 5 + ZNAME_SIZE - 1 <= ZL_MAX_PAYLOAD, zsd_list_record_fit);
 ZOIB_ASSERT(ZSD_PAGE < 256, zsd_list_count_fit);
 
-enum phase {
-    IDLE,
-    /* Only these phases, through DECODING, accept STATUS. */
-    OPENING_R,
-    OPENING_WRITE,
-    REMOVING,
-    LISTING,
-    CLOSING,
-    READING,
-    WRITING,
-    DECODING,
-    FETCHING,
-    UPLOADING,
-    DEAD
+enum class SdPhase {
+    Idle,
+    /* Only these phases, through Decoding, accept STATUS. */
+    OpeningR,
+    OpeningWrite,
+    Removing,
+    Listing,
+    Closing,
+    Reading,
+    Writing,
+    Decoding,
+    Fetching,
+    Uploading,
+    Dead
 };
 
 /* Package BSS. Keep the active I/O buffer alive until the backend finishes;
@@ -36,7 +36,7 @@ static uint8_t encoded_chunk[ZSD_CHUNK];
 static uint8_t raw_chunk[ZSD_CHUNK];
 
 static struct state {
-    enum phase phase;
+    SdPhase phase;
     unsigned serial;      /* most recently issued job/transfer ticket */
     unsigned fd;          /* ticket from the successful open */
     unsigned position;
@@ -117,16 +117,16 @@ static zoib_result list_info(uint8_t *p, unsigned count, unsigned *reply_length)
 }
 
 /* Successful starts accept work, but only a subsequent STATUS may poll it. */
-static zoib_result start(uint8_t *p, unsigned *reply_length, enum phase phase, zoib_result rv)
+static zoib_result start(uint8_t *p, unsigned *reply_length, SdPhase phase, zoib_result rv)
 {
     if (rv == ZOIB_EQUARANTINED) {
-        s.phase = DEAD;
+        s.phase = SdPhase::Dead;
     }
     if (rv != ZOIB_OK) {
         return rv;
     }
 
-    if (phase != WRITING) { /* COMMIT keeps its WRITE_BEGIN ticket. */
+    if (phase != SdPhase::Writing) { /* COMMIT keeps its WRITE_BEGIN ticket. */
         ++s.serial;
     }
     s.phase = phase;
@@ -144,26 +144,26 @@ static zoib_result decode(void)
 
 static zoib_result poll(uint8_t *p, unsigned *reply_length)
 {
-    enum phase phase = s.phase;
+    SdPhase phase = s.phase;
 
-    if (phase == DECODING) {
+    if (phase == SdPhase::Decoding) {
         zoib_result rv = decode();
 
-        s.phase = IDLE;
+        s.phase = SdPhase::Idle;
         if (rv != ZOIB_OK) {
             return rv;
         }
 
         const uint8_t *chunk = s.encoded == s.length ? encoded_chunk : raw_chunk;
-        return start(p, reply_length, WRITING, zsd_fs->write(&s, chunk, s.length));
+        return start(p, reply_length, SdPhase::Writing, zsd_fs->write(&s, chunk, s.length));
     }
 
     unsigned value;
     int finished;
     zoib_result rv = zsd_fs->poll(&s, &value, &finished);
     if (rv != ZOIB_OK) {
-        s.phase = phase == CLOSING || rv == ZOIB_EQUARANTINED ? DEAD : IDLE;
-        if (phase == WRITING) {
+        s.phase = phase == SdPhase::Closing || rv == ZOIB_EQUARANTINED ? SdPhase::Dead : SdPhase::Idle;
+        if (phase == SdPhase::Writing) {
             s.write_failed = 1; /* some sectors may already have reached the card */
         }
         return rv;
@@ -172,38 +172,38 @@ static zoib_result poll(uint8_t *p, unsigned *reply_length)
         return pending(p, reply_length);
     }
 
-    s.phase = IDLE;
+    s.phase = SdPhase::Idle;
     switch (phase) {
-    case OPENING_R:
-    case OPENING_WRITE:
-        if (value > ZFILE_MAX_SIZE || (phase == OPENING_WRITE && value)) {
-            s.phase = DEAD;
+    case SdPhase::OpeningR:
+    case SdPhase::OpeningWrite:
+        if (value > ZFILE_MAX_SIZE || (phase == SdPhase::OpeningWrite && value)) {
+            s.phase = SdPhase::Dead;
             return ZOIB_EIO;
         }
 
         s.fd = s.serial;
         s.size = value;
         s.position = 0;
-        s.writable = phase == OPENING_WRITE;
+        s.writable = phase == SdPhase::OpeningWrite;
         s.write_failed = 0;
         return done(p, zput_le(zput_le(p + 1, s.fd, 4), value, 4), reply_length);
-    case LISTING:
+    case SdPhase::Listing:
         return list_info(p, value, reply_length);
-    case CLOSING:
+    case SdPhase::Closing:
         s.fd = 0;
         return done(p, p + 1, reply_length);
-    case REMOVING:
+    case SdPhase::Removing:
         return done(p, p + 1, reply_length);
-    case READING:
+    case SdPhase::Reading:
         if (value != s.length) {
             return ZOIB_EIO;
         }
 
-        s.phase = FETCHING;
+        s.phase = SdPhase::Fetching;
         s.used = 0;
         s.position += value;
         return read_info(p, s.serial, value, ztransfer_adler(1, raw_chunk, value), reply_length);
-    case WRITING:
+    case SdPhase::Writing:
         if (value != s.length) {
             s.write_failed = 1;
             return ZOIB_EIO;
@@ -216,20 +216,20 @@ static zoib_result poll(uint8_t *p, unsigned *reply_length)
     }
 }
 
-static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned len,
+static zoib_result transfer(uint8_t *p, SdOp op, const uint8_t *a, unsigned len,
                             unsigned *reply_length)
 {
     unsigned id = zget_le(a, 4);
-    if (s.phase != (op == ZSD_FETCH ? FETCHING : UPLOADING) || !id || id != s.serial) {
+    if (s.phase != (op == SdOp::Fetch ? SdPhase::Fetching : SdPhase::Uploading) || !id || id != s.serial) {
         return ZOIB_ETICKET;
     }
 
-    if (op == ZSD_COMMIT) {
+    if (op == SdOp::Commit) {
         if (s.used != s.encoded) {
             return ZOIB_EINVAL;
         }
 
-        s.phase = DECODING;
+        s.phase = SdPhase::Decoding;
         return pending(p, reply_length);
     }
 
@@ -237,7 +237,7 @@ static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned 
         return ZOIB_EINVAL;
     }
 
-    if (op == ZSD_DATA) {
+    if (op == SdOp::Data) {
         unsigned count = len - 6;
 
         if (count > s.encoded - s.used) {
@@ -258,7 +258,7 @@ static zoib_result transfer(uint8_t *p, unsigned op, const uint8_t *a, unsigned 
     copy(p, raw_chunk + s.used, count);
     s.used += count;
     if (s.used == s.length) {
-        s.phase = IDLE;
+        s.phase = SdPhase::Idle;
     }
 
     *reply_length = count;
@@ -279,51 +279,51 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
 
     const uint8_t *a = p + 2;
     unsigned len = length - 2;
-    unsigned op = p[1];
+    auto op = (SdOp)p[1];
 
     /* Validate complete argument lengths before looking at state or bytes. */
     switch (op) {
-    case ZSD_OPEN_R:
-    case ZSD_OPEN_X:
-    case ZSD_OPEN_W:
-    case ZSD_REMOVE:
+    case SdOp::OpenR:
+    case SdOp::OpenX:
+    case SdOp::OpenW:
+    case SdOp::Remove:
         if (!len || len >= ZNAME_SIZE) {
             return ZOIB_EINVAL;
         }
         break;
-    case ZSD_LIST:
+    case SdOp::List:
         if (len != 2) {
             return ZOIB_EINVAL;
         }
         break;
-    case ZSD_CLOSE:
-    case ZSD_COMMIT:
-    case ZSD_STATUS:
+    case SdOp::Close:
+    case SdOp::Commit:
+    case SdOp::Status:
         if (len != 4) {
             return ZOIB_EINVAL;
         }
         break;
-    case ZSD_SEEK:
+    case SdOp::Seek:
         if (len != 8) {
             return ZOIB_EINVAL;
         }
         break;
-    case ZSD_READ:
+    case SdOp::Read:
         if (len != 10) {
             return ZOIB_EINVAL;
         }
         break;
-    case ZSD_FETCH:
+    case SdOp::Fetch:
         if (len != 6) {
             return ZOIB_EINVAL;
         }
         break;
-    case ZSD_WRITE_BEGIN:
+    case SdOp::WriteBegin:
         if (len != 16) {
             return ZOIB_EINVAL;
         }
         break;
-    case ZSD_DATA:
+    case SdOp::Data:
         if (len <= 6 || len > 6 + ZSD_FRAGMENT) {
             return ZOIB_EINVAL;
         }
@@ -332,31 +332,32 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
         return ZOIB_ENOTSUP;
     }
 
-    if (s.phase == DEAD) {
+    if (s.phase == SdPhase::Dead) {
         return ZOIB_EQUARANTINED;
     }
 
-    if (op == ZSD_STATUS) {
+    if (op == SdOp::Status) {
         unsigned id = zget_le(a, 4);
-        if (!id || id != s.serial || s.phase < OPENING_R || s.phase > DECODING) {
+        if (!id || id != s.serial || s.phase < SdPhase::OpeningR || s.phase > SdPhase::Decoding) {
             return ZOIB_ETICKET;
         }
 
         return poll(p, reply_length);
     }
 
-    if (op == ZSD_FETCH || op == ZSD_DATA || op == ZSD_COMMIT) {
+    if (op == SdOp::Fetch || op == SdOp::Data || op == SdOp::Commit) {
         return transfer(p, op, a, len, reply_length);
     }
 
-    int close_staged = op == ZSD_CLOSE && (s.phase == FETCHING || s.phase == UPLOADING ||
-                                          s.phase == DECODING);
-    if (s.phase != IDLE && !close_staged) {
+    int close_staged = op == SdOp::Close && (s.phase == SdPhase::Fetching ||
+                                              s.phase == SdPhase::Uploading ||
+                                              s.phase == SdPhase::Decoding);
+    if (s.phase != SdPhase::Idle && !close_staged) {
         return ZOIB_EBUSY;
     }
 
-    int named = op == ZSD_OPEN_R || op == ZSD_OPEN_X || op == ZSD_OPEN_W || op == ZSD_REMOVE;
-    if (op == ZSD_LIST || named) {
+    int named = op == SdOp::OpenR || op == SdOp::OpenX || op == SdOp::OpenW || op == SdOp::Remove;
+    if (op == SdOp::List || named) {
         if (s.fd) {
             return ZOIB_EBUSY;
         }
@@ -365,7 +366,7 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
     }
 
     unsigned offset = len >= 8 ? zget_le(a + 4, 4) : 0;
-    if (op == ZSD_SEEK) {
+    if (op == SdOp::Seek) {
         if (s.writable || offset > s.size) {
             return ZOIB_EINVAL;
         }
@@ -380,10 +381,10 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
     }
 
     switch (op) {
-    case ZSD_OPEN_R:
-    case ZSD_OPEN_X:
-    case ZSD_OPEN_W:
-    case ZSD_REMOVE: {
+    case SdOp::OpenR:
+    case SdOp::OpenX:
+    case SdOp::OpenW:
+    case SdOp::Remove: {
         copy((uint8_t *)s.name, a, len);
         s.name[len] = 0;
         if (!zname_ok(s.name, len)) {
@@ -391,17 +392,18 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
         }
 
         return start(p, reply_length,
-                     op == ZSD_OPEN_R ? OPENING_R : op == ZSD_REMOVE ? REMOVING : OPENING_WRITE,
-                     zsd_fs->open(&s, s.name, op == ZSD_OPEN_R   ? ZSD_FS_READ
-                                              : op == ZSD_OPEN_X ? ZSD_FS_CREATE
-                                              : op == ZSD_OPEN_W ? ZSD_FS_TRUNCATE
+                     op == SdOp::OpenR ? SdPhase::OpeningR :
+                     op == SdOp::Remove ? SdPhase::Removing : SdPhase::OpeningWrite,
+                     zsd_fs->open(&s, s.name, op == SdOp::OpenR   ? ZSD_FS_READ
+                                              : op == SdOp::OpenX ? ZSD_FS_CREATE
+                                              : op == SdOp::OpenW ? ZSD_FS_TRUNCATE
                                                                  : ZSD_FS_REMOVE));
     }
-    case ZSD_LIST:
-        return start(p, reply_length, LISTING, zsd_fs->list(&s, 0, zget_le(a, 2), s.entries, ZSD_PAGE));
-    case ZSD_CLOSE:
-        return start(p, reply_length, CLOSING, zsd_fs->close(&s));
-    case ZSD_READ: {
+    case SdOp::List:
+        return start(p, reply_length, SdPhase::Listing, zsd_fs->list(&s, 0, zget_le(a, 2), s.entries, ZSD_PAGE));
+    case SdOp::Close:
+        return start(p, reply_length, SdPhase::Closing, zsd_fs->close(&s));
+    case SdOp::Read: {
         unsigned count = zget_le(a + 8, 2);
 
         if (s.writable || offset != s.position || !count || count > ZSD_CHUNK) {
@@ -417,9 +419,9 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
         }
 
         s.length = count;
-        return start(p, reply_length, READING, zsd_fs->read(&s, s.position, raw_chunk, count));
+        return start(p, reply_length, SdPhase::Reading, zsd_fs->read(&s, s.position, raw_chunk, count));
     }
-    case ZSD_WRITE_BEGIN: {
+    case SdOp::WriteBegin: {
         unsigned raw = zget_le(a + 8, 2);
         unsigned encoded = zget_le(a + 10, 2);
 
@@ -437,7 +439,7 @@ static zoib_result sd_command(uint8_t *p, unsigned length, unsigned *reply_lengt
         s.encoded = encoded;
         s.sum = zget_le(a + 12, 4);
         s.used = 0;
-        s.phase = UPLOADING;
+        s.phase = SdPhase::Uploading;
         zput_le(p, ++s.serial, 4);
         *reply_length = 4;
         return ZOIB_OK;

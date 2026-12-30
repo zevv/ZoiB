@@ -22,24 +22,24 @@ ZOIB_ASSERT(ZOIB_HEADER < ZOIB_ZBX_SIZE && ZOIB_BASE + ZOIB_ZBX_SIZE <= ZOIB_END
 ZOIB_ASSERT(ZOIB_LOAD_ALIGN == ZPK_ALIGN, zoib_zpk_alignment);
 
 /* Diagnostic states, not return values from the RAM entry point. */
-enum zoib_stage1_state {
-    ZOIB_STAGE1_WAITING = 0, ZOIB_STAGE1_ACTIVE = 1, ZOIB_STAGE1_READING = 2,
-    ZOIB_STAGE1_EMPTY = -10, ZOIB_STAGE1_SCAN_FAILED = -11,
-    ZOIB_STAGE1_ALL_FAILED = -12, ZOIB_STAGE1_GRAPH_ERROR = -13,
+enum class Stage1State {
+    Waiting = 0, Active = 1, Reading = 2,
+    Empty = -10, ScanFailed = -11,
+    AllFailed = -12, GraphError = -13,
 };
 
 /* error_stage identifies the failing step; detail is a zoib_result,
  * including defined initializer refusals at BIND. */
-enum zoib_stage1_error_stage {
-    ZOIB_DETAIL_NONE, ZOIB_DETAIL_PREFIX, ZOIB_DETAIL_METADATA,
-    ZOIB_DETAIL_READ, ZOIB_DETAIL_RECHECK, ZOIB_DETAIL_LOAD, ZOIB_DETAIL_BIND,
-    ZOIB_DETAIL_RESOLVE,
+enum class ErrorStage : unsigned {
+    None, Prefix, Metadata,
+    Read, Recheck, Load, Bind,
+    Resolve,
 };
 
 /* Fixed RAM entry immediately after the ZBX header; runs at most once. */
 extern "C" void zoib_stage1_start(void);
 
-extern volatile int zoib_stage1_status;
+extern volatile Stage1State zoib_stage1_status;
 extern volatile zoib_result zoib_stage1_scan_result; /* discovery/plan error or OK */
 extern volatile unsigned zoib_stage1_discovered;     /* count after complete scan and plan */
 extern const struct zpk_platform zoib_package_platform;

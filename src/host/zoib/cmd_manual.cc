@@ -8,13 +8,13 @@ static int run(const struct invocation *cmd)
         return 1;
     }
     printf("## SYNOPSIS\n\n    %s\n    %s\n", root_usage, help_usage);
-    option_help(stdout, { nullptr, &cmd_help }, MARKDOWN);
+    option_help(stdout, { nullptr, &cmd_help }, Layout::Markdown);
     section(global_title);
-    option_help(stdout, { nullptr, &cmd_zoib }, MARKDOWN);
-    all_commands(MARKDOWN);
+    option_help(stdout, { nullptr, &cmd_zoib }, Layout::Markdown);
+    all_commands(Layout::Markdown);
     return 0;
 }
 
 extern const struct command cmd_manual = {
-    .name = "manual", .audience = HIDDEN, .run = run,
+    .name = "manual", .audience = Audience::Hidden, .run = run,
 };

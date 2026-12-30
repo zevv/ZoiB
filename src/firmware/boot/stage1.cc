@@ -5,7 +5,7 @@
 
 ZOIB_ASSERT(ZOIB_BASE % sizeof(unsigned) == 0, zoib_plan_alignment);
 
-volatile int zoib_stage1_status = ZOIB_STAGE1_WAITING;
+volatile Stage1State zoib_stage1_status = Stage1State::Waiting;
 volatile zoib_result zoib_stage1_scan_result = ZOIB_OK;
 volatile unsigned zoib_stage1_discovered = 0;
 
@@ -37,8 +37,10 @@ static zoib_result visit_file(void *context, const struct zoib_sd_file *file)
     }
 
     node->file = *file;
-    node->back = node->span = node->ndeps = node->result = node->mark = node->next = 0;
-    node->attempt = node->destination = node->error_stage = 0;
+    node->back = node->span = node->ndeps = node->mark = node->next = 0;
+    node->attempt = node->destination = 0;
+    node->result = GraphResult::Unresolved;
+    node->error_stage = ErrorStage::None;
     node->detail = ZOIB_OK;
     return ZOIB_OK;
 }
@@ -64,7 +66,7 @@ static zoib_result plan_package(struct sd_boot *boot, struct zgraph_node *node)
     const struct zoib_sd_file *file = &node->file;
     uint8_t header[ZPK_HEADER];
     unsigned len = file->size < sizeof header ? file->size : sizeof header;
-    enum zoib_stage1_error_stage stage = ZOIB_DETAIL_PREFIX;
+    ErrorStage stage = ErrorStage::Prefix;
     unsigned bytes;
     address_t high = boot->high;
     uint8_t *prefix;
@@ -73,7 +75,7 @@ static zoib_result plan_package(struct sd_boot *boot, struct zgraph_node *node)
         goto reject;
     }
 
-    stage = ZOIB_DETAIL_METADATA;
+    stage = ErrorStage::Metadata;
     /* Geometry doesn't take an actual size. Reject a mismatch before its
      * build check, in the same order as metadata parsing. */
     if (len != sizeof header || zpk_word(header + ZPK_SIZE_OFFSET) != file->size) {
@@ -98,11 +100,11 @@ static zoib_result plan_package(struct sd_boot *boot, struct zgraph_node *node)
 
     result = zoib_sd_read_prefix(file, prefix, geometry.records_offset);
     if (result != ZOIB_OK) {
-        stage = ZOIB_DETAIL_PREFIX;
+        stage = ErrorStage::Prefix;
         goto reject;
     }
     if (!equal_bytes(header, prefix, sizeof header)) {
-        stage = ZOIB_DETAIL_RECHECK;
+        stage = ErrorStage::Recheck;
         result = ZOIB_ESTALE;
         goto reject;
     }
@@ -121,7 +123,7 @@ static zoib_result plan_package(struct sd_boot *boot, struct zgraph_node *node)
     return ZOIB_OK;
 
 reject:
-    node->result = ZGRAPH_MALFORMED;
+    node->result = GraphResult::Malformed;
     node->error_stage = stage;
     node->detail = result;
     return ZOIB_OK;
@@ -144,13 +146,13 @@ static zoib_result load_package(void *context, struct zgraph_node *node)
     /* Only the checked discovery header can authorize the provisional span. */
     zoib_result result = zoib_install_target(prefix, &target, high);
     if (result != ZOIB_OK) {
-        node->error_stage = ZOIB_DETAIL_LOAD;
+        node->error_stage = ErrorStage::Load;
         return result;
     }
 
     result = zoib_sd_read_package(file, target, file->size);
     if (result != ZOIB_OK) {
-        node->error_stage = ZOIB_DETAIL_READ;
+        node->error_stage = ErrorStage::Read;
         return result;
     }
 
@@ -161,11 +163,11 @@ static zoib_result load_package(void *context, struct zgraph_node *node)
         result = ZOIB_ESTALE;
     }
     if (result != ZOIB_OK) {
-        node->error_stage = ZOIB_DETAIL_RECHECK;
+        node->error_stage = ErrorStage::Recheck;
         return result;
     }
 
-    enum zoib_stage1_error_stage stage;
+    ErrorStage stage;
     result = zoib_install(&pkg, 0, high, &node->destination, &stage);
     if (result != ZOIB_OK) {
         node->error_stage = stage;
@@ -176,7 +178,7 @@ static zoib_result load_package(void *context, struct zgraph_node *node)
 
 /* Boot sequence */
 
-enum { BOOT_TEXT_BYTES = 32, BOOT_TEXT_VISIBLE = 20 };
+constexpr int BOOT_TEXT_BYTES = 32, BOOT_TEXT_VISIBLE = 20;
 
 /* Decimal without division or a formatter dependency. */
 static char *append_count(char *dst, uint32_t count)
@@ -230,7 +232,7 @@ static const char *package_summary(char packet[BOOT_TEXT_BYTES], uint32_t loaded
     return packet;
 }
 
-static void stage1_finish(enum zoib_stage1_state state, const char *packet)
+static void stage1_finish(Stage1State state, const char *packet)
 {
     /* Stock boot text packet (0x80a). The stock startup owns the clear. */
     fw_display_send(0x11, BOOT_TEXT_BYTES, packet, 0);
@@ -246,10 +248,10 @@ void zoib_stage1_start(void)
     struct sd_boot boot = { .high = ZOIB_BASE };
 
     /* Stage0 also calls only once. Never reload a potentially live target. */
-    if (zoib_stage1_status != ZOIB_STAGE1_WAITING) {
+    if (zoib_stage1_status != Stage1State::Waiting) {
         return;
     }
-    zoib_stage1_status = ZOIB_STAGE1_READING;
+    zoib_stage1_status = Stage1State::Reading;
 
     unsigned count;
     zgraph_node *nodes;
@@ -266,7 +268,7 @@ void zoib_stage1_start(void)
 
     for (unsigned i = count; i != 0; --i) {
         struct zgraph_node *node = &nodes[i - 1];
-        if (node->result == ZGRAPH_UNRESOLVED) {
+        if (node->result == GraphResult::Unresolved) {
             result = plan_package(&boot, node);
             if (result != ZOIB_OK) {
                 goto scan_failed;
@@ -276,7 +278,7 @@ void zoib_stage1_start(void)
 
     zoib_stage1_discovered = count;
     if (count == 0) {
-        stage1_finish(ZOIB_STAGE1_EMPTY, package_summary(summary, 0, 0));
+        stage1_finish(Stage1State::Empty, package_summary(summary, 0, 0));
         return;
     }
 
@@ -285,11 +287,11 @@ void zoib_stage1_start(void)
         if (node->back) {
             result = zoib_resolve(nodes, count, i - 1);
             if (result != ZOIB_OK) {
-                node->error_stage = ZOIB_DETAIL_RESOLVE;
+                node->error_stage = ErrorStage::Resolve;
                 node->detail = result;
-                node->result = ZGRAPH_INTERFACE_ERROR;
+                node->result = GraphResult::InterfaceError;
             } else {
-                node->result = ZGRAPH_PENDING;
+                node->result = GraphResult::Pending;
             }
         }
     }
@@ -298,15 +300,15 @@ void zoib_stage1_start(void)
     unsigned loaded;
     result = zgraph_run(nodes, count, load_package, &boot, &loaded);
     if (result != ZOIB_OK) {
-        stage1_finish(ZOIB_STAGE1_GRAPH_ERROR, graph_error);
+        stage1_finish(Stage1State::GraphError, graph_error);
         return;
     }
 
-    stage1_finish(loaded ? ZOIB_STAGE1_ACTIVE : ZOIB_STAGE1_ALL_FAILED,
+    stage1_finish(loaded ? Stage1State::Active : Stage1State::AllFailed,
                   package_summary(summary, loaded, count));
     return;
 
 scan_failed:
     zoib_stage1_scan_result = result;
-    stage1_finish(ZOIB_STAGE1_SCAN_FAILED, scan_error);
+    stage1_finish(Stage1State::ScanFailed, scan_error);
 }

@@ -3,7 +3,9 @@
 #include "engine.h"
 #include "bfin.hh"
 
-enum { SEND, LEFT, RIGHT };
+namespace {
+enum class Jack { Send, Left, Right };
+}
 
 static zoib_result build_ir(struct room *room, const struct room_ir *ir, int *done)
 {
@@ -58,11 +60,11 @@ static void room_free(zinst_t *inst)
 static void room_process(zinst_t *inst)
 {
     struct room *room = (struct room *)inst->state;
-    int32_t *left = zmod_audio_out(inst, LEFT), *right = zmod_audio_out(inst, RIGHT);
+    int32_t *left = zmod_audio_out(inst, (int)Jack::Left), *right = zmod_audio_out(inst, (int)Jack::Right);
     int status = room ? room->status : -ZOIB_ENOMEM;
-    if (status == READY) {
+    if (status == (int)AssetStatus::Ready) {
         unsigned start = bfin::cycles();
-        render(room->dsp, zmod_audio_in(inst, SEND), left, right);
+        render(room->dsp, zmod_audio_in(inst, (int)Jack::Send), left, right);
         unsigned elapsed = bfin::cycles() - start;
         if (elapsed > room->peak) room->peak = elapsed;
     } else {
@@ -87,16 +89,16 @@ static constexpr zmod_opt conv_options[] = {
 };
 
 static constexpr zmod_jackdef conv_jacks[] = {
-    [SEND] = ZMOD_AUDIO_IN(.name = "send", .help = "Mono send. Leave headroom."),
-    [LEFT] = ZMOD_AUDIO_OUT(.name = "wet L", .help = "Left wet return."),
-    [RIGHT] = ZMOD_AUDIO_OUT(.name = "wet R", .help = "Right wet return.")
+    [(int)Jack::Send] = ZMOD_AUDIO_IN(.name = "send", .help = "Mono send. Leave headroom."),
+    [(int)Jack::Left] = ZMOD_AUDIO_OUT(.name = "wet L", .help = "Left wet return."),
+    [(int)Jack::Right] = ZMOD_AUDIO_OUT(.name = "wet R", .help = "Right wet return.")
 };
 
 static constexpr zmod_spec conv = {
     .fid = 9,
-    .quality = ZOIB_UGLY,
+    .quality = Quality::Ugly,
     .name = "IR Room",
-    .category = ZMOD_EFFECT,
+    .category = ModuleCategory::Effect,
     .help = "Mono to stereo wet. Select an IR in /ZOIB",
     .options = conv_options,
     .jacks = conv_jacks,

@@ -8,13 +8,11 @@
 #include "kernels.h"
 #include "ir.h"
 
-enum {
-    HEAD = 1024, TAIL = 8192, DELAY = 3*HEAD, CUT = 3*TAIL-DELAY,
-    EARLY = CUT/HEAD, LATE = (ROOM_FRAMES-CUT+TAIL-1)/TAIL,
-    PARTS = EARLY > LATE ? EARLY : LATE, TILE = 8*ZOIA_BLOCK, ZERO_EXP = -80,
-    /* A row block and a column block together own this many positive bins. */
-    PAIR_BINS = 2*ZOIA_BLOCK,
-};
+constexpr int HEAD = 1024, TAIL = 8192, DELAY = 3*HEAD, CUT = 3*TAIL-DELAY;
+constexpr int EARLY = CUT/HEAD, LATE = (ROOM_FRAMES-CUT+TAIL-1)/TAIL;
+constexpr int PARTS = EARLY > LATE ? EARLY : LATE, TILE = 8*ZOIA_BLOCK, ZERO_EXP = -80;
+/* A row block and a column block together own this many positive bins. */
+constexpr int PAIR_BINS = 2*ZOIA_BLOCK;
 ZOIB_ASSERT(ZOIA_BLOCK == 64 && TILE*TILE % (2*TAIL) == 0, room_schedule);
 ZOIB_ASSERT(HEAD % TILE == 0 && CUT % HEAD == 0 && CUT < (int)ROOM_FRAMES, room_split);
 

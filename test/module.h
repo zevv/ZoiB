@@ -6,7 +6,7 @@
 #include <math.h>
 #include "zhost.h"
 
-enum { RATE = 48000, BLOCKS_PER_SECOND = RATE / ZOIA_BLOCK, SECOND = RATE };
+constexpr int RATE = 48000, BLOCKS_PER_SECOND = RATE / ZOIA_BLOCK, SECOND = RATE;
 
 /* One audio jack and the samples that process() writes to it or reads
  * from it. */

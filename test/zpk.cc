@@ -15,8 +15,8 @@ static uint32_t stock_code[ZPK_CODE_END / 4];
 
 /* Packages */
 
-enum { TEXT = 64, BASE = 0x00f00000, CALL_SITE = 0x1000, CALLEE = 0x2000, HANDLER = 16 };
-enum { ENTRY_SITE = 0x3000, ENTRY_GUARD = 0x6802ac09, TRAMPOLINE = 32 };
+constexpr unsigned TEXT = 64, BASE = 0x00f00000, CALL_SITE = 0x1000, CALLEE = 0x2000, HANDLER = 16;
+constexpr unsigned ENTRY_SITE = 0x3000, ENTRY_GUARD = 0x6802ac09, TRAMPOLINE = 32;
 
 struct iface {
     const char *name;
@@ -570,12 +570,12 @@ TEST call_hook_replaces_the_stock_call(void)
     ASSERT_RC(ZOIB_OK, load(&pkg));
     ASSERT_EQ(1u, layout.hooks.count);
     struct zoib_hooks h = hooked();
-    stock_code[CALL_SITE / 4] = zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE);
+    stock_code[CALL_SITE / 4] = zoib_branch(Branch::Call, CALL_SITE, CALLEE);
     ASSERT(stock_code[CALL_SITE / 4]);
     ASSERT_RC(ZOIB_OK, zoib_hooks_check(&h));
     fake_resident.syncs = 0;
     ASSERT_RC(ZOIB_OK, zoib_hooks_apply_locked(&h, fake_sync));
-    ASSERT_EQ(zoib_branch(ZOIB_CALL, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
+    ASSERT_EQ(zoib_branch(Branch::Call, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
     ASSERT_EQ(1u, fake_resident.syncs);
     ASSERT_EQ(CALL_SITE, fake_resident.synced[0]);
     ASSERT_RC(ZOIB_EGUARD, zoib_hooks_check(&h));
@@ -587,10 +587,10 @@ TEST hook_guard_mismatch_writes_nothing(void)
     build(&pkg, &with_call);
     ASSERT_RC(ZOIB_OK, load(&pkg));
     struct zoib_hooks h = hooked();
-    stock_code[CALL_SITE / 4] = zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE + 2);
+    stock_code[CALL_SITE / 4] = zoib_branch(Branch::Call, CALL_SITE, CALLEE + 2);
     fake_resident.syncs = 0;
     ASSERT_RC(ZOIB_EGUARD, zoib_hooks_apply_locked(&h, fake_sync));
-    ASSERT_EQ(zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE + 2), stock_code[CALL_SITE / 4]);
+    ASSERT_EQ(zoib_branch(Branch::Call, CALL_SITE, CALLEE + 2), stock_code[CALL_SITE / 4]);
     ASSERT_EQ(0u, fake_resident.syncs);
     PASS();
 }
@@ -635,7 +635,7 @@ TEST jump_and_pointer_share_one_guard_and_only_code_is_synced(void)
     ASSERT_EQ(FW_CALLBACK_ORIG + 2u, slot);
     slot = FW_CALLBACK_ORIG;
     ASSERT_RC(ZOIB_OK, zoib_hooks_apply_locked(&h, fake_sync));
-    ASSERT_EQ(zoib_branch(ZOIB_JUMP, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
+    ASSERT_EQ(zoib_branch(Branch::Jump, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
     ASSERT_EQ(BASE + HANDLER + 2u, slot);
     ASSERT_EQ(1u, fake_resident.syncs);
     ASSERT_EQ(CALL_SITE, fake_resident.synced[0]);
@@ -718,7 +718,7 @@ TEST entry_hook_jumps_through_a_checked_trampoline(void)
     site[1] = ZPK_ENTRY_OLD1;
     site[2] = ENTRY_GUARD;
     ASSERT_RC(ZOIB_OK, zoib_hooks_apply_locked(&h, fake_sync));
-    ASSERT_EQ(zoib_branch(ZOIB_JUMP, ENTRY_SITE, BASE + HANDLER), site[0]);
+    ASSERT_EQ(zoib_branch(Branch::Jump, ENTRY_SITE, BASE + HANDLER), site[0]);
     ASSERT_EQ(ZPK_ENTRY_OLD1, site[1]);
     PASS();
 }
@@ -879,7 +879,7 @@ static void setup_bind(void *udata)
     memset(imports, 0, sizeof imports);
     build(&pkg, &consumer);
     assert(load(&pkg) == ZOIB_OK);
-    stock_code[CALL_SITE / 4] = zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE);
+    stock_code[CALL_SITE / 4] = zoib_branch(Branch::Call, CALL_SITE, CALLEE);
 }
 
 TEST bind_fills_imports_runs_init_then_patches_and_publishes(void)
@@ -887,7 +887,7 @@ TEST bind_fills_imports_runs_init_then_patches_and_publishes(void)
     fake_resident_provide("FOO", 1, 1, foo_table);
     CHECK_CALL(bound(ZOIB_OK, 1));
     ASSERT_EQ((void *)foo_table, imports[0]);
-    ASSERT_EQ(zoib_branch(ZOIB_CALL, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
+    ASSERT_EQ(zoib_branch(Branch::Call, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
     PASS();
 }
 
@@ -963,7 +963,7 @@ TEST conditional_commit_is_after_the_last_refusal(void)
         ASSERT_EQ(i + 1, commits);
         ASSERT_EQ(7u, fake_resident.published);
         ASSERT_EQ(0u, fake_resident.masks);
-        ASSERT_EQ(i ? zoib_branch(ZOIB_JUMP, CALL_SITE, BASE + HANDLER) : 1u, stock_code[CALL_SITE / 4]);
+        ASSERT_EQ(i ? zoib_branch(Branch::Jump, CALL_SITE, BASE + HANDLER) : 1u, stock_code[CALL_SITE / 4]);
         ASSERT_EQ(3u, stock_code[ENTRY_SITE / 4]);
     }
     PASS();
@@ -973,7 +973,7 @@ static unsigned registrations;
 static zoib_result register_service()
 {
     assert(fake_resident.masks == 1 && !fake_resident.published);
-    assert(stock_code[CALL_SITE / 4] == zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE));
+    assert(stock_code[CALL_SITE / 4] == zoib_branch(Branch::Call, CALL_SITE, CALLEE));
     ++registrations;
     return init_result;
 }
@@ -1007,7 +1007,7 @@ TEST guarded_service_registration_is_atomic(void)
     ASSERT_EQ(0u, fake_resident.published);
     ASSERT_RC(ZOIB_EBUSY, zoib_defer(register_service));
 
-    const unsigned stock = zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE);
+    const unsigned stock = zoib_branch(Branch::Call, CALL_SITE, CALLEE);
     stock_code[CALL_SITE / 4] = stock;
     init_result = ZOIB_EBUSY;
     ASSERT_RC(ZOIB_EBUSY, zoib_bind(&publication, &c, imports, defer_service, &h, nullptr));
@@ -1019,7 +1019,7 @@ TEST guarded_service_registration_is_atomic(void)
     init_result = ZOIB_OK;
     ASSERT_RC(ZOIB_OK, zoib_bind(&publication, &c, imports, defer_service, &h, nullptr));
     ASSERT_EQ(2u, registrations);
-    ASSERT_EQ(zoib_branch(ZOIB_CALL, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
+    ASSERT_EQ(zoib_branch(Branch::Call, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
     ASSERT_EQ(7u, fake_resident.published);
     ASSERT_EQ(0u, fake_resident.masks);
     PASS();
@@ -1032,7 +1032,7 @@ TEST init_refusal_keeps_its_result_or_is_invalid(void)
     CHECK_CALL(bound(ZOIB_EBUSY, 1));
     init_result = (zoib_result)(ZOIB_RESULT_LAST + 1);
     CHECK_CALL(bound(ZOIB_EINVAL, 2));
-    ASSERT_EQ(zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE), stock_code[CALL_SITE / 4]);
+    ASSERT_EQ(zoib_branch(Branch::Call, CALL_SITE, CALLEE), stock_code[CALL_SITE / 4]);
     PASS();
 }
 

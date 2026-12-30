@@ -44,8 +44,8 @@ struct zoib_hook {
     bool matches() const;
 };
 
-enum zoib_branch { ZOIB_JUMP = 0xe200, ZOIB_CALL = 0xe300 };
-uint32_t zoib_branch(enum zoib_branch op, uint32_t address, uint32_t target);
+enum class Branch : unsigned { Jump = 0xe200, Call = 0xe300 };
+uint32_t zoib_branch(Branch op, uint32_t address, uint32_t target);
 zoib_result zoib_hooks_check(const zoib_hooks *hooks);
 /* Caller holds the IRQ mask through publication. No refusal is possible
  * after the first commit predicate or store. */

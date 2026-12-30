@@ -2,17 +2,17 @@
 
 #include "load.h"
 
-uint32_t zoib_branch(enum zoib_branch op, uint32_t address, uint32_t target)
+uint32_t zoib_branch(Branch op, uint32_t address, uint32_t target)
 {
     /* Signed 24-bit displacement in halfwords. Use the actual direction
      * so an address-space wrap cannot masquerade as a short jump. */
     uint32_t d = target - address;
-    if ((op != ZOIB_JUMP && op != ZOIB_CALL) || (address & 3) || (target & 1) ||
+    if ((op != Branch::Jump && op != Branch::Call) || (address & 3) || (target & 1) ||
         (target >= address ? d >= (1u << 24) : d < -(1u << 24))) {
         return 0;
     }
 
-    return (d << 15) | op | ((d >> 17) & 0xff);
+    return (d << 15) | (uint32_t)op | ((d >> 17) & 0xff);
 }
 
 zoib_hook::zoib_hook(const zoib_hooks &hooks, unsigned index)
@@ -38,15 +38,15 @@ zoib_hook::zoib_hook(const zoib_hooks &hooks, unsigned index)
         replacement = target;
     } else if (tag.value == ZPK_NO_TRAMP) {
         uint32_t callee = expected[0];
-        expected[0] = callee >= ZPK_CODE_START && callee < ZPK_CODE_END ? zoib_branch(ZOIB_CALL, address, callee) : 0;
-        replacement = zoib_branch(ZOIB_CALL, address, target);
+        expected[0] = callee >= ZPK_CODE_START && callee < ZPK_CODE_END ? zoib_branch(Branch::Call, address, callee) : 0;
+        replacement = zoib_branch(Branch::Call, address, target);
     } else {
         if (tag.entry()) {
             expected[2] = expected[0];
             expected[0] = ZPK_ENTRY_OLD0;
             expected[1] = ZPK_ENTRY_OLD1;
         }
-        replacement = zoib_branch(ZOIB_JUMP, address, target);
+        replacement = zoib_branch(Branch::Jump, address, target);
     }
 }
 

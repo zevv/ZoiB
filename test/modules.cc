@@ -8,11 +8,11 @@
 #include "module.h"
 
 /* FIDs and jacks, as in the module sources. */
-enum { REPITCH = 2, TRANSPORT = 3, SYNC_LFO = 4, IQ = 15, SYNC_GATE = 16 };
-enum { REPITCH_IN, REPITCH_SHIFT, REPITCH_OUT };
-enum { TRANSPORT_TEMPO, TRANSPORT_RUN, TRANSPORT_RESET };
-enum { SYNC_LFO_OUT };
-enum { IQ_IN, IQ_I, IQ_Q };
+enum class Module { Repitch = 2, Transport = 3, SyncLfo = 4, Iq = 15, SyncGate = 16 };
+enum class RepitchJack { In, Shift, Out };
+enum class TransportJack { Tempo, Run, Reset };
+enum class SyncLfoJack { Out };
+enum class IqJack { In, I, Q };
 
 static zinst_t *pitch, *transport, *lfo, *gate;
 
@@ -33,14 +33,14 @@ static void teardown(void *udata)
 
 /* Repitch: one second of input, measured over its last half. */
 
-enum { AMPLITUDE = 1 << 30 };
+constexpr int AMPLITUDE = 1 << 30;
 static int32_t in[SECOND], out[SECOND];
 
 static enum greatest_test_res shift(int32_t cv)
 {
-    ASSERT_RC(ZOIB_OK, zhost_create(REPITCH, nullptr, 0, &pitch));
-    ASSERT_RC(ZOIB_OK, zhost_write_cv(pitch, REPITCH_SHIFT, cv));
-    CHECK_CALL(process(pitch, SECOND, {{ REPITCH_IN, in }}, {{ REPITCH_OUT, out }}));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::Repitch, nullptr, 0, &pitch));
+    ASSERT_RC(ZOIB_OK, zhost_write_cv(pitch, (int)RepitchJack::Shift, cv));
+    CHECK_CALL(process(pitch, SECOND, {{ (int)RepitchJack::In, in }}, {{ (int)RepitchJack::Out, out }}));
     PASS();
 }
 
@@ -96,7 +96,7 @@ static enum greatest_test_res run(unsigned blocks, int32_t *cv)
         ASSERT_RC(ZOIB_OK, zhost_time_begin_block());
         if (transport) ASSERT_RC(ZOIB_OK, zhost_process(transport));
         ASSERT_RC(ZOIB_OK, zhost_process(lfo));
-        ASSERT_RC(ZOIB_OK, zhost_read_cv(lfo, SYNC_LFO_OUT, &cv[b]));
+        ASSERT_RC(ZOIB_OK, zhost_read_cv(lfo, (int)SyncLfoJack::Out, &cv[b]));
         ASSERT(cv[b] >= 0);
     }
     PASS();
@@ -104,15 +104,15 @@ static enum greatest_test_res run(unsigned blocks, int32_t *cv)
 
 static enum greatest_test_res create_timeline(void)
 {
-    ASSERT_RC(ZOIB_OK, zhost_create(TRANSPORT, nullptr, 0, &transport));
-    ASSERT_RC(ZOIB_OK, zhost_create(SYNC_LFO, nullptr, 0, &lfo));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::Transport, nullptr, 0, &transport));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::SyncLfo, nullptr, 0, &lfo));
     PASS();
 }
 
 TEST sync_lfo_without_transport_is_zero(void)
 {
     int32_t cv[100];
-    ASSERT_RC(ZOIB_OK, zhost_create(SYNC_LFO, nullptr, 0, &lfo));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::SyncLfo, nullptr, 0, &lfo));
     CHECK_CALL(run(100, cv));
     for (unsigned b = 0; b < 100; ++b) ASSERT_EQ_FMT(0, cv[b], "%" PRId32);
     PASS();
@@ -142,7 +142,7 @@ TEST stopped_transport_holds_the_wave(void)
     int32_t cv[100];
     CHECK_CALL(create_timeline());
     CHECK_CALL(run(100, cv));
-    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, TRANSPORT_RUN, 0));
+    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, (int)TransportJack::Run, 0));
     CHECK_CALL(run(100, cv));
     for (unsigned b = 2; b < 100; ++b) ASSERT_EQ_FMT(cv[1], cv[b], "%" PRId32);
     ASSERT(cv[1] > 0);
@@ -155,7 +155,7 @@ TEST reset_returns_the_wave_to_zero(void)
     CHECK_CALL(create_timeline());
     CHECK_CALL(run(300, cv));
     ASSERT(cv[299] > 0x10000000);
-    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, TRANSPORT_RESET, 0x7fffffff));
+    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, (int)TransportJack::Reset, 0x7fffffff));
     CHECK_CALL(run(3, cv));
     ASSERT_LT(cv[2], cv[0]);
     ASSERT_LT(cv[2], 0x01000000);
@@ -164,8 +164,8 @@ TEST reset_returns_the_wave_to_zero(void)
 
 /* Sync Gate. Run the readers on opposite sides of the Transport callback.
  * Check all three outputs on every block, including pulse width. */
-enum { QUARTER, BAR, WHOLE, HALF, EIGHTH, SIXTEENTH, THIRTY_SECOND, IMMEDIATE };
-enum { HIGH = 0x40000000, ON = 1, BEGIN_GATE = 3, END_GATE = 4 };
+enum class TestNote { Quarter, Bar, Whole, Half, Eighth, Sixteenth, ThirtySecond, Immediate };
+constexpr int HIGH = 0x40000000, ON = 1, BEGIN_GATE = 3, END_GATE = 4;
 
 static greatest_test_res blocks(unsigned n, int32_t request, unsigned expected, bool pulse = false)
 {
@@ -187,20 +187,20 @@ static greatest_test_res blocks(unsigned n, int32_t request, unsigned expected, 
 }
 
 /* 300 BPM: 150 blocks per quarter. Prime through position zero. */
-static greatest_test_res timeline(int grid, int duration, int count_index, bool seven = false)
+static greatest_test_res timeline(TestNote grid, TestNote duration, int count_index, bool seven = false)
 {
     int meter[] = {seven ? 6 : 3, seven ? 2 : 1, 5};
-    int wave[] = {grid == IMMEDIATE ? QUARTER : grid, 0, 0, 3, 5};
-    int opts[] = {5, grid, duration, count_index};
-    ASSERT_RC(ZOIB_OK, zhost_create(TRANSPORT, meter, 3, &transport));
-    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, TRANSPORT_TEMPO, 65535));
-    ASSERT_RC(ZOIB_OK, zhost_create(SYNC_LFO, wave, 5, &lfo));
-    ASSERT_RC(ZOIB_OK, zhost_create(SYNC_GATE, opts, 4, &gate));
+    int wave[] = {(int)(grid == TestNote::Immediate ? TestNote::Quarter : grid), 0, 0, 3, 5};
+    int opts[] = {5, (int)grid, (int)duration, count_index};
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::Transport, meter, 3, &transport));
+    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, (int)TransportJack::Tempo, 65535));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::SyncLfo, wave, 5, &lfo));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::SyncGate, opts, 4, &gate));
     CHECK_CALL(blocks(2, 0, 0));
     PASS();
 }
 
-TEST gate_tracks_lfo(int note, unsigned ticks)
+TEST gate_tracks_lfo(TestNote note, unsigned ticks)
 {
     CHECK_CALL(timeline(note, note, 1, true));
     /* Four successive boundaries, including fractional-block periods. */
@@ -218,7 +218,7 @@ TEST gate_tracks_lfo(int note, unsigned ticks)
 
 TEST level_samples_only_at_boundaries(void)
 {
-    CHECK_CALL(timeline(QUARTER, QUARTER, 0));
+    CHECK_CALL(timeline(TestNote::Quarter, TestNote::Quarter, 0));
     CHECK_CALL(blocks(148, HIGH, 0));
     CHECK_CALL(blocks(1, 0, 0));
     CHECK_CALL(blocks(1, HIGH - 1, 0, true));
@@ -231,7 +231,7 @@ TEST level_samples_only_at_boundaries(void)
 
 TEST second_edge_cancels_only_while_armed(void)
 {
-    CHECK_CALL(timeline(QUARTER, EIGHTH, 1));
+    CHECK_CALL(timeline(TestNote::Quarter, TestNote::Eighth, 1));
     CHECK_CALL(blocks(1, HIGH, 0));
     CHECK_CALL(blocks(148, 0, 0));
     CHECK_CALL(blocks(1, HIGH, 0, true)); /* cancel on the boundary */
@@ -247,7 +247,7 @@ TEST second_edge_cancels_only_while_armed(void)
 
 TEST bar_from_beat_four_lasts_four_quarters(void)
 {
-    CHECK_CALL(timeline(QUARTER, BAR, 1));
+    CHECK_CALL(timeline(TestNote::Quarter, TestNote::Bar, 1));
     for (int beat = 1; beat <= 7; ++beat) {
         CHECK_CALL(blocks(149, 0, beat > 3 ? ON : 0));
         unsigned expected = beat < 3 ? 0 : beat == 3 ? BEGIN_GATE : beat == 7 ? END_GATE : ON;
@@ -258,7 +258,7 @@ TEST bar_from_beat_four_lasts_four_quarters(void)
 
 TEST bar_gate_follows_meter_change(void)
 {
-    CHECK_CALL(timeline(BAR, BAR, 2));
+    CHECK_CALL(timeline(TestNote::Bar, TestNote::Bar, 2));
     CHECK_CALL(blocks(599, 0, 0));
     CHECK_CALL(blocks(1, HIGH, BEGIN_GATE, true));
     transport->opt[0] = 6;
@@ -272,10 +272,10 @@ TEST bar_gate_follows_meter_change(void)
 
 TEST immediate_gate_uses_position_not_block_count(void)
 {
-    CHECK_CALL(timeline(IMMEDIATE, EIGHTH, 1));
+    CHECK_CALL(timeline(TestNote::Immediate, TestNote::Eighth, 1));
     CHECK_CALL(blocks(1, HIGH, BEGIN_GATE));
     CHECK_CALL(blocks(24, 0, ON));
-    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, TRANSPORT_TEMPO, 0));
+    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, (int)TransportJack::Tempo, 0));
     /* One published 300 BPM step remains, then 50 * 300 ticks at 20 BPM. */
     CHECK_CALL(blocks(750, 0, ON));
     CHECK_CALL(blocks(1, 0, END_GATE));
@@ -284,9 +284,9 @@ TEST immediate_gate_uses_position_not_block_count(void)
 
 TEST stop_ends_the_gate(void)
 {
-    CHECK_CALL(timeline(IMMEDIATE, QUARTER, 1));
+    CHECK_CALL(timeline(TestNote::Immediate, TestNote::Quarter, 1));
     CHECK_CALL(blocks(1, HIGH, BEGIN_GATE));
-    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, TRANSPORT_RUN, 0));
+    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, (int)TransportJack::Run, 0));
     CHECK_CALL(blocks(1, HIGH, ON));
     CHECK_CALL(blocks(1, HIGH, END_GATE));
     CHECK_CALL(blocks(1, HIGH, 0));
@@ -296,14 +296,14 @@ TEST stop_ends_the_gate(void)
 /* Start at zero, so that the elapsed position cannot reach the length. */
 TEST reset_ends_the_gate(void)
 {
-    CHECK_CALL(timeline(QUARTER, QUARTER, 1));
+    CHECK_CALL(timeline(TestNote::Quarter, TestNote::Quarter, 1));
     CHECK_CALL(blocks(1, HIGH, 0));
-    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, TRANSPORT_RESET, HIGH));
+    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, (int)TransportJack::Reset, HIGH));
     CHECK_CALL(blocks(1, 0, 0));
     CHECK_CALL(blocks(1, 0, BEGIN_GATE, true));
-    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, TRANSPORT_RESET, 0));
+    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, (int)TransportJack::Reset, 0));
     CHECK_CALL(blocks(10, 0, ON));
-    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, TRANSPORT_RESET, HIGH));
+    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, (int)TransportJack::Reset, HIGH));
     CHECK_CALL(blocks(1, 0, ON));
     CHECK_CALL(blocks(1, 0, END_GATE, true));
     CHECK_CALL(blocks(1, 0, 0));
@@ -312,7 +312,7 @@ TEST reset_ends_the_gate(void)
 
 TEST lost_time_ends_the_gate(void)
 {
-    CHECK_CALL(timeline(IMMEDIATE, QUARTER, 1));
+    CHECK_CALL(timeline(TestNote::Immediate, TestNote::Quarter, 1));
     CHECK_CALL(blocks(1, HIGH, BEGIN_GATE));
     zhost_destroy(transport);
     transport = nullptr;
@@ -324,7 +324,7 @@ TEST lost_time_ends_the_gate(void)
 /* A block that the gate misses is no event; the end follows the position. */
 TEST skipped_block_keeps_the_gate(void)
 {
-    CHECK_CALL(timeline(IMMEDIATE, EIGHTH, 1));
+    CHECK_CALL(timeline(TestNote::Immediate, TestNote::Eighth, 1));
     CHECK_CALL(blocks(1, HIGH, BEGIN_GATE));
     ASSERT_RC(ZOIB_OK, zhost_time_begin_block());
     ASSERT_RC(ZOIB_OK, zhost_process(transport));
@@ -336,7 +336,7 @@ TEST skipped_block_keeps_the_gate(void)
 
 TEST option_edit_discards_armed_request(void)
 {
-    CHECK_CALL(timeline(QUARTER, EIGHTH, 1));
+    CHECK_CALL(timeline(TestNote::Quarter, TestNote::Eighth, 1));
     CHECK_CALL(blocks(1, HIGH, 0));
     gate->opt[3] = 2;
     CHECK_CALL(blocks(148, 0, 0));
@@ -346,10 +346,10 @@ TEST option_edit_discards_armed_request(void)
 
 TEST reset_starts_armed_request_at_zero(void)
 {
-    CHECK_CALL(timeline(QUARTER, EIGHTH, 1));
+    CHECK_CALL(timeline(TestNote::Quarter, TestNote::Eighth, 1));
     CHECK_CALL(blocks(10, 0, 0));
     CHECK_CALL(blocks(1, HIGH, 0));
-    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, TRANSPORT_RESET, HIGH));
+    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, (int)TransportJack::Reset, HIGH));
     CHECK_CALL(blocks(1, 0, 0));
     CHECK_CALL(blocks(1, 0, BEGIN_GATE, true));
     CHECK_CALL(blocks(74, 0, ON));
@@ -360,13 +360,13 @@ TEST reset_starts_armed_request_at_zero(void)
 /* Arm while stopped, reset, then start: the gate starts at zero. */
 TEST armed_request_waits_for_the_start(void)
 {
-    CHECK_CALL(timeline(QUARTER, EIGHTH, 1));
-    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, TRANSPORT_RUN, 0));
+    CHECK_CALL(timeline(TestNote::Quarter, TestNote::Eighth, 1));
+    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, (int)TransportJack::Run, 0));
     CHECK_CALL(blocks(2, 0, 0));
     CHECK_CALL(blocks(1, HIGH, 0));
-    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, TRANSPORT_RESET, HIGH));
+    ASSERT_RC(ZOIB_OK, zhost_write_cv(transport, (int)TransportJack::Reset, HIGH));
     CHECK_CALL(blocks(200, 0, 0));
-    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, TRANSPORT_RUN, 65535));
+    ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, (int)TransportJack::Run, 65535));
     CHECK_CALL(blocks(1, 0, 0));
     CHECK_CALL(blocks(1, 0, BEGIN_GATE, true));
     CHECK_CALL(blocks(74, 0, ON));
@@ -378,7 +378,7 @@ TEST armed_request_waits_for_the_start(void)
  * the full-scale one. The impulse sits on the last sample of a block: Q
  * must carry it across. Each is computed once and only read by the tests. */
 
-enum { IMPULSE = 32768, START = ZOIA_BLOCK - 1, FREQS = 400 };
+constexpr int IMPULSE = 32768, START = ZOIA_BLOCK - 1, FREQS = 400;
 static const int32_t levels[2] = { INT32_MIN, 1 << 21 };
 static const char *const level_names[2] = { "full", "minus60db" };
 static int32_t i[2][IMPULSE], q[2][IMPULSE];
@@ -396,9 +396,9 @@ static enum greatest_test_res impulse(unsigned k)
     zinst_t *iq;
     memset(x, 0, sizeof x);
     x[START] = levels[k];
-    ASSERT_RC(ZOIB_OK, zhost_create(IQ, nullptr, 0, &iq));
-    enum greatest_test_res res = process(iq, IMPULSE, {{ IQ_IN, x }},
-                                         {{ IQ_I, i[k] }, { IQ_Q, q[k] }});
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::Iq, nullptr, 0, &iq));
+    enum greatest_test_res res = process(iq, IMPULSE, {{ (int)IqJack::In, x }},
+                                         {{ (int)IqJack::I, i[k] }, { (int)IqJack::Q, q[k] }});
     zhost_destroy(iq);
     return res;
 }
@@ -508,13 +508,13 @@ SUITE(sync_gate)
 {
     SET_SETUP(setup, nullptr);
     SET_TEARDOWN(teardown, nullptr);
-    RUN_TESTp(gate_tracks_lfo, QUARTER, 45000);
-    RUN_TESTp(gate_tracks_lfo, BAR, 157500);
-    RUN_TESTp(gate_tracks_lfo, WHOLE, 180000);
-    RUN_TESTp(gate_tracks_lfo, HALF, 90000);
-    RUN_TESTp(gate_tracks_lfo, EIGHTH, 22500);
-    RUN_TESTp(gate_tracks_lfo, SIXTEENTH, 11250);
-    RUN_TESTp(gate_tracks_lfo, THIRTY_SECOND, 5625);
+    RUN_TESTp(gate_tracks_lfo, TestNote::Quarter, 45000);
+    RUN_TESTp(gate_tracks_lfo, TestNote::Bar, 157500);
+    RUN_TESTp(gate_tracks_lfo, TestNote::Whole, 180000);
+    RUN_TESTp(gate_tracks_lfo, TestNote::Half, 90000);
+    RUN_TESTp(gate_tracks_lfo, TestNote::Eighth, 22500);
+    RUN_TESTp(gate_tracks_lfo, TestNote::Sixteenth, 11250);
+    RUN_TESTp(gate_tracks_lfo, TestNote::ThirtySecond, 5625);
     RUN_TEST(level_samples_only_at_boundaries);
     RUN_TEST(second_edge_cancels_only_while_armed);
     RUN_TEST(bar_from_beat_four_lasts_four_quarters);

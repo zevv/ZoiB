@@ -695,7 +695,7 @@ zoib_result patch_replace(word *image, word words, int *pending)
 static int keep_screen(const struct zpatch_edit *change)
 {
     if (fw_screen_turn == fw_jack_turn) {
-        return change->op == ZPATCH_INSERT || change->op == ZPATCH_CONNECT;
+        return change->op == PatchOperation::Insert || change->op == PatchOperation::Connect;
     }
     return fw_screen_turn == fw_patch_list_turn || fw_screen_turn == fw_page_list_turn;
 }

@@ -7,7 +7,7 @@
 #include "zoia.h"
 #include "zpackage.h"
 
-ZOIB_QUALITY(ZOIB_BAD);
+ZOIB_QUALITY(Quality::Bad);
 
 #define SLOTS 64
 

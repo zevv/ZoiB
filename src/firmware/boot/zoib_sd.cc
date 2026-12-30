@@ -20,13 +20,11 @@
  * short-name entry search is local: no async UI jobs, handles, cached
  * directory sectors, current-directory changes or FAT writes.
  */
-enum {
-    SECTOR = 512,
-    ENTRY = 32,
-    SD_READY = 4,
-    FAT_EOC = 0x0ffffff8,
-    DIR_SECTORS = 256  /* Per directory: at most 4096 short-name slots. */
-};
+constexpr int SECTOR = 512;
+constexpr int ENTRY = 32;
+constexpr int SD_READY = 4;
+constexpr int FAT_EOC = 0x0ffffff8;
+constexpr int DIR_SECTORS = 256; /* Per directory: at most 4096 short-name slots. */
 
 #if defined(ZOIB_SD_MONITOR) && defined(ZOIB_SD_TEST)
 /* Native tests substitute only the stock mount/ABI and verified DMA boundary. */
@@ -387,7 +385,8 @@ static zoib_result scan_directory(const struct fw_volume *v, unsigned *scratch, 
 
     *tail = last;
 
-    enum { LFN_NONE, LFN_SINGLE, LFN_REJECT } lfn = LFN_NONE;
+    enum class Lfn { None, Single, Reject };
+    Lfn lfn = Lfn::None;
 
     unsigned char slot[ENTRY];
     unsigned count = 0;
@@ -418,17 +417,17 @@ static zoib_result scan_directory(const struct fw_volume *v, unsigned *scratch, 
                         for (unsigned i = 0; i < ENTRY; ++i)
                             slot[i] = p[i];
 
-                        lfn = LFN_SINGLE;
+                        lfn = Lfn::Single;
                     } else {
-                        lfn = LFN_REJECT;
+                        lfn = Lfn::Reject;
                     }
 
                     continue;
                 }
 
-                const unsigned pending = lfn;
+                const Lfn pending = lfn;
 
-                lfn = LFN_NONE;
+                lfn = Lfn::None;
                 if (p[0] == 0xe5 || (attr & 0x08)) {
                     continue; /* deleted or volume label */
                 }
@@ -447,17 +446,17 @@ static zoib_result scan_directory(const struct fw_volume *v, unsigned *scratch, 
                         return ZOIB_EEXIST;
                     }
                     if ((attr & 0x10) && !(attr & ~0x31u) &&
-                        (pending == LFN_NONE ||
-                         (pending == LFN_SINGLE && case_lfn_matches(slot, p, 4)))) {
+                        (pending == Lfn::None ||
+                         (pending == Lfn::Single && case_lfn_matches(slot, p, 4)))) {
                         *dir = entry_cluster(p);
                         count = 1;
                     }
-                } else if (pending != LFN_REJECT && !(attr & ~0x21u) && p[8] == 'Z' &&
+                } else if (pending != Lfn::Reject && !(attr & ~0x21u) && p[8] == 'Z' &&
                            p[9] == 'P' && p[10] == 'K') {
                     struct zoib_sd_file file;
                     const unsigned stem = short_basename(p, &file.name);
 
-                    if (!stem || (pending == LFN_SINGLE && !case_lfn_matches(slot, p, stem))) {
+                    if (!stem || (pending == Lfn::Single && !case_lfn_matches(slot, p, stem))) {
                         continue;
                     }
                     if (count == ~0u) {

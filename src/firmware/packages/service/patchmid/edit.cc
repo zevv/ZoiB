@@ -528,7 +528,7 @@ zoib_result patch_drain(int *pending)
     }
     if (fw_graph_busy()) {
         *pending = 1;
-    } else if (draining.op == ZPATCH_DELETE) {
+    } else if (draining.op == PatchOperation::Delete) {
         if (fw_find_module(draining.first.page, draining.first.key)) {
             return ZOIB_EEDIT;
         }
@@ -547,18 +547,18 @@ zoib_result patch_mutate(const struct zpatch_edit *e, int *pending)
         return ZOIB_EINVAL;
     }
 
-    int wire_edit = e->op == ZPATCH_CONNECT || e->op == ZPATCH_DISCONNECT;
+    int wire_edit = e->op == PatchOperation::Connect || e->op == PatchOperation::Disconnect;
 
-    if ((unsigned)e->op > ZPATCH_DISCONNECT ||
+    if (e->op > PatchOperation::Disconnect ||
         (!wire_edit && (e->first.jack || e->second.jack)) ||
-        (!wire_edit && e->op != ZPATCH_MOVE && (e->second.page || e->second.key)) ||
-        (e->op != ZPATCH_INSERT && e->code) ||
-        (e->op != ZPATCH_INSERT && e->op != ZPATCH_CONFIGURE && (e->mask || e->color))) {
+        (!wire_edit && e->op != PatchOperation::Move && (e->second.page || e->second.key)) ||
+        (e->op != PatchOperation::Insert && e->code) ||
+        (e->op != PatchOperation::Insert && e->op != PatchOperation::Configure && (e->mask || e->color))) {
         return ZOIB_ENOTSUP;
     }
 
     if (e->code >= ZPATCH_TYPE_LIMIT || e->color > 15 || e->strength > 11200 ||
-        (e->op != ZPATCH_CONNECT && e->strength)) {
+        (e->op != PatchOperation::Connect && e->strength)) {
         return ZOIB_EINVAL;
     }
 
@@ -583,7 +583,7 @@ zoib_result patch_mutate(const struct zpatch_edit *e, int *pending)
 
         auto *wire = (cable *)fw_find_wire(a, b);
 
-        if (e->op == ZPATCH_CONNECT) {
+        if (e->op == PatchOperation::Connect) {
             if (wire) {
                 return ZOIB_EEXIST;
             }
@@ -624,27 +624,27 @@ zoib_result patch_mutate(const struct zpatch_edit *e, int *pending)
 
     zinst_t *m = fw_find_module(e->first.page, e->first.key);
 
-    if (e->op != ZPATCH_INSERT && !m) {
+    if (e->op != PatchOperation::Insert && !m) {
         return ZOIB_ENOENT;
     }
 
     switch (e->op) {
-    case ZPATCH_INSERT:
+    case PatchOperation::Insert:
         r = m ? ZOIB_EPLACEMENT : configure(e, 0, words);
         break;
-    case ZPATCH_MOVE:
+    case PatchOperation::Move:
         if (!fits(m, e->second, width(m))) {
             return ZOIB_EPLACEMENT;
         }
 
         fw_move_module(m, e->second.key, e->second.page);
         break;
-    case ZPATCH_DELETE:
+    case PatchOperation::Delete:
         draining = *e;
         fw_remove_module(m);
         *pending = 1;
         return ZOIB_OK;
-    case ZPATCH_CONFIGURE:
+    case PatchOperation::Configure:
         if (e->color && !e->mask) {
             m->color = e->color;
         } else {

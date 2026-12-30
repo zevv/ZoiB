@@ -17,34 +17,34 @@ static int fid(struct invocation *cmd, int index)
     return number(cmd->argv[index], 0, INT_MAX, &cmd->args<live_args>()->fid);
 }
 
-enum { BACKEND, NAME, OPTION, KNOB };
+enum class LiveOption { Backend, Name, Option, Knob };
 static int parse(struct invocation *, const struct option *, const char *);
 
 static const struct option options[] = {
-    [BACKEND] = { .name = "--backend", .arg = "<name>", .summary = "Audio backend", .fallback = "jack",
+    [(int)LiveOption::Backend] = { .name = "--backend", .arg = "<name>", .summary = "Audio backend", .fallback = "jack",
       .alias = "-b", .parse = parse },
-    [NAME] = { .name = "--name", .arg = "<name>", .summary = "Audio client name",
+    [(int)LiveOption::Name] = { .name = "--name", .arg = "<name>", .summary = "Audio client name",
       .alias = "-n", .parse = parse },
-    [OPTION] = { .name = "--option", .arg = "<index>=<n>", .summary = "Module option",
+    [(int)LiveOption::Option] = { .name = "--option", .arg = "<index>=<n>", .summary = "Module option",
       .alias = "-o", .repeat = 1, .parse = parse },
-    [KNOB] = { .name = "--knob", .arg = "<index>=<n>", .summary = "Initial knob value, 0..65535",
+    [(int)LiveOption::Knob] = { .name = "--knob", .arg = "<index>=<n>", .summary = "Initial knob value, 0..65535",
       .alias = "-k", .repeat = 1, .parse = parse },
-    [KNOB + 1] = {0}
+    [(int)LiveOption::Knob + 1] = {0}
 };
 
 static int parse(struct invocation *cmd, const struct option *o, const char *value)
 {
     auto *live = cmd->args<live_args>();
-    if (o == &options[BACKEND]) {
+    if (o == &options[(int)LiveOption::Backend]) {
         live->backend = live_backend(value);
         return live->backend != nullptr;
     }
-    if (o == &options[NAME]) {
+    if (o == &options[(int)LiveOption::Name]) {
         live->name = value;
         return 1;
     }
     live->settings = (struct live_setting *)(cmd->local.get() + sizeof(live_args));
-    if (!live_setting(value, o == &options[KNOB], &live->settings[live->count])) return 0;
+    if (!live_setting(value, o == &options[(int)LiveOption::Knob], &live->settings[live->count])) return 0;
     ++live->count;
     return 1;
 }
@@ -75,7 +75,7 @@ static const struct command children[] = {
 extern const struct command cmd_live = {
     .name = "live",
     .summary = "native DSP modules",
-    .audience = DEVELOPER,
+    .audience = Audience::Developer,
     .children = children,
     .size = sizeof(live_args),
     .per_token = sizeof(struct live_setting),

@@ -16,10 +16,10 @@ static const struct image saved = {
 };
 static struct image graph;
 
-zoib_result patch_snapshot(zoib_patch *patch, enum op op, struct reply *r)
+zoib_result patch_snapshot(zoib_patch *patch, PatchOp op, struct reply *r)
 {
     (void)patch;
-    assert(op == GRAPH);
+    assert(op == PatchOp::Graph);
     *r = {(const uint8_t *)&graph, sizeof graph};
     return ZOIB_OK;
 }

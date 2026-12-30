@@ -12,7 +12,7 @@
 #error ZNA requires little-endian serialization
 #endif
 ZOIB_ASSERT(sizeof(struct nam_file) == NAM_FILE_SIZE, zna_layout);
-enum { SEG = 12000, CAL = 256 + 9*SEG + 6400, TEST = 16384, N = CAL + TEST };
+constexpr int SEG = 12000, CAL = 256 + 9*SEG + 6400, TEST = 16384, N = CAL + TEST;
 typedef double vec[3];
 struct signals { double x[N]; vec h[N], a[N], skip[N]; };
 
@@ -244,10 +244,10 @@ static zoib_result plug(const struct zoib_blob *src, const double *values, void 
     struct nam_info info;
     zoib_result rc = nam_compile(src, out, NAM_FILE_SIZE, size, &info);
     if (rc == ZOIB_OK)
-        asset_line(log, ASSET_SUMMARY, "A2-Lite 48 kHz, probe SNR %.1f dB, %u internal clips",
+        asset_line(log, AssetLine::Summary, "A2-Lite 48 kHz, probe SNR %.1f dB, %u internal clips",
                    info.snr, info.clips);
     else if (info.detail)
-        asset_line(log, ASSET_ERROR, "%s", info.detail);
+        asset_line(log, AssetLine::Error, "%s", info.detail);
     return rc;
 }
 

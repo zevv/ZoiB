@@ -61,6 +61,6 @@ extern const struct command cmd_patch = {
     .notes = "Offline: zoib help patch commands",
     .children = children,
     .topic = topic,
-    .service = LIVE_PATCH,
+    .service = Service::LivePatch,
     .connected = edit,
 };

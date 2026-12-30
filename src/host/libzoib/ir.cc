@@ -359,13 +359,13 @@ static zoib_result plug(const struct zoib_blob *src, const double *values, void 
     zoib_result rc = ir_cook(src, out, IR_FILE_LIMIT, size, &info);
     if (rc != ZOIB_OK) return rc;
     if (info.knee)
-        asset_line(log, ASSET_SUMMARY,
+        asset_line(log, AssetLine::Summary,
                    "%.2f s 48 kHz, gain %+.1f dB, from %u Hz %u ch %.2f s, floor %.0f dB at %.2f s%s",
                    info.length / 48000.0, info.gain, info.rate, info.channels,
                    (double)info.frames / info.rate, info.floor, info.knee / 48000.0,
                    info.cut ? ", cut" : "");
     else
-        asset_line(log, ASSET_SUMMARY, "%.2f s 48 kHz, gain %+.1f dB, from %u Hz %u ch %.2f s",
+        asset_line(log, AssetLine::Summary, "%.2f s 48 kHz, gain %+.1f dB, from %u Hz %u ch %.2f s",
                    info.length / 48000.0, info.gain, info.rate, info.channels,
                    (double)info.frames / info.rate);
     return ZOIB_OK;

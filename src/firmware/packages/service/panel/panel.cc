@@ -17,7 +17,7 @@ struct fw_i2c_transfer {
 ZOIB_ASSERT(sizeof(struct fw_i2c_transfer) == 24, i2c_descriptor);
 #endif
 
-ZOIB_QUALITY(ZOIB_BAD);
+ZOIB_QUALITY(Quality::Bad);
 
 #ifdef ZOIB_HOST
 extern const uint8_t fw_led_txbuf[ZPANEL_LED_BYTES];

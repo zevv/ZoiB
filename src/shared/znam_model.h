@@ -5,7 +5,7 @@
 
 /* ZNA1 is a fixed little-endian coefficient stream. No addresses, sizes,
  * tap schedules or instructions from SD are admitted to the renderer. */
-enum { BLOCK = 64, LAYERS = 23, HISTORY = 7168 };
+constexpr int BLOCK = 64, LAYERS = 23, HISTORY = 7168;
 struct row {
     int shift, pos, neg;
     int16_t mix[4];
@@ -42,13 +42,15 @@ ZOIB_ASSERT(sizeof(struct row)==28, nam_asm_layout);
  * 15 in work. The eight FAST rings follow in that rank, one fast allocation
  * each; equal ranks go by layer. The three 7172-byte rings and layer 21
  * stay in SDRAM. */
-enum { TAIL, RING, FAR, BLOCK_BYTES = 6*BLOCK, COOK = 1290 };
-enum { FAST_RINGS = 8 };
-enum pool { AUX, WORK, SDRAM, FAST, POOLS = FAST+FAST_RINGS };
-enum { AUX_RINGS = 1092, WORK_RINGS = 1092, SD_RINGS = 24548 };
+enum class LayerKind : uint8_t { Tail, Ring, Far };
+constexpr int BLOCK_BYTES = 6*BLOCK, COOK = 1290;
+constexpr int FAST_RINGS = 8;
+enum class Pool { Aux, Work, Sdram, Fast };
+constexpr int POOLS = (int)Pool::Fast + FAST_RINGS;
+constexpr int AUX_RINGS = 1092, WORK_RINGS = 1092, SD_RINGS = 24548;
 /* nam_copy reads two words past its source. Each block that ends in a ring
  * gets that much more: a heap can end at the end of L1 data B. */
-enum { COPY_PAD = 8 };
+constexpr int COPY_PAD = 8;
 /* The layer and the bytes of each FAST ring, most bus time saved first. */
 static const struct { uint8_t layer; uint16_t bytes; } nam_fast[FAST_RINGS] = {
     {3, 512}, {10, 512}, {19, 512}, {4, 1232}, {11, 1232}, {20, 1232}, {5, 3032}, {12, 3032}
@@ -56,7 +58,9 @@ static const struct { uint8_t layer; uint16_t bytes; } nam_fast[FAST_RINGS] = {
 struct plan {
     uint16_t cook, ring, bytes;     /* word offset, byte offset, ring length */
     uint8_t mono, mix;              /* word offsets of the second and third stream */
-    uint8_t kernel, mixer, kind, pool;
+    uint8_t kernel, mixer;
+    LayerKind kind;
+    uint8_t pool;
     int geo[4];                     /* oldest tap before the block, then M0..M2 */
 };
 struct model {
@@ -108,8 +112,8 @@ static inline zoib_result nam_schedule(struct model *m)
     int offset = 0, ring = 0;
 #ifdef __bfin__
     int used[POOLS] = {0}, fast[LAYERS];
-    for (int i = 0; i < LAYERS; ++i) fast[i] = SDRAM;
-    for (int k = 0; k < FAST_RINGS; ++k) fast[nam_fast[k].layer] = FAST+k;
+    for (int i = 0; i < LAYERS; ++i) fast[i] = (int)Pool::Sdram;
+    for (int k = 0; k < FAST_RINGS; ++k) fast[nam_fast[k].layer] = (int)Pool::Fast + k;
 #endif
     for (int i = 0; i < LAYERS; ++i) {
         int taps = (i == 14 || i == 15) ? 15 : 6;
@@ -123,8 +127,8 @@ static inline zoib_result nam_schedule(struct model *m)
         int d = dilation[i], s6 = 6*(d < BLOCK ? d : 65), old = taps-1;
         struct plan *p = m->plan+i;
         p->bytes = 6*lag + 2*(lag&1);
-        p->kind = d > BLOCK ? FAR : p->bytes < BLOCK_BYTES ? TAIL : RING;
-        p->pool = p->kind == TAIL ? AUX : i == 15 ? WORK : fast[i];
+        p->kind = d > BLOCK ? LayerKind::Far : p->bytes < BLOCK_BYTES ? LayerKind::Tail : LayerKind::Ring;
+        p->pool = p->kind == LayerKind::Tail ? (int)Pool::Aux : i == 15 ? (int)Pool::Work : fast[i];
         p->ring = used[p->pool];
         used[p->pool] += p->bytes;
         p->geo[0] = old*s6 + 2*(old&1);
@@ -134,10 +138,11 @@ static inline zoib_result nam_schedule(struct model *m)
 #endif
     }
 #ifdef __bfin__
-    if (used[AUX] != AUX_RINGS || used[WORK] != WORK_RINGS || used[SDRAM] != SD_RINGS)
+    if (used[(int)Pool::Aux] != AUX_RINGS || used[(int)Pool::Work] != WORK_RINGS ||
+        used[(int)Pool::Sdram] != SD_RINGS)
         return ZOIB_EGUARD;
     for (int k = 0; k < FAST_RINGS; ++k)
-        if (used[FAST+k] != nam_fast[k].bytes) return ZOIB_EGUARD;
+        if (used[(int)Pool::Fast + k] != nam_fast[k].bytes) return ZOIB_EGUARD;
 #endif
     return offset == 156*3*4 && ring == HISTORY ? ZOIB_OK : ZOIB_EGUARD;
 }
