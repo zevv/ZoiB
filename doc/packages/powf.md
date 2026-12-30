@@ -2,7 +2,7 @@
 
 # powf
 
-**Ugly** · `extras/powf.zpk`
+**Bad** · `extras/powf.zpk`
 
 This package puts a simple cache on the `powf()` implementation.
 
@@ -13,4 +13,4 @@ total patch DSP usage.
 
 Loading this package might reduce your DSP usage by a few percent.
 
-[Back to packages](README.md#the-ugly)
+[Back to packages](README.md#the-bad)

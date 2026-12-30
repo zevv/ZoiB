@@ -2,7 +2,7 @@
 
 # Unity
 
-**Ugly** · `extras/unity.zpk`
+**Bad** · `extras/unity.zpk`
 
 Skip audio gain multiplications for cables set to 1.0x gain.
 
@@ -17,4 +17,4 @@ This package adds a little shortcut for the cases where a cable gain is set to
 
 Loading this package might reduce your DSP usage by a few percent.
 
-[Back to packages](README.md#the-ugly)
+[Back to packages](README.md#the-bad)

@@ -97,7 +97,7 @@ static constexpr zmod_jackdef iq_jacks[] = {
 
 static constexpr zmod_spec iq = {
     .fid = 15,
-    .quality = ZOIB_UGLY,
+    .quality = ZOIB_BAD,
     .name = "I/Q",
     .category = ZMOD_AUDIO,
     .help = "Quadrature splitter, one signal on, 90° phase different Q/I signals out.\n",

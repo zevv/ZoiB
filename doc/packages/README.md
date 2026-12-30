@@ -28,13 +28,19 @@ Work in progress, might or might not work for you. Expect these to change or bre
 
 ### Modules
 
+- [I/Q](iq.md) — Audio to I-Q converter
 - [NAM](nam.md) — Mono A2 Lite. Select a model in /ZOIB.
+
+### System
+
+- [powf](powf.md) — This package puts a simple cache on the `powf()` implementation.
+- [Unity](unity.md) — Skip audio gain multiplications for cables set to 1.0x gain.
 
 ### Services
 
 - [Panel](panel.md) — Peek and poke the front panel through MIDI.
 - [PatchMid](patchmid.md) — Captures, edits and replaces the active patch over MIDI via `zoib patch` and the SDK.
-- [SdMidi](sdmidi.md) — Lists, reads and writes files on the SD card over MIDI.
+- [SdMidi](sdmidi.md) — SD card access over MIDI.
 
 ## The Ugly
 
@@ -42,13 +48,10 @@ Experiments and work in progress, but might not build, might not work, might eat
 
 ### Modules
 
-- [I/Q](iq.md) — Audio to I-Q converter
 - [IR Room](conv.md) — Mono to stereo wet. Select an IR in /ZOIB
 
 ### System
 
-- [powf](powf.md) — This package puts a simple cache on the `powf()` implementation.
 - [SRAM](sram.md) — Increase fast memory heap size
-- [Unity](unity.md) — Skip audio gain multiplications for cables set to 1.0x gain.
 
 [Documentation](../README.md)

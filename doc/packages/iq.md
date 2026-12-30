@@ -2,7 +2,7 @@
 
 # I/Q
 
-**Ugly** · `extras/iq.zpk`
+**Bad** · `extras/iq.zpk`
 
 Requires: [ZBase](zbase.md)
 
@@ -22,4 +22,4 @@ filters instead - lower latency and much cheaper on the DSP.
 - **I** (audio output)
 - **Q** (audio output)
 
-[Back to packages](README.md#the-ugly)
+[Back to packages](README.md#the-bad)

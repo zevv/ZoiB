@@ -2,7 +2,7 @@
 #include "zfix.h"
 #include "zpackage.h"
 
-ZOIB_QUALITY(ZOIB_UGLY);
+ZOIB_QUALITY(ZOIB_BAD);
 
 // 5.41 audio mixer. A single source still loses its low two bits. For
 // fan-in, truncate each source separately and saturate in list order;
