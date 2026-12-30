@@ -372,7 +372,7 @@ TEST codec_save_produces_the_record(void)
     PASS();
 }
 
-/* The size stays fixed for PATCH (struct zmod.private_size). */
+/* The size stays fixed for PATCHMID (struct zmod.private_size). */
 TEST codec_save_of_an_unbound_instance_is_the_default(void)
 {
     uint8_t out[128], want[ZASSET_RECORD_SIZE] = { 1 };

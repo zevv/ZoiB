@@ -1,5 +1,6 @@
 
 - new: added 'zoib metrics' and sdk support for package and module metrics
+- chg: merged 'patch' package into 'patchmid' 
 - chg: ZPK v4, added jump, pointer and word hooks
 - new: added unity package perf optimization
 - new: added simple powf() cache

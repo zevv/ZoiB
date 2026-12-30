@@ -287,7 +287,7 @@ ZOIB_API void zoib_compiled_free(struct zoib_compiled *);
 /* PATCHMID: live patches
  * ======================================================================== */
 
-/* Load PATCH and PATCHMID in addition to ZBASE and MONITOR.
+/* Load PATCHMID in addition to ZBASE and MONITOR.
  * Neither SDMIDI nor PANEL is needed. Return to the patch grid for edits
  * and transfers. ZOIB_EBUSY can mean the box is still changing patches.
  * Nothing here saves the patch. Use Save on the pedal to keep your edits. */

@@ -969,6 +969,62 @@ TEST conditional_commit_is_after_the_last_refusal(void)
     PASS();
 }
 
+static unsigned registrations;
+static zoib_result register_service()
+{
+    assert(fake_resident.masks == 1 && !fake_resident.published);
+    assert(stock_code[CALL_SITE / 4] == zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE));
+    ++registrations;
+    return init_result;
+}
+
+static zoib_result defer_service(const void *)
+{
+    assert(!fake_resident.masks);
+    assert(zoib_defer(nullptr) == ZOIB_EINVAL);
+    zoib_result rv = zoib_defer(register_service);
+    assert(zoib_defer(register_service) == ZOIB_EBUSY);
+    return rv;
+}
+
+static zoib_result invalidate_after_defer(const void *previous)
+{
+    zoib_result rv = defer_service(previous);
+    stock_code[CALL_SITE / 4] = 0;
+    return rv;
+}
+
+TEST guarded_service_registration_is_atomic(void)
+{
+    fake_resident_provide("FOO", 1, 1, foo_table);
+    auto h = hooked();
+    zpk_contract c;
+    zpk_read_contract(pkg.b, &c);
+    const zoib_publication publication = { .id = 7 };
+    registrations = 0;
+    ASSERT_RC(ZOIB_EGUARD, zoib_bind(&publication, &c, imports, invalidate_after_defer, &h, nullptr));
+    ASSERT_EQ(0u, registrations);
+    ASSERT_EQ(0u, fake_resident.published);
+    ASSERT_RC(ZOIB_EBUSY, zoib_defer(register_service));
+
+    const unsigned stock = zoib_branch(ZOIB_CALL, CALL_SITE, CALLEE);
+    stock_code[CALL_SITE / 4] = stock;
+    init_result = ZOIB_EBUSY;
+    ASSERT_RC(ZOIB_EBUSY, zoib_bind(&publication, &c, imports, defer_service, &h, nullptr));
+    ASSERT_EQ(1u, registrations);
+    ASSERT_EQ(stock, stock_code[CALL_SITE / 4]);
+    ASSERT_EQ(0u, fake_resident.published);
+    ASSERT_EQ(0u, fake_resident.masks);
+
+    init_result = ZOIB_OK;
+    ASSERT_RC(ZOIB_OK, zoib_bind(&publication, &c, imports, defer_service, &h, nullptr));
+    ASSERT_EQ(2u, registrations);
+    ASSERT_EQ(zoib_branch(ZOIB_CALL, CALL_SITE, BASE + HANDLER), stock_code[CALL_SITE / 4]);
+    ASSERT_EQ(7u, fake_resident.published);
+    ASSERT_EQ(0u, fake_resident.masks);
+    PASS();
+}
+
 TEST init_refusal_keeps_its_result_or_is_invalid(void)
 {
     fake_resident_provide("FOO", 1, 1, foo_table);
@@ -1057,6 +1113,7 @@ SUITE(binding)
     RUN_TEST(bind_of_an_active_export_is_refused);
     RUN_TEST(guard_refusal_comes_before_init);
     RUN_TEST(conditional_commit_is_after_the_last_refusal);
+    RUN_TEST(guarded_service_registration_is_atomic);
     RUN_TEST(init_refusal_keeps_its_result_or_is_invalid);
 }
 

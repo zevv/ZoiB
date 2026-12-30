@@ -87,7 +87,7 @@ struct zmod {
     uint32_t njacks;            /* entries of jacks */
     struct zmod_callbacks callbacks;
     /* Bytes of saveable data per instance: the patch record carries them
-     * after the parameters, and vdesc.cb[6] writes them. 0: none. PATCH
+     * after the parameters, and vdesc.cb[6] writes them. 0: none. PATCHMID
      * validates the record size against it. */
     uint32_t private_size;
     /* Per-instance metrics: this module's slice of the package metric table. */

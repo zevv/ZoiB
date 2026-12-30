@@ -9,7 +9,9 @@ struct zoib_runtime_exports {
     struct zoib_INSTALL_v5 install;
     struct zoib_SCHED_v1 sched;
     struct zoib_SDFS_v2 fs;
+    struct zoib_COMMIT_v1 commit;
 };
+zoib_result zoib_defer(zoib_registration *);
 extern struct zoib_runtime_exports zoib_exports;
 extern const uint8_t zoib_load_base[];
 void zoib_install_start(void);

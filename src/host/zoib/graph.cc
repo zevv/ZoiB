@@ -374,7 +374,7 @@ static unsigned width(const struct topology *g, const struct zoib_node *m)
     return n ? n : 1;
 }
 
-/* Match PATCH's packed row-major cells, not the sparse file jack indices.
+/* Match PATCHMID's packed row-major cells, not the sparse file jack indices.
  * Report imported overlaps rather than silently showing one occupant. */
 static zoib_result layout(const struct topology *g, unsigned page, const struct zoib_node *skip, uint32_t cells[40])
 {

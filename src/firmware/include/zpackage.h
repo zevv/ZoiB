@@ -93,6 +93,15 @@ consteval zmetric metric_record(const char (&name)[N], zmetric record)
 typedef zoib_result zoib_initializer(const void *previous);
 extern "C" zoib_initializer zoib_init;
 
+/* A hooked package may defer one final, bounded registration from init.
+ * Called after the last guard, with IRQs masked. Failure must have no
+ * effects; success guarantees publication. No blocking, reentry or changes
+ * to hook sites or records. */
+using zoib_registration = zoib_result ();
+struct zoib_COMMIT_v1 {
+    zoib_result (*defer)(zoib_registration *);
+};
+
 /* Optional. Invoked after successful replacement to retire package-owned
  * work, not live instances. Must not fail or initiate another install. */
 typedef void zoib_retirement(void);

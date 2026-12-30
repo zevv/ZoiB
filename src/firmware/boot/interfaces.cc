@@ -18,6 +18,11 @@ extern const struct zoib_provider zoib_builtins[] = {
                 .slots = sizeof zoib_exports.fs / sizeof(void (*)(void)) },
         .table = &zoib_exports.fs,
     },
+    {
+        .id = { .name = { "COMMIT" }, .version = 1,
+                .slots = sizeof zoib_exports.commit / sizeof(void (*)(void)) },
+        .table = &zoib_exports.commit,
+    },
 };
 
 #ifndef ZOIB_HOST
@@ -120,6 +125,18 @@ zoib_result zoib_resolve(struct zgraph_node *nodes, unsigned count, unsigned ind
     return ZOIB_OK;
 }
 
+// The foreground installer is non-reentrant. Only a hooked initializer
+// can fill its own registration slot; the callback never outlives bind.
+static zoib_registration **registration_slot = nullptr;
+
+zoib_result zoib_defer(zoib_registration *fn)
+{
+    if (!fn) return ZOIB_EINVAL;
+    if (!registration_slot || *registration_slot) return ZOIB_EBUSY;
+    *registration_slot = fn;
+    return ZOIB_OK;
+}
+
 zoib_result zoib_bind(const struct zoib_publication *publication, const struct zpk_contract *pkg,
                       void *imports, zoib_initializer *init, const struct zoib_hooks *hooks,
                       const void *previous)
@@ -178,22 +195,24 @@ zoib_result zoib_bind(const struct zoib_publication *publication, const struct z
         slot += sizeof provider.table;
     }
 
+    zoib_registration *registration = nullptr;
     if (init) {
+        if (has_hooks) registration_slot = &registration;
         zoib_result rv = init(previous);
+        registration_slot = nullptr;
 
         if (rv != ZOIB_OK) {
             return (unsigned)rv <= ZOIB_RESULT_LAST ? rv : ZOIB_EINVAL;
         }
     }
 
-    /* Recheck after unlocked init. Only bounded JUMP_IF commits can run
-     * under the mask, after the last refusal and before publication. */
+    /* Recheck after unlocked init. Registration is the last fallible step. */
     const struct zpk_platform *ops = &zoib_package_platform;
     uint32_t mask = 0;
 
     if (has_hooks) {
         mask = ops->irq_save();
-        zoib_result rv = zoib_hooks_apply_locked(hooks, ops->sync_code);
+        zoib_result rv = zoib_hooks_apply_locked(hooks, ops->sync_code, registration);
         if (rv != ZOIB_OK) {
             ops->irq_restore(mask);
             return rv;

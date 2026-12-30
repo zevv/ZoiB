@@ -1,4 +1,4 @@
-/* PATCHMID v3 over Z2, independent of the on-box PATCH table ABI.
+/* PATCHMID v3 over Z2.
  * Requests are [version, op, args...]; integers are little-endian.
  * Only EDIT, COMMIT and STATUS replies use [DONE] or [PENDING, ticket:u32].
  * Other success replies are raw data; failures use the shared Z2 error.

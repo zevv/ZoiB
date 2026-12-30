@@ -84,9 +84,14 @@ zoib_result zoib_hooks_check(const zoib_hooks *hooks)
     return ZOIB_OK;
 }
 
-zoib_result zoib_hooks_apply_locked(const zoib_hooks *hooks, void (*sync_code)(uint32_t, unsigned))
+zoib_result zoib_hooks_apply_locked(const zoib_hooks *hooks, void (*sync_code)(uint32_t, unsigned),
+                                    zoib_result (*registration)())
 {
     if (!sync_code || zoib_hooks_check(hooks) != ZOIB_OK) return ZOIB_EGUARD;
+    if (registration) {
+        zoib_result rv = registration();
+        if (rv != ZOIB_OK) return (unsigned)rv <= ZOIB_RESULT_LAST ? rv : ZOIB_EINVAL;
+    }
 
     // Immutable plan. No errors, allocation or rollback beyond this point.
     for (unsigned i = 0; i < hooks->count; ++i) {

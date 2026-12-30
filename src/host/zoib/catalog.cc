@@ -66,7 +66,7 @@ const struct module_spec *module_spec(const struct zoib_type *type)
 }
 
 /* 5.41: module picker order at 0x10cdbac, names starting at 0x10cdbbc.
- * Zero is not a selectable colour. Policy belongs to the editor, not PATCH. */
+ * Zero is not a selectable colour. Policy belongs to the editor, not PATCHMID. */
 enum color { PANEL, BLUE, GREEN, RED, YELLOW, AQUA, MAGENTA, WHITE, ORANGE,
              LIME, SURF, SKY, PURPLE, PINK, PEACH, MANGO };
 

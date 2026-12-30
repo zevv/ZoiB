@@ -1,1 +1,1 @@
-sources := abi.cc patchmid.cc
+sources := abi.cc patchmid.cc patch.cc edit.cc

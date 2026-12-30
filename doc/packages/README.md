@@ -30,14 +30,10 @@ Work in progress, might or might not work for you. Expect these to change or bre
 
 - [NAM](nam.md) — Mono A2 Lite. Select a model in /ZOIB.
 
-### System
-
-- [Patch](patch.md) — Captures, edits and replaces the active patch.
-
 ### Services
 
 - [Panel](panel.md) — Peek and poke the front panel through MIDI.
-- [PatchMid](patchmid.md) — Exposes Patch operations over MIDI to the `zoib` tool and SDK.
+- [PatchMid](patchmid.md) — Captures, edits and replaces the active patch over MIDI via `zoib patch` and the SDK.
 - [SdMidi](sdmidi.md) — Lists, reads and writes files on the SD card over MIDI.
 
 ## The Ugly

@@ -4,8 +4,8 @@
 
 **Bad** · `extras/patchmid.zpk`
 
-Requires: [Monitor](monitor.md), [Patch](patch.md)
+Requires: [Monitor](monitor.md), [ZBase](zbase.md)
 
-Exposes Patch operations over MIDI to the `zoib` tool and SDK.
+Captures, edits and replaces the active patch over MIDI via `zoib patch` and the SDK.
 
 [Back to packages](README.md#the-bad)

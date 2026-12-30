@@ -49,6 +49,7 @@ uint32_t zoib_branch(enum zoib_branch op, uint32_t address, uint32_t target);
 zoib_result zoib_hooks_check(const zoib_hooks *hooks);
 /* Caller holds the IRQ mask through publication. No refusal is possible
  * after the first commit predicate or store. */
-zoib_result zoib_hooks_apply_locked(const zoib_hooks *hooks, void (*sync_code)(uint32_t, unsigned));
+zoib_result zoib_hooks_apply_locked(const zoib_hooks *hooks, void (*sync_code)(uint32_t, unsigned),
+                                    zoib_result (*registration)() = nullptr);
 
 #endif

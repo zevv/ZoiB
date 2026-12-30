@@ -536,4 +536,5 @@ struct zoib_runtime_exports zoib_exports ZOIB_EXPORTS = {
         .close = zsd_fs_close,
         .poll = zsd_fs_poll,
     },
+    .commit = { .defer = zoib_defer },
 };

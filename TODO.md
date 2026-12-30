@@ -5,7 +5,7 @@
 - [x] **Complete the SD change.** `3761405` removed the old backend but left
   `src/firmware/boot/fs.c`, `src/firmware/boot/fs.h`, `src/firmware/include/zfs.h`
   and `test/sd.c` untracked. Verify `make -C src pedal linux` from a clean checkout.
-- [ ] **Keep the PATCH regression test.** `test_live_edits_off_grid` passes but
+- [ ] **Keep the PATCHMID regression test.** `test_live_edits_off_grid` passes but
   is still uncommitted in the integration suite. It covers deleting a focused
   oscillator after turning the encoder and using the encoder again afterwards.
 

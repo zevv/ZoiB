@@ -35,6 +35,7 @@ ZOIB_ASSERT(sizeof fw_display_txbuf == ZPANEL_DISPLAY_BYTES, panel_display_exten
 ZOIB_ASSERT(ZPANEL_MAX <= ZL_MAX_PAYLOAD, panel_reply_fit);
 
 const struct zoib_MIDI_v2 *zpanel_midi ZOIB_IMPORTS;
+const struct zoib_COMMIT_v1 *zpanel_commit ZOIB_IMPORTS;
 
 /* Keep these address words in DATA, not a compiler-generated TEXT table. */
 static const struct panel_view {
@@ -160,11 +161,13 @@ static zoib_result panel_request(uint8_t *payload, unsigned length,
     return ZOIB_OK;
 }
 
+static zoib_result subscribe()
+{
+    return zpanel_midi->subscribe(ZPANEL_SERVICE, panel_request);
+}
+
 zoib_result zoib_init(const void *previous)
 {
-    if (previous) {
-        return ZOIB_ENOTSUP;
-    }
-
-    return zpanel_midi->subscribe(ZPANEL_SERVICE, panel_request);
+    if (previous) return ZOIB_ENOTSUP;
+    return zpanel_commit->defer(subscribe);
 }
