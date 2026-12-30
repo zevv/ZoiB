@@ -1,6 +1,6 @@
 # Sync Gate
 
-Start and stop a gate in sync with the transport time
+Start and stop a gate in sync with the Transport time
 
 This module turns a sloppy button press into a gate that starts and stops
 exactly on the beat, synced to the master transport time.

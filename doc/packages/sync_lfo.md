@@ -6,7 +6,7 @@
 
 Requires: [ZBase](zbase.md)
 
-Transport-synced modulation and trigger pulses.
+[Transport](transport.md)-synced modulation and trigger pulses.
 
 This is a LFO (low frequency oscillator) that slaves to the transport: it runs
 when the transport runs and stops when the transport stops, it always is synced

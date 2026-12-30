@@ -9,8 +9,8 @@ Requires: [ZBase](zbase.md)
 Time transport master
 
 The transport module is the big boss of time in your patches, it serves the
-same role as the transport in most DAW software: it knows the beats per
-minute, the meter, etc. Use one or more Sync LFO modules to distribute the
+same role as the transport in most DAW software: it knows the beats per minute,
+the meter, etc. Use one or more [Sync LFO](sync_lfo.md) or [Sync Gate](syncgate.md) modules to distribute the
 clock throughout your patch.
 
 The transport module can handle your MIDI sync in both master and slave mode.

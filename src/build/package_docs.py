@@ -54,6 +54,33 @@ def controls(module: Module) -> list[str]:
     return lines
 
 
+def crosslink(text: str, own: str, guides: dict[str, tuple[str, str, str]]) -> str:
+    """Link the first mention of each other package; skip code and links."""
+    targets = {guides[s][0]: s for s in guides if s != own}
+    if not targets:
+        return text
+    names = '|'.join(re.escape(n) for n in sorted(targets, key=len, reverse=True))
+    mention = re.compile(rf'(?<!\w)(?:{names})(?!\w)')
+    linked = set()
+
+    def link(match: re.Match[str]) -> str:
+        slug = targets[match[0]]
+        if slug in linked:
+            return match[0]
+        linked.add(slug)
+        return f'[{match[0]}]({slug}.md)'
+
+    # Fenced blocks, code spans and existing links stay as they are.
+    parts = re.split(r'(^(?:```|~~~).*?^(?:```|~~~)[^\n]*$|(`+).*?\2|!?\[[^\]]*\]\([^)]*\))',
+                     text, flags=re.M | re.S)
+    out = []
+    for i in range(0, len(parts), 3):
+        out.append(mention.sub(link, parts[i]))
+        if i + 1 < len(parts):
+            out.append(parts[i + 1])
+    return ''.join(out)
+
+
 CLASSES = {'module': 'Modules', 'system': 'System', 'service': 'Services'}
 
 
@@ -92,10 +119,9 @@ def render(packages: dict[str, LinkedPackage], providers: dict[str, str], pedal_
         dependencies = [f'[{literal(guides[s][0])}]({s}.md)' for s in sorted(slugs[f] for f in required if f in slugs)]
         if dependencies:
             lines.extend(['Requires: ' + ', '.join(dependencies), ''])
-        if summary:
-            lines.extend([summary, ''])
-        if body:
-            lines.extend([body, ''])
+        text = '\n\n'.join(part for part in (summary, body) if part)
+        if text:
+            lines.extend([crosslink(text, slug, guides), ''])
         if pkg.module:
             lines.extend(controls(pkg.module))
         lines.append(f'[Back to packages](README.md#the-{grade.lower()})')
