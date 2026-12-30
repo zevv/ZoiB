@@ -1,7 +1,9 @@
 
+- new: added unity package perf optimization
 - new: added simple powf() cache
 - new: SRAM package adds two fast heaps to the firmware
 - new: restored win32 zoib.exe build
+- new: added 'zoib sd rm' and analogue sdk function
 - chg: improved display rendering, more output formats
 - new: added I/Q phase splitter
 - chg: cli docs and help restructuring
