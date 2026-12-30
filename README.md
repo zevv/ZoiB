@@ -16,11 +16,6 @@ supported by Empress Effects. Running non-standard firmware on your Zoia
 is a risk, bricking your Zoia requires you to return it to Empress for repair,
 which you will be charged for.
 
-I'm planning to open source this code under a lenient license once I feel it is
-ready for public consumption, but first I want to make sure the base framework
-is stable enough: APIs and ABIs should be able to prove their worth for some
-time so updates do not break patches with every new version.
-
 ## Another disclaimer
 
 I have been publishing and maintaining open source projects for ages, but like
