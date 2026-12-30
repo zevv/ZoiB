@@ -229,14 +229,24 @@ TEST level_samples_only_at_boundaries(void)
     PASS();
 }
 
-TEST second_edge_cancels_only_while_armed(void)
+TEST second_edge_on_boundary_still_starts_gate(void)
 {
     CHECK_CALL(timeline(TestNote::Quarter, TestNote::Eighth, 1));
     CHECK_CALL(blocks(1, HIGH, 0));
     CHECK_CALL(blocks(148, 0, 0));
-    CHECK_CALL(blocks(1, HIGH, 0, true)); /* cancel on the boundary */
-    CHECK_CALL(blocks(148, 0, 0));
+    CHECK_CALL(blocks(1, HIGH, BEGIN_GATE, true));
+    CHECK_CALL(blocks(74, 0, ON));
+    CHECK_CALL(blocks(1, 0, END_GATE));
+    PASS();
+}
+
+TEST repeated_requests_neither_cancel_nor_retrigger(void)
+{
+    CHECK_CALL(timeline(TestNote::Quarter, TestNote::Eighth, 1));
     CHECK_CALL(blocks(1, HIGH, 0));
+    CHECK_CALL(blocks(73, 0, 0));
+    CHECK_CALL(blocks(1, HIGH, 0));
+    CHECK_CALL(blocks(74, 0, 0));
     CHECK_CALL(blocks(1, 0, BEGIN_GATE, true));
     CHECK_CALL(blocks(74, HIGH, ON));
     CHECK_CALL(blocks(1, HIGH, END_GATE));
@@ -516,7 +526,8 @@ SUITE(sync_gate)
     RUN_TESTp(gate_tracks_lfo, TestNote::Sixteenth, 11250);
     RUN_TESTp(gate_tracks_lfo, TestNote::ThirtySecond, 5625);
     RUN_TEST(level_samples_only_at_boundaries);
-    RUN_TEST(second_edge_cancels_only_while_armed);
+    RUN_TEST(second_edge_on_boundary_still_starts_gate);
+    RUN_TEST(repeated_requests_neither_cancel_nor_retrigger);
     RUN_TEST(bar_from_beat_four_lasts_four_quarters);
     RUN_TEST(bar_gate_follows_meter_change);
     RUN_TEST(immediate_gate_uses_position_not_block_count);

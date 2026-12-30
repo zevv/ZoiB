@@ -56,7 +56,7 @@ static GateState next_state(GateState state, GateEvent events, bool level, bool 
         if (!has(GateEvent::Edge)) return GateState::Idle;
         return has(GateEvent::Tick) ? GateState::Active : GateState::Armed;
     case GateState::Armed:
-        if (has(GateEvent::Lost | GateEvent::Edge)) return GateState::Idle;
+        if (has(GateEvent::Lost)) return GateState::Idle;
         return has(GateEvent::Tick) ? GateState::Active : GateState::Armed; /* survives RESET and STOP */
     case GateState::Active:
         if (has(GateEvent::Lost | GateEvent::Reset | GateEvent::Stop | GateEvent::Done))

@@ -12,8 +12,7 @@ right away, without waiting for the next tick.
 The `duration note` and `duration count` options together set how long the
 gate stays high: count times note, so 4 and `bar` give four bars. Start and
 length are independent: you can start on the next quarter note and still get
-four full bars. A tap on `request` arms the gate, a second tap before the
-start cancels it, and taps during the gate do nothing.
+four full bars.
 
 Set `duration count` to `unlimited` for a gate without a fixed length: the
 gate then follows the level on `request` for as long as you hold it, but it
