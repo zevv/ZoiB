@@ -53,5 +53,6 @@ Experiments and work in progress, but might not build, might not work, might eat
 
 - [powf](powf.md) — This package puts a simple cache on the `powf()` implementation.
 - [SRAM](sram.md) — Increase fast memory heap size
+- [Unity](unity.md) — Skip audio gain multiplications for cables set to 1.0x gain.
 
 [Documentation](../README.md)

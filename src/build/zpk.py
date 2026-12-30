@@ -76,7 +76,8 @@ PATCH = Target('PATCH', 'system', Role.PATCH)
 PATCHMID = Target('PATCHMID', 'service', Role.SERVICE)
 SRAM = Target('SRAM', 'system', Role.SERVICE)
 POWF = Target('POWF', 'system', Role.SERVICE)
-SERVICE_TARGETS = (MONITOR, PANEL, SDMIDI, PATCH, PATCHMID, SRAM, POWF)
+UNITY = Target('UNITY', 'system', Role.SERVICE)
+SERVICE_TARGETS = (MONITOR, PANEL, SDMIDI, PATCH, PATCHMID, SRAM, POWF, UNITY)
 # DEBUG is deferred; its name must not be re-used by a module.
 _RESERVED_MODULE_NAMES = {'BOOTSTRAP', 'DEBUG', BOOTSTRAP.name, *(s.name for s in SERVICE_TARGETS)}
 
