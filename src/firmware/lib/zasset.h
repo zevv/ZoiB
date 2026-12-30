@@ -33,7 +33,7 @@ int asset_busy(void);
 int asset_special(zinst_t *inst, int index);
 void asset_pick(zinst_t *inst, int index, zasset_done done);
 const char *asset_label(int instance, int index, int value);
-void asset_codec(zinst_t *inst, void **buf, unsigned *size, int save);
+extern "C" void asset_codec(zinst_t *inst, void **buf, unsigned *size, int save);
 #define ZASSET_REGISTER(c) \
     ZMOD_REGISTER_EDITOR(c, asset_label, asset_special, asset_pick, asset_codec, ZASSET_RECORD_SIZE)
 #endif

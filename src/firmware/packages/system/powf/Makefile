@@ -1,1 +1,1 @@
-sources := powf.c
+sources := powf.cc

@@ -26,7 +26,7 @@ zoib_result zoib_resolve(struct zgraph_node *nodes, unsigned count, unsigned ind
 /* The caller supplies a prepared publication, validated contract and writable
  * import fields (one native pointer per requirement), with no overlap with
  * published storage. The borrowed declarations and validated hook records
- * must remain unchanged through return; NULL or a zero count denotes no
+ * must remain unchanged through return; nullptr or a zero count denotes no
  * hooks. Preserve defined initializer results; map invalid ones to EINVAL. */
 zoib_result zoib_bind(const struct zoib_publication *publication, const struct zpk_contract *pkg,
                       void *imports, zoib_initializer *init, const struct zoib_hooks *hooks,

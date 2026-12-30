@@ -25,7 +25,7 @@ int zmod_rank(unsigned fid);               /* number of occupied lower FIDs */
 const struct zmod *zmod_nth(int i);         /* by ascending FID; null if none */
 void zmod_defaults(const struct zmod *m, uint8_t *opts); /* defaults and raw FID */
 
-/* ASSET (asset.c). The bootstrap binds the imports. zmod_free ends the
+/* ASSET (asset.cc). The bootstrap binds the imports. zmod_free ends the
  * binding of the instance. */
 struct zoib_SDFS_v2;
 struct zoib_SCHED_v1;
@@ -34,7 +34,7 @@ extern const struct zoib_SCHED_v1 *zasset_sched;
 void zasset_release(zinst_t *inst);
 
 /* Resident CALL target before ZBASE activation. */
-const zdesc_t *zoib_null_get(void);
+extern "C" const zdesc_t *zoib_null_get(void);
 
 /* Bind validates but never initializes or clears an existing registry.
  * A bootstrap cannot switch to a different registry. */

@@ -1,4 +1,4 @@
-/* Stock calls of the monitor service (router.c, zmon.c): the MIDI TX ring
+/* Stock calls of the monitor service (router.cc, zmon.cc): the MIDI TX ring
  * indices fw_midi_tx_wr 0x01003ddc and fw_midi_tx_rd 0x01003dd8, fw_midi_tx
  * 0x0001b9d0, which keeps the last reply in midi_reply, the original
  * fw_midi_rx_byte 0x0001b4f8, never reached, and the ROM reboot

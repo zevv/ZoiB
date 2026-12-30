@@ -60,8 +60,11 @@ struct zpatch_visitor {
     zoib_result (*jack)(uint8_t index, uint8_t dir, uint8_t type, const char *name, void *);
     zoib_result (*wire)(struct zpatch_port, struct zpatch_port, unsigned strength, void *);
 };
-enum zpatch_operation { ZPATCH_INSERT, ZPATCH_DELETE, ZPATCH_MOVE, ZPATCH_CONFIGURE,
-                        ZPATCH_CONNECT, ZPATCH_DISCONNECT };
+enum zpatch_operation
+#ifdef __cplusplus
+    : unsigned /* Unknown wire codes must reach PATCH validation, as in C. */
+#endif
+    { ZPATCH_INSERT, ZPATCH_DELETE, ZPATCH_MOVE, ZPATCH_CONFIGURE, ZPATCH_CONNECT, ZPATCH_DISCONNECT };
 struct zpatch_edit {
     unsigned revision; /* nonzero structural fingerprint */
     enum zpatch_operation op;

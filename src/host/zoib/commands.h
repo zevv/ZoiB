@@ -1,6 +1,6 @@
 #ifndef ZOIB_CLI_COMMANDS_H
 #define ZOIB_CLI_COMMANDS_H
-#include "zoib_result.h"
+#include "../records.hh"
 #include <stddef.h>
 #include <stdio.h>
 
@@ -21,7 +21,7 @@ struct option {
 };
 
 /* One required operand unless optional or repeated. A repeated operand is
- * last; repeat is the maximum count. NULL parse accepts nonempty text.
+ * last; repeat is the maximum count. nullptr parse accepts nonempty text.
  * Omitted optional operands call parse with index == argc for defaulting. */
 struct operand {
     const char *name;
@@ -37,7 +37,7 @@ struct command {
     enum audience audience;
     const struct option *options;
     const struct operand *operands;
-    const struct command *children; /* Local tables terminate with a NULL name. */
+    const struct command *children; /* Local tables terminate with a nullptr name. */
     int (*topic)(int argc, char **argv);
     /* The top-level command owns invocation-local storage and service policy.
      * Reserve extra space per input token for variable-length typed arrays. */
@@ -50,7 +50,7 @@ struct command {
 };
 
 struct path {
-    const struct command *parent; /* NULL except for a subcommand. */
+    const struct command *parent; /* nullptr except for a subcommand. */
     const struct command *command;
 };
 
@@ -62,7 +62,13 @@ struct invocation {
     int verbose;
     int argc;
     char **argv; /* Operands only, in command-line order. */
-    void *local; /* Zeroed, private to the selected command family. */
+    zoib::storage<std::byte> local; /* Zeroed, private to the selected command family. */
+
+    template<class T> T *args() {
+        static_assert(std::is_trivial_v<T> && alignof(T) <= alignof(std::max_align_t));
+        return (T *)local.get();
+    }
+    template<class T> const T *args() const { return (const T *)local.get(); }
 };
 
 extern const struct command cmd_zoib, cmd_help;

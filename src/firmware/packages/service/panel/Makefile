@@ -1,1 +1,1 @@
-sources := panel.c
+sources := panel.cc

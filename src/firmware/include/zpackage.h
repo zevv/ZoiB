@@ -59,14 +59,18 @@ ZOIB_ASSERT(sizeof(struct zmetric) == ZMETRIC_SIZE && __alignof__(struct zmetric
 #define ZMETRIC_SECTION ".zmetrics." ZMETRIC_STR(__COUNTER__)
 #endif
 
-/* A record initializer. ok and the name length are compile-time checks. */
-#define ZMETRIC_CHECK(ok) (0 * sizeof(struct { int zmetric_check : (ok) ? 1 : -1; }))
-#define ZMETRIC_ITEM(id, scope_, form_, field, value, ok) { \
-        .name = #id, .format = ZMET_VERSION | ZMET_UINT32 << 4, \
-        .scope = (scope_), .form = (form_), \
-        .spare = ZMETRIC_CHECK((ok) && sizeof(#id) <= ZMETRIC_NAME_SIZE + 1), \
-        .at = { .field = (value) }, \
-    }
+/* Eight-byte names need no terminator. Short names retain their zero padding. */
+template<bool valid, unsigned N>
+consteval zmetric metric_record(const char (&name)[N], zmetric record)
+{
+    static_assert(valid, "invalid metric type or alignment");
+    static_assert(N - 1 <= ZMETRIC_NAME_SIZE, "metric name too long");
+    for (unsigned i = 0; i < N - 1; ++i) record.name[i] = name[i];
+    return record;
+}
+#define ZMETRIC_ITEM(id, scope_, form_, field, value, ok) \
+    metric_record<(ok)>(#id, { .name = {}, .format = ZMET_VERSION | ZMET_UINT32 << 4, \
+        .scope = (scope_), .form = (form_), .spare = 0, .at = { .field = (value) } })
 
 #define ZMETRIC_RECORD(id, form_, field, value, ok) \
     static const struct zmetric zmetric_rec_##id \
@@ -76,22 +80,22 @@ ZOIB_ASSERT(sizeof(struct zmetric) == ZMETRIC_SIZE && __alignof__(struct zmetric
 /* Package metrics. Instance metrics belong to a module spec (zmod.h). */
 #define ZMETRIC_VAR(id, var) \
     ZMETRIC_RECORD(id, ZMETRIC_VARIABLE, variable, &(var), \
-                   __builtin_types_compatible_p(__typeof__(var), uint32_t))
+                   __is_same(decltype(var), uint32_t) || __is_same(decltype(var), volatile uint32_t))
 
 #define ZMETRIC_FN(id, fn) \
     ZMETRIC_RECORD(id, ZMETRIC_FUNCTION, function, fn, \
-                   __builtin_types_compatible_p(__typeof__(fn), uint32_t (void)))
+                   __is_same(decltype(fn), uint32_t (void)))
 
 /* Optional. previous is the prior image's DATA for replacement, otherwise
- * NULL. Reject unsupported replacement. A failing init must publish nothing.
+ * nullptr. Reject unsupported replacement. A failing init must publish nothing.
  * A hook guard can still fail after init: hook owners prepare private state
  * only. Hookless consumers may register as their last fallible operation. */
 typedef zoib_result zoib_initializer(const void *previous);
-extern zoib_initializer zoib_init;
+extern "C" zoib_initializer zoib_init;
 
 /* Optional. Invoked after successful replacement to retire package-owned
  * work, not live instances. Must not fail or initiate another install. */
 typedef void zoib_retirement(void);
-extern zoib_retirement zoib_retire;
+extern "C" zoib_retirement zoib_retire;
 
 #endif

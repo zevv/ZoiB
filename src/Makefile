@@ -22,7 +22,7 @@ PYTHON := python3 -B
 NATIVE := .obj/host/native
 
 # Objects mirror source paths within each compilation context.
-objects = $(addprefix $(1)/,$(2:.c=.o))
+objects = $(addprefix $(1)/,$(2:.cc=.o))
 
 # Preserve the timestamp when flags and source selection haven't changed.
 .obj/%/config: FORCE | check-dirs

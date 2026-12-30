@@ -1,12 +1,12 @@
 #ifndef ZMOD_LIVE_BRIDGE_H
 #define ZMOD_LIVE_BRIDGE_H
 
-#include <stdatomic.h>
+#include <atomic>
 #include "zhost.h"
 
-#if ATOMIC_INT_LOCK_FREE != 2
-#error "The live runner requires always lock-free int atomics"
-#endif
+static_assert(std::atomic_int::is_always_lock_free && std::atomic_uint::is_always_lock_free &&
+              std::atomic<zoib_result>::is_always_lock_free,
+              "The live runner requires always lock-free atomics");
 
 #define LIVE_RATE 48000u
 
@@ -17,7 +17,7 @@ struct live_jack {
     const char *name;
     float *buffer;              /* current cycle's buffer; owned by the RT thread */
     int32_t block[ZOIA_BLOCK];  /* audio block, or CV in block[0] */
-    atomic_uint knob;           /* latest control value; only for CV inputs */
+    std::atomic_uint knob;      /* latest control value; only for CV inputs */
 };
 
 struct live_bridge {
@@ -25,8 +25,8 @@ struct live_bridge {
     struct live_jack *jacks;
     int count;
     unsigned phase;
-    atomic_int fault;           /* first non-OK zoib_result; stops processing */
-    atomic_uint bad_rate;       /* first unsupported rate; stops processing */
+    std::atomic<zoib_result> fault; /* first non-OK result stops processing */
+    std::atomic_uint bad_rate;      /* first unsupported rate; stops processing */
 };
 
 zoib_result live_init(struct live_bridge *b, int fid, const int *opts, size_t count);

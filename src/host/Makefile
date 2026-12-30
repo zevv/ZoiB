@@ -5,14 +5,15 @@ override CLI := ../out/zoib
 override SDK := ../out/sdk
 override SDK_FILES := $(SDK)/lib/libzoib.so $(SDK)/include/zoib.h $(SDK)/include/zoib_result.h
 HOSTCC ?= cc
+HOSTCXX ?= c++
 HOSTCFLAGS ?= -O2 -Wall -Wextra -Werror
 HOST_FLAGS := $(HOSTCPPFLAGS) $(HOSTCFLAGS) -Ishared
 CLI_LIBS := -lz -lm -ldl
-SDK_FLAGS := $(HOST_FLAGS) -std=c11 -Ihost/libzoib/include
+SDK_FLAGS := $(HOST_FLAGS) -Ihost/libzoib/include
 DSP_FLAGS := $(HOST_FLAGS) -DZOIB_HOST -Ifirmware/include -Ifirmware/native
 
 include host/libzoib/Makefile
-SDK_DIST := host/libzoib/Makefile shared/Makefile $(SDK_SRC) $(SDK_HEADERS)
+SDK_DIST := host/libzoib/Makefile shared/Makefile $(SDK_MAP) $(SDK_SRC) $(SDK_HEADERS)
 include host/zoib/Makefile
 CLI_INCLUDES := -Ihost/zoib -I$(FW_DIR) -DZOIB_FW_VERSION=0x$(FW_VERSION) -I$(NATIVE)
 include firmware/native/Makefile
@@ -28,26 +29,32 @@ JACK_CFLAGS = $(eval JACK_CFLAGS := $(shell $(PKG_CONFIG) --cflags jack))$(JACK_
 check-jack:
 	$(PKG_CONFIG) --exists jack || { echo 'JACK development files and pkg-config are required' >&2; exit 1; }
 
+# No implicit C++ runtime. The C driver links every host binary and library.
+host-compile = $(call step,HOSTCXX,$<) $(HOSTCXX) $(flags) $(CXX_MODE) -fvisibility-inlines-hidden
+
 # $(call host-group,group,sources,compile flags,link libraries)
 define host-group
 $(1)_objs := $(call objects,.obj/host/$(1),$(2))
-.obj/host/$(1)/config: private config = $$(HOSTCC) $(3) $$(HOSTLDFLAGS) $(4) $(2)
+.obj/host/$(1)/config: private config = $$(HOSTCC) $$(HOSTCXX) $(CXX_MODE) $(3) $$(HOSTLDFLAGS) $(4) $(2)
 $$($(1)_objs): private flags = $(3)
-$$($(1)_objs): .obj/host/$(1)/%.o: %.c .obj/host/$(1)/config Makefile host/Makefile
+$$($(1)_objs): .obj/host/$(1)/%.o: %.cc
+$$($(1)_objs):
 	mkdir -p $$(@D)
-	$$(call step,HOSTCC,$$<) $$(HOSTCC) $$(flags) $$(module_flags) -MMD -MP -c $$< -o $$@
+	$$(host-compile) $$(module_flags) -MMD -MP -c $$< -o $$@
+$$($(1)_objs): .obj/host/$(1)/config Makefile host/Makefile
+# end host group
 endef
 $(eval $(call host-group,sdk,$(SDK_SRC),$(SDK_FLAGS) -Ihost/libzoib -fvisibility=hidden -ffunction-sections -fPIC))
-$(eval $(call host-group,native,$(DSP_SRC),$(DSP_FLAGS) -std=c99 -Ifirmware/lib -fPIC -fvisibility=hidden))
+$(eval $(call host-group,native,$(DSP_SRC),$(DSP_FLAGS) -Ifirmware/lib -fPIC -fvisibility=hidden))
 $(eval $(call host-group,cli,$(CLI_SRC),$(SDK_FLAGS) $(CLI_INCLUDES) -Ihost/zoib/linux -DZOIB_JACK $$(JACK_CFLAGS),$(CLI_LIBS)))
-$(eval $(call host-group,live,$(LIVE_SRC),$(DSP_FLAGS) -std=c11 -Ihost/zoib/linux $$(JACK_CFLAGS)))
+$(eval $(call host-group,live,$(LIVE_SRC),$(DSP_FLAGS) -Ihost/zoib/linux $$(JACK_CFLAGS)))
 -include $(sdk_objs:.o=.d) $(native_objs:.o=.d) $(cli_objs:.o=.d) $(live_objs:.o=.d)
 include host/windows.mk
 include host/test.mk
 
-$(SDK)/lib/libzoib.so: $(sdk_objs)
+$(SDK)/lib/libzoib.so: $(sdk_objs) $(SDK_MAP)
 	mkdir -p $(@D)
-	$(call step,HOSTLD) $(HOSTCC) -shared -Wl,-z,defs,--gc-sections $^ $(HOSTLDFLAGS) -lz -lm -o $@
+	$(call step,HOSTLD) $(HOSTCC) $(SDK_LINK) $(sdk_objs) $(HOSTLDFLAGS) -lz -lm -o $@
 
 $(SDK)/include/zoib.h: host/libzoib/include/zoib.h
 $(SDK)/include/zoib_result.h: shared/zoib_result.h

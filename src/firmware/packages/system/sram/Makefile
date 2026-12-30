@@ -1,1 +1,1 @@
-sources := sram.c
+sources := sram.cc

@@ -13,14 +13,17 @@ LDSCRIPT := firmware/ld/zoib.ld
 
 include firmware/boot/Makefile
 include firmware/zpk/Makefile
-RESIDENT_OBJS := $(call objects,$(B),firmware/lib/zinfo.c $(addprefix firmware/boot/,$(resident)))
+RESIDENT_OBJS := $(call objects,$(B),firmware/lib/zinfo.cc $(addprefix firmware/boot/,$(resident)))
 LOADER := $(call objects,$(STAGE),$(addprefix firmware/boot/,$(loader)) $(ZPK_SRC) \
-          $(addprefix firmware/zpk/,$(sources)) firmware/boot/zgraph.c)
+          $(addprefix firmware/zpk/,$(sources)) firmware/boot/zgraph.cc)
+# Match the pinned R2 flash image with GCC 14.2's C++ front end.
+$(RESIDENT_OBJS): private BFIN_CFLAGS += -fno-finite-loops
+$(B)/firmware/boot/zoib_sd.o: private BFIN_CFLAGS += -fno-strong-eval-order
 $(STAGE)/firmware/boot/zoib_sd.o: private BFIN_CFLAGS += -DZOIB_SD_MONITOR
 $(STAGE)/firmware/boot/install.o: private BFIN_CFLAGS += -gdwarf-4
 
 # Long calls keep section sizes independent of placement. The resident cannot use .bss.
-BFIN_CFLAGS := -O2 -std=c99 -Wall -Wextra -Werror -ffreestanding -fno-builtin -nostdinc \
+BFIN_CFLAGS := -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -nostdinc \
     -mlong-calls -fno-common -fno-tree-loop-distribute-patterns -fno-merge-constants \
     -fno-zero-initialized-in-bss -ffunction-sections -fdata-sections \
     -Ifirmware/include -Ifirmware/lib -Ishared -I$(B)
@@ -34,19 +37,21 @@ include firmware/packages/Makefile
 check-base:
 	$(call step,CHECK,$(VENDOR)) $(PYTHON) build/base.py '$(VENDOR)'
 $(B)/config: | check-base
-$(B)/config: private config := $(FW_VERSION) $(BFIN_CFLAGS) $(BFIN_LDFLAGS) $(VENDOR)
+$(B)/config: private config := $(FW_VERSION) $(BFIN_CFLAGS) $(CXX_MODE) $(BFIN_LDFLAGS) $(VENDOR)
 
-$(RESIDENT_OBJS): $(B)/%.o: %.c
-$(LOADER): $(STAGE)/%.o: %.c
-$(filter-out $(MODULE_OBJS) $(ADAPTER_OBJS),$(PACKAGE_OBJS)): $(PACKAGE)/%.o: %.c
+$(RESIDENT_OBJS): $(B)/%.o: %.cc
+$(LOADER): $(STAGE)/%.o: %.cc
+$(filter-out $(MODULE_OBJS) $(ADAPTER_OBJS),$(PACKAGE_OBJS)): $(PACKAGE)/%.o: %.cc
 BFIN_OBJS := $(RESIDENT_OBJS) $(LOADER) $(PACKAGE_OBJS)
 $(filter-out $(MODULE_OBJS),$(BFIN_OBJS)): private BFIN_CFLAGS += -Os
 $(BFIN_OBJS): $(B)/fwsyms.h $(B)/fwlayout.h $(B)/config Makefile firmware/Makefile
 $(PACKAGE_OBJS): firmware/packages/Makefile
 $(MODULE_OBJS) $(ADAPTER_OBJS): build/module.mk firmware/packages/module/Makefile
+# The package linker rejects orphan sections (including constructors) and
+# unresolved symbols. Never add implicit runtime libraries or startup files.
 $(BFIN_OBJS):
 	mkdir -p $(@D)
-	$(call step,CC,$<) bfin-elf-gcc $(BFIN_CFLAGS) $(module_flags) -MMD -MP -c $< -o $@
+	$(call step,CXX,$<) bfin-elf-g++ $(BFIN_CFLAGS) $(CXX_MODE) $(module_flags) -MMD -MP -c $< -o $@
 -include $(BFIN_OBJS:.o=.d)
 
 $(B)/fwsyms.ld $(B)/fwsyms.h $(B)/fwlayout.h &: $(ABI) build/syms.py $(B)/config

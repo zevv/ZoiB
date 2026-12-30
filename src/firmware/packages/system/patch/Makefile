@@ -1,1 +1,1 @@
-sources := patch.c edit.c
+sources := abi.cc patch.cc edit.cc

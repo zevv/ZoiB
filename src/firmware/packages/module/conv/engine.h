@@ -87,9 +87,10 @@ static int16_t twiddle(unsigned phase)
 
 static void configure(struct engine *e, int frames)
 {
-#define BIND(s) (struct tier){ .a = (s).a, .forward = {(s).forward[0], (s).forward[1]}, \
-    .sums = {(s).sums[0], (s).sums[1]}, \
-    .out = (s).out, .x = (s).x, .h = {(s).h[0], (s).h[1]}, .reverse = (s).reverse, .partner = (s).partner }
+#define BIND(s) (struct tier){ .reverse = (s).reverse, .partner = (s).partner, \
+    .a = (s).a, .forward = {(s).forward[0], (s).forward[1]}, \
+    .out = (s).out, .sums = {(s).sums[0], (s).sums[1]}, \
+    .x = (s).x, .h = {(s).h[0], (s).h[1]} }
     e->head = BIND(e->early);
     e->tail = BIND(e->late);
 #undef BIND
@@ -109,7 +110,7 @@ static void compress_spectrum(const wide *a, packed *dst, int n, int s)
     for (int k = 0; k < n; ++k) {
         int xr = (a[k].r + half) >> s;
         int xi = (a[k].i + half) >> s;
-        dst[k] = (packed){xr > 32767 ? 32767 : xr, xi > 32767 ? 32767 : xi};
+        dst[k] = {(int16_t)(xr > 32767 ? 32767 : xr), (int16_t)(xi > 32767 ? 32767 : xi)};
     }
 }
 

@@ -22,7 +22,7 @@ struct zmon_counts {
 extern struct zmon_counts zmon_counts;
 int zmon_reset_pending(void);
 
-zoib_result zmon_command(uint8_t *payload, unsigned length,
+extern "C" zoib_result zmon_command(uint8_t *payload, unsigned length,
                          unsigned *reply_length);
 zoib_result zmet_command(uint8_t *payload, unsigned length, unsigned *reply_length);
 

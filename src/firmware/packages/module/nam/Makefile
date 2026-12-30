@@ -1,4 +1,4 @@
-sources := nam.c layer.S
-adapters := adapter/load.c
+sources := nam.cc layer.S
+adapters := adapter/load.cc
 pedal_only := yes
 assets := yes

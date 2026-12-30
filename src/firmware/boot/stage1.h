@@ -37,7 +37,7 @@ enum zoib_stage1_error_stage {
 };
 
 /* Fixed RAM entry immediately after the ZBX header; runs at most once. */
-void zoib_stage1_start(void);
+extern "C" void zoib_stage1_start(void);
 
 extern volatile int zoib_stage1_status;
 extern volatile zoib_result zoib_stage1_scan_result; /* discovery/plan error or OK */

@@ -20,8 +20,7 @@ struct zhook {
 #define ZHOOK_CAT_(a, b) a##b
 #define ZHOOK_CAT(a, b) ZHOOK_CAT_(a, b)
 #define ZHOOK_SAME_TYPE(a, b) \
-    typedef char ZHOOK_CAT(zhook_type_check_, __LINE__) \
-        [__builtin_types_compatible_p(__typeof__(a), __typeof__(b)) ? 1 : -1]
+    static_assert(__is_same(decltype(&(a)), decltype(&(b))), #a " and " #b " must have identical signatures")
 
 #define ZHOOK_REC(kind, site, expect, ours, stub, orig) \
     static const struct zhook ZHOOK_CAT(zhook_rec_, __LINE__) \
@@ -49,7 +48,7 @@ struct zhook {
  * written at vendor_fn + 10 before any read. */
 #define ZHOOK_ENTRY(vendor_fn, ours) \
     ZHOOK_SAME_TYPE(vendor_fn, ours); \
-    extern __typeof__(vendor_fn) vendor_fn##_orig; \
+    extern "C" decltype(vendor_fn) vendor_fn##_orig; \
     __asm__(".section .text.zorig." #vendor_fn ",\"ax\",@progbits\n" \
             "\t.align 2\n\t.global _" #vendor_fn "_orig\n\t.type _" #vendor_fn "_orig,STT_FUNC\n" \
             "_" #vendor_fn "_orig:\n" \

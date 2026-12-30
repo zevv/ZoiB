@@ -1,4 +1,4 @@
-/* zmod.h: our sub-modules behind the proxy module (packages/system/zbase/proxy.c).
+/* zmod.h: our sub-modules behind the proxy module (packages/system/zbase/proxy.cc).
  *
  * Each function is a sub-module under packages/module/<name>/, registered
  * with ZMOD_REGISTER().
@@ -135,47 +135,51 @@ static inline zjack_t *zmod_jack_at(const zinst_t *inst, int i)
     return (zjack_t *)n->item;
 }
 
-/* Author declaration. GCC and Clang fold a file-scope static const spec
- * into the ABI record below. Initialize every top-level field explicitly
- * (ZMOD_NONE for an empty table); individual callbacks default to null. */
+/* Only the ABI record is shipped. Deduce counts from static arrays so
+ * descriptor pointers and extents cannot be specified independently. */
+/* g++ "non-trivial designated initializers not supported": a [INDEX] entry is out of order, doubled or skipped. */
+template<class T>
+struct zmod_table {
+    const T *items = nullptr;
+    unsigned count = 0;
+    constexpr zmod_table() = default;
+    template<unsigned N>
+    consteval zmod_table(const T (&table)[N]) : items(table), count(N) {}
+};
+
 struct zmod_spec {
     uint32_t fid;
     enum zoib_quality quality;
     const char *name;
     enum zmod_category category;
     const char *help;
-    struct { const struct zmod_opt *items; unsigned count; } options;
-    struct { const struct zmod_jackdef *items; unsigned count; } jacks;
-    struct { const struct zmetric *items; unsigned count; } metrics;
+    zmod_table<zmod_opt> options;
+    zmod_table<zmod_jackdef> jacks;
+    zmod_table<zmetric> metrics;
     struct zmod_callbacks callbacks;
 };
 
-/* File-scope compound literals have static lifetime. sizeof includes any
- * designated indices, not just the number of initializers. */
-#define ZMOD_COUNT(type, ...) (sizeof((const type[]){ __VA_ARGS__ }) / sizeof(type))
-#define ZMOD_NONE { .items = 0, .count = 0 }
-#define ZMOD_OPTIONS(...) { .items = (const struct zmod_opt[]){ __VA_ARGS__ }, \
-                            .count = ZMOD_COUNT(struct zmod_opt, __VA_ARGS__) }
-#define ZMOD_JACKS(...)   { .items = (const struct zmod_jackdef[]){ __VA_ARGS__ }, \
-                            .count = ZMOD_COUNT(struct zmod_jackdef, __VA_ARGS__) }
-/* Per-instance metrics live in the package metric table; the spec points
- * at them. Declare the table above the spec, the items in it:
- *   ZMOD_METRIC_TABLE(room_metrics, ZMOD_METRIC_FN(state, state));
- *   ... .metrics = ZMOD_METRICS(room_metrics), ... */
+/* The spec references the original, section-placed metrics. */
 #define ZMOD_METRIC_TABLE(table, ...) \
-    static const struct zmetric table[] \
+    static constexpr zmetric table[] \
         __attribute__((section(ZMETRIC_SECTION), used, aligned(4))) = { __VA_ARGS__ }
-#define ZMOD_METRICS(table) { .items = (table), .count = sizeof(table) / sizeof((table)[0]) }
 /* A uint32_t member of the instance state. */
 #define ZMOD_METRIC_VAR(id, type, member) \
     ZMETRIC_ITEM(id, ZMET_INSTANCE, ZMETRIC_VARIABLE, offset, __builtin_offsetof(type, member), \
-                 __builtin_types_compatible_p(__typeof__(((type *)0)->member), uint32_t) && \
+                 __is_same(decltype(((type *)0)->member), uint32_t) && \
                  !(__builtin_offsetof(type, member) & 3))
 #define ZMOD_METRIC_FN(id, fn) \
     ZMETRIC_ITEM(id, ZMET_INSTANCE, ZMETRIC_FUNCTION, instance, fn, \
-                 __builtin_types_compatible_p(__typeof__(fn), uint32_t (struct zinst *)))
+                 __is_same(decltype(fn), uint32_t (struct zinst *)))
 /* Populate both fields of the fixed-size option record. */
-#define ZMOD_VALUES(...) { __VA_ARGS__ }, .nvalues = ZMOD_COUNT(char *, __VA_ARGS__)
+template<unsigned initial, unsigned N>
+consteval unsigned zmod_values(const char *const (&)[N])
+{
+    static_assert(initial < N && N <= ZMOD_MAX_VALUES, "invalid option range");
+    return N;
+}
+#define ZMOD_VALUES(default_, ...) .nvalues = zmod_values<default_>({ __VA_ARGS__ }), \
+    .def = (default_), .values = { __VA_ARGS__ }
 
 #define ZMOD_AUDIO_IN(...)  { .dir = ZJACK_IN,  .type = ZJACK_AUDIO, __VA_ARGS__ }
 #define ZMOD_AUDIO_OUT(...) { .dir = ZJACK_OUT, .type = ZJACK_AUDIO, __VA_ARGS__ }
@@ -198,11 +202,12 @@ struct zmod_spec {
 /* Firmware 5.41 special-option callbacks at descriptor offsets +0x24/+0x28.
  * The editor passes the edited instance as the label's first argument.
  * codec is the saveable-data callback at +0x3c for SAVE and Undo; stock
- * loads through the proxy descriptor (zbase/proxy.c). size is the bytes it
+ * loads through the proxy descriptor (zbase/proxy.cc). size is the bytes it
  * writes (struct zmod.private_size). */
 #define ZMOD_REGISTER_EDITOR(c, label, special, pick, codec, size) \
+    static_assert((c).options.count <= ZMOD_MAX_OPTS && (c).fid <= ZMOD_MAX_FID); \
     ZOIB_QUALITY((c).quality); \
-    static const struct zmod zmod_rec_##c; \
+    extern const struct zmod zmod_rec_##c; \
     static const char *c##_v_opt_name(int o) { return zmod_opt_name(&zmod_rec_##c, o); } \
     static const char *c##_v_opt_help(int o) { return zmod_opt_help(&zmod_rec_##c, o); } \
     static const char *c##_v_jack_help(int j) { return zmod_jack_help(&zmod_rec_##c, j); } \
@@ -212,17 +217,17 @@ struct zmod_spec {
         const char *(*const name)(int, int, int) = label; \
         return name ? name(u, o, v) : zmod_opt_value_name(&zmod_rec_##c, o, v); \
     } \
-    static const struct zmod zmod_rec_##c __attribute__((section(ZMOD_SECTION), used, aligned(ZMOD_ALIGN))) = { \
+    const struct zmod zmod_rec_##c __attribute__((section(ZMOD_SECTION), used, aligned(ZMOD_ALIGN))) = { \
         .vdesc = { \
             .id = ZMOD_VENDOR_ID, .category = (c).category, .nopts = (c).options.count, \
             .name = (c).name, .process = zmod_process, .init = zmod_init, \
             .opt_name = c##_v_opt_name, .opt_help = c##_v_opt_help, .jack_help = c##_v_jack_help, \
             .opt_count = c##_v_opt_count, .opt_value_name = c##_v_opt_value_name, \
-            .cb = { [0] = (void *)special, [1] = (void *)pick, [5] = (void *)zmod_free, \
-                    [6] = (void *)codec }, .help = (c).help, \
+            .cb = { (void *)special, (void *)pick, 0, 0, 0, (void *)zmod_free, \
+                    (void *)codec }, .help = (c).help, \
         }, \
         .magic = ZMOD_MAGIC, .fid = (c).fid, \
-        .opts = (c).options.items, .nopts = (c).options.count, \
+        .nopts = (c).options.count, .opts = (c).options.items, \
         .jacks = (c).jacks.items, .njacks = (c).jacks.count, \
         .callbacks = (c).callbacks, .private_size = (size), \
         .metrics = (c).metrics.items, .nmetrics = (c).metrics.count, \

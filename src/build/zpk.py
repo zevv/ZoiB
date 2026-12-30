@@ -256,7 +256,7 @@ def needs_debug(elf):
         names = section_bytes(elf, elf.sections[symtab[6]])
         for n, _, _, info, _, _ in SYMBOL.iter_unpack(section_bytes(elf, symtab)):
             name = names[n:names.index(b'\0', n)]
-            if name == b'_zoib_exports' or ((info & 15) == 4 and name.endswith(b'.c')):  # STT_FILE
+            if name == b'_zoib_exports' or ((info & 15) == 4 and name.endswith((b'.c', b'.cc'))):  # STT_FILE
                 return True
     return False
 

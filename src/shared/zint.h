@@ -17,6 +17,6 @@ typedef unsigned long long uint64_t;
 typedef __UINTPTR_TYPE__ uintptr_t;
 #endif
 
-#define ZOIB_ASSERT(c, m) typedef char m[(c) ? 1 : -1]
+#define ZOIB_ASSERT(c, m) static_assert(c, #m)
 
 #endif

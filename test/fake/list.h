@@ -44,7 +44,7 @@ static const char *fake_list_row(int index) { return fake_list.client->row(index
 static void fake_list_pick(int row) { fake_list.client->pick(row); }
 static void fake_list_back(void) { fake_list.client->back(); }
 
-/* As list.c leave(): stock replaced the list or a notice (a patch load).
+/* As list.cc leave(): stock replaced the list or a notice (a patch load).
  * The stock notice forgets its dismiss callback. */
 static void fake_list_leave(void)
 {

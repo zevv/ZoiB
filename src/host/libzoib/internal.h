@@ -23,7 +23,7 @@ zoib_result request_with_origin(zoib_session *s, unsigned service, unsigned vers
 static inline zoib_result request(zoib_session *s, unsigned service, unsigned version, unsigned op,
                                   const void *args, unsigned size, struct reply *out)
 {
-    return request_with_origin(s, service, version, op, args, size, out, NULL);
+    return request_with_origin(s, service, version, op, args, size, out, nullptr);
 }
 
 static inline uint32_t get32(const uint8_t *p) { return zget_le(p, 4); }

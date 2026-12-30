@@ -9,7 +9,7 @@
 #include "zoia.h"
 #include "zoib_result.h"
 
-#define ZHOST_API __attribute__((visibility("default")))
+#define ZHOST_API extern "C" __attribute__((visibility("default")))
 
 ZHOST_API const char *zhost_error(zoib_result status);
 ZHOST_API int zhost_block_size(void);

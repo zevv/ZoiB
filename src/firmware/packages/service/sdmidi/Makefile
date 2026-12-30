@@ -1,1 +1,1 @@
-sources := service.c
+sources := service.cc

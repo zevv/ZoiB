@@ -1,4 +1,4 @@
-/* Stock 5.41 card and FAT layer that boot/fs.c calls, on an eight-sector
+/* Stock 5.41 card and FAT layer that boot/fs.cc calls, on an eight-sector
  * fake card. Include before the firmware source. Callbacks run inline: a
  * stock call completes before it returns. */
 #ifndef TEST_STOCK_FS_H
@@ -169,11 +169,11 @@ static int fw_fs_truncate(struct fw_file *f, void (*cb)(unsigned))
 static int fw_fs_list(struct fw_dir *p, fw_list_cb cb)
 {
     assert(p == &dir);
-    struct fw_entry **list = calloc(ndir ? ndir : 1, sizeof *list);
+    struct fw_entry **list = (struct fw_entry **)calloc(ndir ? ndir : 1, sizeof *list);
     for (unsigned i = 0; i < ndir; ++i) {
         const unsigned char *e = slot_at(dirents[i].at);
-        struct fw_entry *f = list[i] = calloc(1, sizeof *f);
-        f->name = malloc(strlen(dirents[i].name) + 1);
+        struct fw_entry *f = list[i] = (struct fw_entry *)calloc(1, sizeof *f);
+        f->name = (char *)malloc(strlen(dirents[i].name) + 1);
         strcpy(f->name, dirents[i].name);
         memcpy(f->short_name, e, 11);
         f->is_dir = dirents[i].is_dir;
@@ -199,7 +199,7 @@ static int fw_fs_open(struct fw_dir *p, const char *name, void (*cb)(struct fw_f
     unsigned n = dirents[found].at;
     const unsigned char *e = slot_at(n);
     rfile = (struct fw_file){ .lba = volume.data_lba + n / 16, .slot = n % 16,
-        .size = slot_value(e, 28, 4), .cluster = slot_value(e, 20, 2) << 16 | slot_value(e, 26, 2) };
+        .cluster = slot_value(e, 20, 2) << 16 | slot_value(e, 26, 2), .size = slot_value(e, 28, 4) };
     cb(&rfile, 0);
     return 0;
 }

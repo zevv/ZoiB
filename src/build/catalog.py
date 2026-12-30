@@ -11,12 +11,11 @@ from package_docs import readme
 def emit(host: Host, module: Module, summary: str, description: str):
     # Dense entries for custom modules; a sparse FID does not reserve a hole.
     print(f'{{ ZOIB_CUSTOM_TYPE | {module.fid}u,')
-    print(f'{{ {json.dumps(module.name)}, {len(module.options)},')
+    print(f'{{ .name = {json.dumps(module.name)}, .count = {len(module.options)},')
     lines = [summary, description]
     lines.extend(f'{item.name}: {item.help}' for item in (*module.options, *module.jacks) if item.help)
     # Indent even multiline prose so it cannot close a framed help response.
     text = '\n'.join('  ' + line for part in lines if part for line in part.splitlines())
-    print(f'    .help = {json.dumps(text)},')
     if module.options:
         print('    .options = {')
         for option in module.options:
@@ -34,11 +33,13 @@ def emit(host: Host, module: Module, summary: str, description: str):
         knob = 0
         suffix = ', {0}'
         if jack.when is not None:
-            suffix = f', .when = {{ [{jack.when}] = {jack.mask:#x}ULL }}'
+            suffix = ', { ' + '0, ' * jack.when + f'{jack.mask:#x}ULL }}'
         if inp and not audio:
             knob = host.default_knob(module, index)
         print(f'        {{ {json.dumps(jack.name)}, {index}, {inp}, {audio}, {knob}{suffix} }},')
-    print('        {0}\n    }\n},\n},')
+    print('        {0}\n    },')
+    print(f'    .help = {json.dumps(text)},')
+    print('},\n},')
 
 
 if __name__ == '__main__':

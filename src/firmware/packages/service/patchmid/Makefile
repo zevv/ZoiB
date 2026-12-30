@@ -1,1 +1,1 @@
-sources := patchmid.c
+sources := abi.cc patchmid.cc

@@ -1,4 +1,4 @@
 # Shared with the native module runner.
-proxy := proxy.c time.c clock.c
-sources := $(proxy) grid.c picker.c list.c asset.c
-bootstrap := sd_bootstrap.c
+proxy := proxy.cc time.cc clock.cc
+sources := $(proxy) grid.cc picker.cc list.cc asset.cc
+bootstrap := sd_bootstrap.cc

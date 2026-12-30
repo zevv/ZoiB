@@ -12,7 +12,7 @@
 struct nam_info {
     double snr;          /* dB on the built-in probe tail */
     unsigned clips;      /* internal saturations on that tail */
-    const char *detail;  /* static diagnostic on failure, else NULL */
+    const char *detail;  /* static diagnostic on failure, else nullptr */
 };
 zoib_result nam_compile(const struct zoib_blob *nam, void *out, size_t capacity,
                         size_t *size, struct nam_info *info);

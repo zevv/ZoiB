@@ -22,8 +22,8 @@ struct zoib_capture_status {
 
 /* Foreground only, one owner. On failure errno gives POSIX detail; never print.
  * Start requests zoib-patch:in, does not start JACK or connect any ports.
- * A failed start leaves *out NULL. Stop consumes the handle even on failure
- * (NULL is fine); if JACK close fails, callback storage is retained. */
+ * A failed start leaves *out nullptr. Stop consumes the handle even on failure
+ * (nullptr is fine); if JACK close fails, callback storage is retained. */
 zoib_result zoib_capture_start(struct zoib_capture **out);
 zoib_result zoib_capture_stop(struct zoib_capture *capture);
 zoib_result zoib_capture_get_status(struct zoib_capture *capture, struct zoib_capture_status *out);

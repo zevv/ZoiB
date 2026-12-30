@@ -68,7 +68,7 @@ class Commands(unittest.TestCase):
         # A family missing from the root registry would also be missing from
         # both --all and the manual. Compare against an independent inventory.
         source = ZOIB.parents[1] / 'src/host/zoib'
-        families = {p.stem[4:] for p in source.glob('cmd_*.c')}
+        families = {p.stem[4:] for p in source.glob('cmd_*.cc')}
         public = {line.split()[2] for line in self.help('help', '--all').decode().splitlines()
                   if line.startswith('usage: zoib ')}
         self.assertEqual(families, public | {'help', 'manual'})

@@ -1,2 +1,2 @@
-resident := zoib.c zoib_sd.c null.c
-loader := stage1.c install.c interfaces.c zoib_sd.c platform.c sched.c fs.c
+resident := zoib.cc zoib_sd.cc null.cc
+loader := stage1.cc install.cc interfaces.cc zoib_sd.cc platform.cc sched.cc fs.cc

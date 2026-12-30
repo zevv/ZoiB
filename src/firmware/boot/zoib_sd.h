@@ -11,7 +11,7 @@
  * leave partial bytes in dst; an absent file does not touch dst.
  */
 /* Stage0 build reads only /zoib/boot.zbx. */
-int zoib_sd_read(void *dst, unsigned capacity);
+extern "C" int zoib_sd_read(void *dst, unsigned capacity);
 
 /* Stage1 uses exact 8.3 names; a valid single case-only VFAT slot is allowed
  * before the /ZOIB entry or an eligible package SFN. */
@@ -23,7 +23,7 @@ struct zoib_sd_file {
 /* Visit eligible /ZOIB locators in directory order, including duplicates
  * and invalid locators for per-package handling. The locator is borrowed
  * only during the call; copy it to keep it for this boot/mount. The visitor
- * must not re-enter SD. Visit and out are required; context may be NULL.
+ * must not re-enter SD. Visit and out are required; context may be nullptr.
  * On ZOIB_OK, *out receives the count (0 for absent/empty). Any error leaves
  * *out untouched; a non-OK visitor result aborts the scan and is returned
  * unchanged. */

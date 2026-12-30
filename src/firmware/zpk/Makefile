@@ -1,1 +1,1 @@
-sources := load.c hooks.c zpk_hooks.c
+sources := load.cc hooks.cc zpk_hooks.cc

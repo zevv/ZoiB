@@ -1,6 +1,6 @@
-common := main.c commands.c usage.c asset.c $(filter-out cmd_live.c,$(notdir $(wildcard host/zoib/cmd_*.c))) \
-          device.c result.c files.c stream.c graph.c session.c display.c render.c meter.c catalog.c \
-          help.c
-CLI_SRC := $(addprefix host/zoib/,$(common) cmd_live.c linux/posix.c linux/jack_api.c linux/jack.c \
-           linux/audio.c linux/capture/capture.c)
-WIN_SRC := $(addprefix host/zoib/,$(common) windows/platform.c windows/input.c windows/winmm.c)
+common := main.cc commands.cc usage.cc asset.cc $(filter-out cmd_live.cc,$(notdir $(wildcard host/zoib/cmd_*.cc))) \
+          device.cc result.cc files.cc stream.cc graph.cc session.cc display.cc render.cc meter.cc catalog.cc \
+          help.cc
+CLI_SRC := $(addprefix host/zoib/,$(common) cmd_live.cc linux/posix.cc linux/jack_api.cc linux/jack.cc \
+           linux/audio.cc linux/capture/capture.cc)
+WIN_SRC := $(addprefix host/zoib/,$(common) windows/platform.cc windows/input.cc windows/winmm.cc)

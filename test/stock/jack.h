@@ -1,4 +1,4 @@
-/* Stock calls of proxy.c for an unknown instance: fw_str_option_err
+/* Stock calls of proxy.cc for an unknown instance: fw_str_option_err
  * 0x0109d890, fw_jack_new 0x0003d9d8, which returns one jack, and
  * fw_list_append 0x0001a2b0 for a list of one node. */
 #ifndef TEST_STOCK_JACK_H

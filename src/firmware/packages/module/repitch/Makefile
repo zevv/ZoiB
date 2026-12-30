@@ -1,1 +1,1 @@
-sources := repitch.c
+sources := repitch.cc

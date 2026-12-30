@@ -2,7 +2,11 @@
 #define ZOIB_RESULT_H
 
 /* Stable ZoiB result codes, independent of platform errno values. */
+#ifdef __cplusplus
+typedef enum [[nodiscard]] zoib_result {
+#else
 typedef enum zoib_result {
+#endif
     ZOIB_OK         = 0,
     ZOIB_EINVAL     = 1,
     ZOIB_ENOMEM     = 2,

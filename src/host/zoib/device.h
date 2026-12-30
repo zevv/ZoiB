@@ -3,12 +3,17 @@
 #include "commands.h"
 #include "zoib.h"
 
-/* Borrowed for one validated operation; the dispatcher owns all handles. */
+/* The command borrows this owner. Destroy all handles before closing MIDI. */
 struct device {
-    zoib_session *session;
-    zoib_sd *sd;
-    zoib_patch *patch;
-    const char *where; /* NULL if the failure has already been reported. */
+    zoib_session *session = nullptr;
+    zoib_sd *sd = nullptr;
+    zoib_patch *patch = nullptr;
+    const char *where = "error"; /* nullptr if the failure has already been reported. */
+
+    device() = default;
+    device(const device &) = delete;
+    device &operator=(const device &) = delete;
+    ~device();
 };
 
 int device_run(const struct invocation *);

@@ -12,7 +12,7 @@
 #define MIDI_FORMAT "winmm:INPUT_ID,OUTPUT_ID"
 #define MIDI_DEVICE MIDI_FORMAT " (ZOIB_DEV)"
 #define MIDI_BACKENDS MIDI_DEFAULT
-#define MIDI_NOTES NULL
+#define MIDI_NOTES nullptr
 
 typedef struct _stati64 local_stat;
 
@@ -34,7 +34,7 @@ static inline FILE *open_output(const char *path, int exclusive)
     int fd = _open(path, _O_WRONLY | _O_CREAT | _O_BINARY | _O_NOINHERIT |
                    (exclusive ? _O_EXCL : _O_TRUNC), _S_IREAD | _S_IWRITE);
     if (fd < 0) {
-        return NULL;
+        return nullptr;
     }
     FILE *f = _fdopen(fd, "wb");
     if (!f) {

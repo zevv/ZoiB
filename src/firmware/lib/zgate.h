@@ -36,7 +36,7 @@ struct zgate_trigger {
 static inline int zgate_trigger_turn(struct zgate_trigger *t, int detents, int push)
 {
     if (!detents && push)
-        ++t->presses;
+        t->presses = t->presses + 1;
     return 1;
 }
 

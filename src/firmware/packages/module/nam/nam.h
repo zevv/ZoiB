@@ -34,16 +34,16 @@ static inline void nam_fast_free(struct work *w)
  * slower but correct. Return 0 only if the allocator returns null. */
 static inline struct work *nam_fast_alloc(struct history *history)
 {
-    struct work *w = fw_alloc(ZALLOC_FAST, sizeof *w + COPY_PAD);
+    struct work *w = (struct work *)fw_alloc(ZALLOC_FAST, sizeof *w + COPY_PAD);
     if (!w) return 0;
     /* fw_alloc zeroes the block: each pool pointer starts null. */
     w->pool[WORK] = w->rings;
     w->pool[SDRAM] = history->ring;
-    struct aux *aux = fw_alloc(ZALLOC_FAST, sizeof *aux);
+    struct aux *aux = (struct aux *)fw_alloc(ZALLOC_FAST, sizeof *aux);
     int ok = aux != 0;
     if (ok) w->pool[AUX] = aux->rings;
     for (int k = 0; ok && k < FAST_RINGS; ++k)
-        ok = (w->pool[FAST+k] = fw_alloc(ZALLOC_FAST, nam_fast[k].bytes + COPY_PAD)) != 0;
+        ok = (w->pool[FAST+k] = (uint8_t *)fw_alloc(ZALLOC_FAST, nam_fast[k].bytes + COPY_PAD)) != 0;
     if (!ok) {
         nam_fast_free(w);
         return 0;

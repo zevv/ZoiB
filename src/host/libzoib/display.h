@@ -10,9 +10,10 @@ struct display_cursor {
     uint32_t next;
 };
 
+enum batch_kind { DISPLAY_CHANGES, DISPLAY_SNAPSHOT, DISPLAY_GAP };
 struct display_batch {
     unsigned size;
-    enum { DISPLAY_CHANGES, DISPLAY_SNAPSHOT, DISPLAY_GAP } kind;
+    batch_kind kind;
     uint8_t bytes[ZPANEL_HISTORY];
 };
 
@@ -30,11 +31,12 @@ struct display_menu {
     bool selected;
 };
 
+enum screen_kind {
+    SCREEN_UNSYNCED, SCREEN_UNKNOWN, SCREEN_BLANK, SCREEN_GRID, SCREEN_CONNECTION,
+    SCREEN_POPUP, SCREEN_SLIDER, SCREEN_SCOPE, SCREEN_PROMPT, SCREEN_EDIT, SCREEN_LIST
+};
 struct display_screen {
-    enum {
-        SCREEN_UNSYNCED, SCREEN_UNKNOWN, SCREEN_BLANK, SCREEN_GRID, SCREEN_CONNECTION,
-        SCREEN_POPUP, SCREEN_SLIDER, SCREEN_SCOPE, SCREEN_PROMPT, SCREEN_EDIT, SCREEN_LIST
-    } kind;
+    screen_kind kind;
     union {
         struct display_menu menu;
         struct { char name[17], title[17], preset[4], page[4], footer[16]; } grid;

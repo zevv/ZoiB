@@ -5,7 +5,7 @@
 
 /* One compiler behind zoib_compile. On success the plug writes its summary
  * line first, then warnings. On failure it writes only errors. The log calls
- * back into asset.c, so a plug links without it (test/ir.c). */
+ * back into asset.cc, so a plug links without it (test/ir.cc). */
 enum asset_line { ASSET_SUMMARY, ASSET_WARNING, ASSET_ERROR };
 struct asset_log {
     void (*line)(struct asset_log *, enum asset_line, const char *format, va_list);

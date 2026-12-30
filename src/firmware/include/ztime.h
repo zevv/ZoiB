@@ -13,8 +13,8 @@
 #define ZTIME_TRANSPORT_OPTION \
     { .name = "transport", \
       .help = "Named Transport A to P. Use the same ID on master and readers; one master per ID.", \
-      .values = ZMOD_VALUES("A", "B", "C", "D", "E", "F", "G", "H", \
-                            "I", "J", "K", "L", "M", "N", "O", "P"), .def = 0 }
+      ZMOD_VALUES(0, "A", "B", "C", "D", "E", "F", "G", "H", \
+                            "I", "J", "K", "L", "M", "N", "O", "P") }
 #define ZTIME_ID(value) ((value) & (ZTIME_IDS - 1u))
 
 /* Raw saved function ids (opt[7]), not slots in the time registry. */

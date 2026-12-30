@@ -10,12 +10,13 @@ WIN_CROSS ?= x86_64-w64-mingw32-
 WIN_ZLIB := host/zoib/windows/libz.a
 WIN_CC := $(WIN_CROSS)gcc
 WIN_BUILD := .obj/host/windows
-WIN_FLAGS := -O2 -Wall -Wextra -Werror -std=c11 -Ishared -Ihost/libzoib/include -Ihost/libzoib \
+WIN_FLAGS := -O2 -Wall -Wextra -Werror -Ishared -Ihost/libzoib/include -Ihost/libzoib \
              $(CLI_INCLUDES) -Ihost/zoib/windows
 WIN_LINK := -static -s -Wl,--no-insert-timestamp -lwinmm
 
 $(eval $(call host-group,windows,$(WIN_SRC) $(SDK_SRC),$(WIN_FLAGS),$(WIN_LINK)))
 $(WIN_BUILD)/config $(windows_objs): private override HOSTCC := $(WIN_CC)
+$(WIN_BUILD)/config $(windows_objs): private override HOSTCXX := $(WIN_CROSS)g++
 $(WIN_BUILD)/config: private override HOSTLDFLAGS :=
 $(windows_objs): host/windows.mk
 $(WIN_BUILD)/host/zoib/catalog.o: $(NATIVE)/native.inc
@@ -31,10 +32,11 @@ windows: $(WIN_CLI)
 	    if (dll=="winmm.dll") winmm=1; else if (dll!="kernel32.dll" && dll!="msvcrt.dll") \
 	    { print "Unexpected DLL: " $$3; bad=1 } } END { exit bad || !x64 || !winmm }' $(WIN_BUILD)/imports >&2
 
-$(WIN_BUILD)/winmm-test.exe: ../test/winmm.c $(WIN_BUILD)/config host/windows.mk \
+$(WIN_BUILD)/winmm-test.exe: ../test/winmm.cc $(WIN_BUILD)/config host/windows.mk \
         $(WIN_BUILD)/host/zoib/windows/input.o $(WIN_BUILD)/host/zoib/windows/platform.o \
         $(WIN_BUILD)/host/zoib/stream.o
-	$(call step,WINCC,$<) $(WIN_CC) $(WIN_FLAGS) -MMD -MP -MF $@.d $< $(filter %.o,$^) $(WIN_LINK) -o $@
+	$(call step,WINCXX,$<) $(WIN_CROSS)g++ $(CXX_MODE) $(WIN_FLAGS) -MMD -MP -MF $@.d -c $< -o $@.o
+	$(call step,WINLD) $(WIN_CC) $@.o $(filter %.o,$^) $(WIN_LINK) -o $@
 -include $(WIN_BUILD)/winmm-test.exe.d
 
 test-windows: windows $(WIN_BUILD)/winmm-test.exe

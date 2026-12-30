@@ -1,4 +1,4 @@
-"""Build-only ABI evidence from a final, ordinary Blackfin C link with DWARF-4.
+"""Build-only C ABI evidence from a final Blackfin C or C++ link with DWARF-4.
 
 Use the matching GNU readelf. The final linker owns the import range; the
 packer owns image offsets, fixups, and serialization. This module owns only
@@ -28,6 +28,7 @@ class AbiError(ValueError):
 
 
 _WORD = 4
+_CPP = 0x04  # GCC emits DW_LANG_C_plus_plus for -std=c++20 -gdwarf-4.
 _IMPORT_SECTION = '.zoib_imports'
 _TAG = re.compile(r'zoib_([A-Z0-9_]+)_v([1-9][0-9]*)')
 _DIE = re.compile(r'\s*<(\d+)><([0-9a-f]+)>: Abbrev Number: (\d+)(?: \(DW_TAG_(\w+)\))?')
@@ -250,13 +251,29 @@ class _Types:
             raise die.error('missing array dimensions')
         return tuple(counts)
 
+    def check_tag(self, die: _Die, *allowed: str) -> None:
+        # GCC gives a typedef of an anonymous aggregate/enum a C++ linkage
+        # name. Verify it against the typedef; it is not a C tag or ABI fact.
+        if 'linkage_name' in die.attrs and not die.name() and self.get(die.unit).num('language') == _CPP:
+            link = die.name('linkage_name')
+            if any(d.kind == 'typedef' and d.unit == die.unit and d.name() and
+                   link == f'{len(d.name())}{d.name()}' and d.ref() == die.offset for d in self.nodes.values()):
+                allowed += ('linkage_name',)
+        die.check('name', 'byte_size', 'alignment', *allowed)
+
     def members(self, die: _Die) -> tuple[_Member, ...]:
         if die.kind not in ('structure_type', 'union_type'):
             raise die.error('expected a C struct or union')
-        die.check('name', 'byte_size', 'alignment', 'export_symbols')
+        self.check_tag(die, 'export_symbols')
         size = self.size(die.offset) * 8
         members, names, end = [], set(), 0
         for m in die.children:
+            # C++ nests an inline aggregate's type DIE beside its member.
+            # Follow and validate that type via the member, not as extra storage.
+            if (m.kind in ('structure_type', 'union_type') and not m.name() and
+                    self.get(die.unit).num('language') == _CPP and
+                    any(c.kind == 'member' and self.target(c) == m.offset for c in die.children)):
+                continue
             if m.kind != 'member':
                 raise m.error('expected a data member')
             m.check('name', 'type', 'alignment', 'data_member_location', 'byte_size',
@@ -310,7 +327,7 @@ class _Types:
                           for i, m in enumerate(members))
             return _Shape(facts, edges)
         if k == 'enumeration_type':
-            die.check('name', 'type', 'byte_size', 'encoding', 'alignment')
+            self.check_tag(die, 'type', 'encoding')
             size, encoding = self.size(die.offset), die.num('encoding')
             ref = self.target(die)
             underlying = self.get(ref)
@@ -337,7 +354,8 @@ class _Types:
             return _Shape((k, self.size(die.offset), self.dimensions(die), a), ((' element', self.target(die)),))
         if k == 'subroutine_type':
             die.check('type', 'prototyped', 'calling_convention')
-            if die.num('prototyped', 0) != 1:
+            # C++ has no unprototyped functions. GCC omits DW_AT_prototyped there.
+            if die.num('prototyped', int(self.get(die.unit).num('language') == _CPP)) != 1:
                 raise die.error('unprototyped function type')
             result = self.target(die, optional=True)
             if result is not None:
@@ -541,8 +559,8 @@ def _variable(types: _Types, variables: dict[int, list[_Die]], obj: _Symbol) -> 
     if len(matches) != 1:
         raise AbiError(f'{obj.name} at 0x{obj.at:x}: expected one DWARF variable definition, found {len(matches)}')
     die, origin = matches[0]
-    if types.get(die.unit).num('language') not in (0x01, 0x02, 0x0c, 0x1d, 0x2c):  # C89, C, C99, C11, C17
-        raise die.error('expected target C binding declaration')
+    if types.get(die.unit).num('language') not in (0x01, 0x02, _CPP, 0x0c, 0x1d, 0x2c):
+        raise die.error('expected target C or C++ binding declaration')
     die.check('name', 'type', 'linkage_name', 'location', 'external', 'alignment', 'specification')
     die.leaf()
     if origin.kind != 'variable':

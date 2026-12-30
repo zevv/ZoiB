@@ -93,7 +93,7 @@ struct zpk_contract {
     uint32_t init;                 /* TEXT offset, ~0u if absent */
     uint32_t retire;               /* TEXT offset, ~0u if absent */
     const uint8_t *interfaces;      /* borrowed wire declarations, even when empty */
-    uint16_t provides, requires;
+    uint16_t provides, imports;
 };
 
 /* Validated metadata, returned only on success. contract.interfaces borrows
@@ -126,7 +126,7 @@ zoib_result zpk_parse_geometry(const void *src, unsigned available,
 
 /* Read only the header and declared contract. available may include more
  * bytes up to total, the actual file length, not a header value. metadata
- * may be NULL; otherwise it must be disjoint from the inputs. */
+ * may be nullptr; otherwise it must be disjoint from the inputs. */
 zoib_result zpk_parse_metadata(const void *prefix, unsigned available, unsigned total,
                                const uint8_t build_id[ZPK_BUILD_SIZE], struct zpk_metadata *metadata);
 
@@ -158,7 +158,7 @@ static inline void zpk_read_contract(const uint8_t *file, struct zpk_contract *o
     out->interfaces = file + ZPK_CONTRACT_HEADER;
     uint32_t counts = zpk_word(file + ZPK_PROVIDES_OFFSET); /* both u16 counts */
     out->provides = (uint16_t)counts;
-    out->requires = (uint16_t)(counts >> 16);
+    out->imports = (uint16_t)(counts >> 16);
 }
 
 #endif

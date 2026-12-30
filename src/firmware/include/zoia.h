@@ -36,7 +36,7 @@ typedef struct {
 #define ZFAST       __attribute__((section(".l1.text")))
 #define ZGROUP(g)   __attribute__((section(".text.zgroup." g)))
 
-/* Build record (lib/zinfo.c), 64 bytes. magic and version come from the
+/* Build record (lib/zinfo.cc), 64 bytes. magic and version come from the
  * compiler; build/mkimage.py writes base_sha256 and build_id. */
 #define ZINFO_MAGIC     "ZOIBFW1"
 typedef struct {
@@ -52,7 +52,9 @@ ZOIB_ASSERT(sizeof(zinfo_t) == 64, zinfo_size);
 #else
 struct ztransfer_stream;
 #include "zoia_sd.h"
+extern "C" {
 #include "fwsyms.h"
+}
 #include "zhook.h"
 #endif
 

@@ -7,8 +7,8 @@
  * present jack for each live_process() call. */
 struct runner {
     struct live_bridge bridge;
-    atomic_int disconnected;
-    void *audio; /* Initially NULL; owned backend state. */
+    std::atomic_int disconnected;
+    void *audio; /* Initially nullptr; owned backend state. */
 };
 
 struct audio_backend {

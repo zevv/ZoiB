@@ -10,7 +10,7 @@ struct display_format {
     unsigned fps; /* Zero for a snapshot. */
     int (*write)(const struct zoib_frame *, unsigned header_fps);
 };
-extern const struct display_format display_formats[]; /* Default first, NULL name terminates. */
+extern const struct display_format display_formats[]; /* Default first, nullptr name terminates. */
 const struct display_format *display_format(const char *name);
 zoib_result display_render(zoib_display *, const struct display_format *);
 zoib_result display_print(zoib_display *);

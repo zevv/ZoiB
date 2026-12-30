@@ -10,10 +10,10 @@ name := $(notdir $(patsubst %/,%,$(dir)))
 ifeq ($(filter yes:yes yes:no no:yes no:no,$(pedal_only):$(assets)),)
 $(error $(manifest): pedal_only and assets must be yes or no)
 endif
-ifeq ($(filter %.c,$(sources)),)
+ifeq ($(filter %.cc,$(sources)),)
 $(error $(manifest): sources must include a C file)
 endif
-ifneq ($(strip $(filter-out %.c %.S,$(sources)) $(filter-out %.c,$(adapters))),)
+ifneq ($(strip $(filter-out %.cc %.S,$(sources)) $(filter-out %.cc,$(adapters))),)
 $(error $(manifest): expected C or assembly sources and C adapters)
 endif
 files := $(sources) $(adapters)
@@ -24,8 +24,8 @@ ifneq ($(words $(files)),$(words $(sort $(basename $(files)))))
 $(error $(manifest): multiple inputs for the same object)
 endif
 
-c_src := $(addprefix $(dir),$(filter %.c,$(sources)))
-core := $(call objects,$(PACKAGE),$(c_src))
+cxx_src := $(addprefix $(dir),$(filter %.cc,$(sources)))
+core := $(call objects,$(PACKAGE),$(cxx_src))
 asm := $(addprefix $(PACKAGE)/$(dir),$(patsubst %.S,%.o,$(filter %.S,$(sources))))
 aux := $(call objects,$(PACKAGE),$(addprefix $(dir),$(adapters)))
 elf := $(PACKAGE)/modules/$(name).elf
@@ -34,7 +34,7 @@ MODULES += $(name)
 MODULE_OBJS += $(core)
 ASM_OBJS += $(asm)
 ADAPTER_OBJS += $(aux)
-$(core) $(aux): $(PACKAGE)/%.o: %.c $(manifest)
+$(core) $(aux): $(PACKAGE)/%.o: %.cc $(manifest)
 $(asm): $(manifest)
 $(core) $(asm) $(aux): private module_flags := -I$(dir)
 asset_obj :=
@@ -57,7 +57,7 @@ endif
 native := $(NATIVE)/modules/$(name).o
 NATIVE_GROUPS += $(native)
 NATIVE_READMES += $(dir)README.md
-NATIVE_SRCS += $(c_src)
-$(call objects,$(NATIVE),$(c_src)): private module_flags := -I$(dir)
-$(native): $(call objects,$(NATIVE),$(c_src)) $(manifest) build/module.mk
+NATIVE_SRCS += $(cxx_src)
+$(call objects,$(NATIVE),$(cxx_src)): private module_flags := -I$(dir)
+$(native): $(call objects,$(NATIVE),$(cxx_src)) $(manifest) build/module.mk
 endif

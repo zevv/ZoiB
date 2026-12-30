@@ -1,1 +1,1 @@
-sources := iq.c
+sources := iq.cc

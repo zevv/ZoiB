@@ -1,1 +1,1 @@
-sources := sync_lfo.c
+sources := sync_lfo.cc

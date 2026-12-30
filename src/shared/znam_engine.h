@@ -7,6 +7,7 @@
 #include "znam_model.h"
 
 #ifdef __bfin__
+extern "C" {
 void nam_copy(void *dst, const void *src, int words);
 void nam_expand(struct work *, const int32_t *, const int *);
 typedef void nam_kernel(struct work *, const int *geo, const uint32_t *stream);
@@ -14,6 +15,7 @@ typedef void nam_mix(struct work *, const uint32_t *stream);
 extern nam_kernel nam_pair6, nam_pair6s, nam_pair15, nam_pair15s;
 extern nam_kernel nam_mono6, nam_mono6s, nam_mono15, nam_mono15s;
 extern nam_mix nam_mix0, nam_mix1, nam_mix2, nam_mix3;
+}
 
 static inline int narrow(int v)
 {
@@ -93,7 +95,7 @@ static int render(const struct model *model, struct work *work, struct history *
 #endif
     }
     /* Reuse the dead window for the output convolution. */
-    int16_t (*head)[4] = (void *)work->win;
+    int16_t (*head)[4] = (int16_t (*)[4])work->win;
     nam_copy(head, aux->head, sizeof aux->head >> 2);
     int s0 = f->head_shift[0], s1 = f->head_shift[1], s2 = f->head_shift[2];
     for (int n = 0; n < BLOCK; ++n) {

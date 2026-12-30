@@ -52,7 +52,7 @@ def archive(pedal: dict[Path, bytes], pages: dict[str, bytes], portable: set[int
     files[Path('sdk/include/zoib_result.h')] = read(base.ROOT / 'shared/zoib_result.h')
     for path in sources:
         if ('..' in path.parts or not path.parts or path.parts[0] not in ('host', 'shared') or
-                (path.name != 'Makefile' and path.suffix not in ('.c', '.h'))):
+                (path.name not in ('Makefile', 'exports.map') and path.suffix not in ('.cc', '.h', '.hh'))):
             raise ValueError(f'{path}: invalid SDK source path')
         files[Path('sdk') / path] = read(base.ROOT / path)
 

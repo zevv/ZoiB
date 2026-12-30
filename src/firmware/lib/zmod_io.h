@@ -9,7 +9,9 @@
 #include "zhost_mod.h"
 #else
 #define ZOIB_FWSYMS_MODULE_ONLY
+extern "C" {
 #include "fwsyms.h"
+}
 #undef ZOIB_FWSYMS_MODULE_ONLY
 #ifndef ZOIB_FWSYMS_MODULE_H
 #error "Regenerate fwsyms.h with build/syms.py for module IO"
