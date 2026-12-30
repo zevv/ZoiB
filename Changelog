@@ -1,14 +1,16 @@
 
+- new: added 'zoib metrics' and sdk support for package and module metrics
+- chg: ZPK v4, added jump, pointer and word hooks
 - new: added unity package perf optimization
 - new: added simple powf() cache
 - new: SRAM package adds two fast heaps to the firmware
 - new: restored win32 zoib.exe build
-- new: added 'zoib sd rm' and analogue sdk function
+- new: added 'zoib sd rm' and related sdk function
 - chg: improved display rendering, more output formats
 - new: added I/Q phase splitter
 - chg: cli docs and help restructuring
-- chg: remote patch no longer blocked by being in a submenu
-- chg: IR convolution perf improvements, requires compile first
+- chg: remote patching no longer blocked when lingering in a menu
+- chg: IR convolution improvements, pre-cook IR on the host first
 - new: moved dpy rendering and compilation from cli into libzoib
 - fix: SD card browsers handle hot plugging
 - new: full support of long file names in picker and patches
