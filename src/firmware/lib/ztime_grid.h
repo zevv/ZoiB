@@ -1,17 +1,23 @@
-/* Sync LFO grid phase and crossing tracker. */
+/* Shared Transport grid phase and crossing tracker. */
 #ifndef ZTIME_GRID_H
 #define ZTIME_GRID_H
 #include "ztime_panel.h"
 
-enum ztime_grid_option { ZTIME_NOTE_OPT, ZTIME_MUL_OPT, ZTIME_DIV_OPT, ZTIME_WAVE_OPT, ZTIME_ID_OPT };
-enum ztime_wave { ZTIME_SAW, ZTIME_TRIANGLE, ZTIME_SQUARE, ZTIME_TRIGGER, ZTIME_SINE };
 /* Saved note indices: 0 and 1 retain the original quarters/bars meanings. */
 enum ztime_note { ZTIME_4TH, ZTIME_BAR, ZTIME_WHOLE, ZTIME_HALF, ZTIME_8TH, ZTIME_16TH, ZTIME_32ND };
 
+#define ZTIME_NOTES "1/4", "bar", "1/1", "1/2", "1/8", "1/16", "1/32"
+
+struct ztime_unit {
+    uint32_t whole, tick, width;
+};
+
 struct ztime_grid_sample {
     enum ztime_status status;
-    uint32_t phase;
-    int fire;
+    uint32_t phase, tick; /* tick within the underlying note, before multiplication */
+    bool fire;
+    bool lost;  /* the name or owner changed since the last matching block */
+    bool reset; /* same owner, new reset or seek */
 };
 
 struct ztime_track {
@@ -68,13 +74,12 @@ static inline uint32_t ztime_phase(uint32_t whole, unsigned tick, unsigned width
  * quarter ordinal before multiplying it, and split its tick exactly (45000
  * is divisible by 8). For long notes keep the low ordinal bits in the tick.
  * Bar uses its own ordinal and current meter, not a whole note. */
-static inline uint32_t ztime_note_phase(const struct ztime_position *p, unsigned note,
-                                        unsigned cycles, unsigned span)
+static inline ztime_unit ztime_note_position(const ztime_position *p, unsigned note, unsigned span)
 {
     uint32_t whole = p->quarter;
     unsigned tick = p->quarter_tick, width = ZTIME_QUARTER;
     if (note == ZTIME_BAR)
-        return ztime_phase(p->bar, p->bar_tick, ztime_bar_width(p->numerator, p->denom_shift), cycles, span);
+        return {p->bar, p->bar_tick, ztime_bar_width(p->numerator, p->denom_shift)};
     if (note == ZTIME_WHOLE || note == ZTIME_HALF) {
         unsigned shift = note == ZTIME_WHOLE ? 2 : 1;
         tick += (whole & ((1u << shift) - 1u)) * ZTIME_QUARTER;
@@ -94,18 +99,17 @@ static inline uint32_t ztime_note_phase(const struct ztime_position *p, unsigned
         while (whole >= span)
             whole -= span;
     }
-    return ztime_phase(whole, tick, width, cycles, span);
+    return {whole, tick, width};
 }
 
 /* The first valid sample gives phase, but edges require adjacent samples
- * from the same owner, name and grid. Call only on a new dispatch. */
+ * from the same owner, name and grid. Loss and reset compare with the last
+ * matching block, adjacent or not. Call only on a new dispatch. */
 static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, unsigned id,
-                                                      zoib_result rv, const uint8_t *opts)
+                                                      zoib_result rv, unsigned note, unsigned mul,
+                                                      unsigned div, ztime_sample &sample)
 {
-    struct ztime_sample sample;
     const struct ztime_position *p = &sample.position;
-    unsigned note = opts[ZTIME_NOTE_OPT];
-    unsigned mul = (opts[ZTIME_MUL_OPT] & 7u) + 1, div = (opts[ZTIME_DIV_OPT] & 7u) + 1;
     struct ztime_grid_sample grid = { .status = ZTIME_NONE };
     int same_id = t->id == id;
     if (rv == ZOIB_OK) {
@@ -121,10 +125,15 @@ static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, un
     if (note > ZTIME_32ND) {
         note = ZTIME_4TH;
     }
-    grid.phase = ztime_note_phase(p, note, mul, div);
-    if (p->running && same_id && t->owner == sample.owner &&
-        ztime_equal(ztime_prev(sample.block), t->previous) &&
-        t->note == note && t->mul == mul && t->div == div) {
+    ztime_unit unit = ztime_note_position(p, note, div);
+    grid.tick = unit.tick;
+    grid.phase = ztime_phase(unit.whole, unit.tick, unit.width, mul, div);
+    bool same_owner = same_id && t->owner == sample.owner;
+    bool adjacent = same_owner && ztime_equal(ztime_prev(sample.block), t->previous) &&
+                    t->note == note && t->mul == mul && t->div == div;
+    grid.lost = t->owner && !same_owner;
+    grid.reset = t->owner && same_owner && p->reset != t->reset;
+    if (p->running && adjacent) {
         /* <= 8 cycles per unit, unit >= 5625 ticks, advancing <= 350
          * ticks/block including tap and MIDI correction. Crossings stay
          * over two blocks apart even through a meter change; a phase

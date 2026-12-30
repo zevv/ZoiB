@@ -13,6 +13,8 @@
 /* Panel */
 
 enum { OUTPUT };
+enum { ZTIME_NOTE_OPT, ZTIME_MUL_OPT, ZTIME_DIV_OPT, ZTIME_WAVE_OPT, ZTIME_ID_OPT };
+enum { ZTIME_SAW, ZTIME_TRIANGLE, ZTIME_SQUARE, ZTIME_TRIGGER, ZTIME_SINE };
 
 static void sync_fmt(zjack_t *jack, int32_t value, char *buf)
 {
@@ -63,7 +65,10 @@ static void sync_process(zinst_t *inst)
     }
 
     unsigned id = ZTIME_ID(inst->opt[ZTIME_ID_OPT]);
-    struct ztime_grid_sample grid = ztime_grid_read(t, id, rv, inst->opt);
+    ztime_sample sample;
+    auto grid = ztime_grid_read(t, id, rv, inst->opt[ZTIME_NOTE_OPT],
+                                (inst->opt[ZTIME_MUL_OPT] & 7u) + 1,
+                                (inst->opt[ZTIME_DIV_OPT] & 7u) + 1, sample);
     uint32_t cv = 0;
 
     if (grid.status == ZTIME_MATCH) {
@@ -96,7 +101,7 @@ static constexpr zmod_opt sync_lfo_options[] = {
     [ZTIME_NOTE_OPT] = {
         .name = "note",
         .help = "Bar follows meter; all note lengths follow quarter time.",
-        ZMOD_VALUES(ZTIME_4TH, "1/4", "bar", "1/1", "1/2", "1/8", "1/16", "1/32"),
+        ZMOD_VALUES(ZTIME_4TH, ZTIME_NOTES),
     },
 
     [ZTIME_MUL_OPT] = {

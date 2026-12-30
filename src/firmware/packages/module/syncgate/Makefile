@@ -1,0 +1,1 @@
+sources := syncgate.cc
