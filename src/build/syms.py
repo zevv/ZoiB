@@ -30,6 +30,13 @@ def generate(root):
         print('#ifndef ZOIB_FWLAYOUT_H\n#define ZOIB_FWLAYOUT_H', file=out)
         print(f'#define ZPK_CODE_START 0x{base.layout.CODE_START:08x}', file=out)
         print(f'#define ZPK_CODE_END 0x{base.layout.CODE_END:08x}', file=out)
+        slot, original = base.layout.CALLBACK
+        print(f'#define FW_CALLBACK_SLOT 0x{base.FIRMWARE[slot]:08x}', file=out)
+        print(f'#define FW_CALLBACK_ORIG 0x{base.FIRMWARE[original]:08x}', file=out)
+        print(f'#define FW_STOCK_HEAPS {base.layout.STOCK_HEAPS}', file=out)
+        old, new = base.layout.JACK_KIND
+        print(f'#define FW_JACK_KIND_STOCK 0x{old:04x}', file=out)
+        print(f'#define FW_JACK_KIND_FAST 0x{new:04x}', file=out)
         for i, word in enumerate(base.ENTRY_WORDS):
             print(f'#define ZPK_ENTRY_OLD{i} 0x{word:08x}', file=out)
         print(f'#define FW_L1_B_FREE 0x{base.layout.L1_B_FREE:08x}', file=out)

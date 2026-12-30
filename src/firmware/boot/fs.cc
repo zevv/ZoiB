@@ -11,6 +11,11 @@
 #include "fs.h"
 #include "zoia.h"
 #include "zsd_busy.h"
+#ifndef ZOIB_HOST
+#include "bfin.hh"
+using bfin::barrier;
+using bfin::cycles;
+#endif
 
 #define SECTOR          512u
 #define FAT_EOC         0x0ffffff8u
@@ -117,18 +122,6 @@ void zsd_removed(unsigned arg)
     generation = generation + 1;
     fw_sd_abort(arg);
 }
-
-#ifndef ZOIB_HOST
-static unsigned cycles(void)
-{
-    unsigned c;
-
-    __asm__ volatile("%0 = CYCLES;" : "=d"(c));
-    return c;
-}
-
-static void barrier(void) { __asm__ volatile("ssync;" : : : "memory"); }
-#endif
 
 static int present(void)
 {

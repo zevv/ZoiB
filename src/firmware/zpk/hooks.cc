@@ -15,89 +15,98 @@ uint32_t zoib_branch(enum zoib_branch op, uint32_t address, uint32_t target)
     return (d << 15) | op | ((d >> 17) & 0xff);
 }
 
-void zoib_hook_at(const struct zoib_hooks *hooks, unsigned index, struct zoib_hook *out)
+zoib_hook::zoib_hook(const zoib_hooks &hooks, unsigned index)
 {
-    const uint8_t *r = hooks->records + index * ZPK_HOOK_SIZE;
-    uint32_t address = zpk_word(r);
-    uint32_t expected = zpk_word(r + 4);
-    uint32_t target = hooks->base + zpk_word(r + 8);
-    int entry = zpk_word(r + 12) != ZPK_NO_TRAMP;
-
-    address_t site = address;
+    const uint8_t *r = hooks.records + index * ZPK_HOOK_SIZE;
+    site = address = zpk_word(r);
+    expected[0] = zpk_word(r + 4);
+    unsigned value = zpk_word(r + 8);
+    tag.value = zpk_word(r + 12);
+    span = tag.half() ? 2 : tag.entry() ? 12 : 4;
 #ifdef ZOIB_HOST
-    if (hooks->host_code) {
-        site = (address_t)hooks->host_code + (address & ~3u);
-    }
+    if (tag.value == ZPK_POINTER) site = (address_t)hooks.host_callback;
+    else if (hooks.host_code) site += (address_t)hooks.host_code;
 #endif
-    out->address = address;
-    out->site = (volatile uint32_t *)site;
-    enum zoib_branch op;
-    if (entry) {
-        op = ZOIB_JUMP;
-        out->words = 3;
-        out->expected[0] = ZPK_ENTRY_OLD0;
-    } else {
-        op = ZOIB_CALL;
-        out->words = 1;
-        expected = zoib_branch(op, address, expected);
-        out->expected[0] = expected;
+    if (tag.literal()) {
+        replacement = value;
+        return;
     }
-    out->expected[1] = ZPK_ENTRY_OLD1;
-    out->expected[2] = expected;
-    out->replacement = target < hooks->base ? 0 : zoib_branch(op, address, target);
+    uint32_t target = hooks.base + value;
+    if (target < hooks.base) {
+        replacement = 0;
+    } else if (tag.value == ZPK_POINTER) {
+        replacement = target;
+    } else if (tag.value == ZPK_NO_TRAMP) {
+        uint32_t callee = expected[0];
+        expected[0] = callee >= ZPK_CODE_START && callee < ZPK_CODE_END ? zoib_branch(ZOIB_CALL, address, callee) : 0;
+        replacement = zoib_branch(ZOIB_CALL, address, target);
+    } else {
+        if (tag.entry()) {
+            expected[2] = expected[0];
+            expected[0] = ZPK_ENTRY_OLD0;
+            expected[1] = ZPK_ENTRY_OLD1;
+        }
+        replacement = zoib_branch(ZOIB_JUMP, address, target);
+    }
 }
 
-zoib_result zoib_hooks_check(const struct zoib_hooks *hooks)
+bool zoib_hook::valid(uint32_t previous_end) const
 {
-    if (!hooks || !hooks->count || !hooks->records) {
-        return ZOIB_EGUARD;
+    if (address < previous_end || (address & (tag.half() ? 1 : 3)) || replacement == expected[0]) return false;
+    if (tag.value == ZPK_POINTER) {
+        // Data is not a general write range. Only the stock ISR slot.
+        return address == FW_CALLBACK_SLOT && expected[0] == FW_CALLBACK_ORIG && replacement && !(replacement & 1);
     }
+    if (address > ZPK_CODE_END - span) return false;
+    if (tag.literal()) return !tag.half() || !((expected[0] | replacement) >> 16);
+    return expected[0] && replacement;
+}
 
+bool zoib_hook::matches() const
+{
+    if (tag.half()) return *(volatile uint16_t *)site == expected[0];
+    auto *p = (volatile uint32_t *)site;
+    return p[0] == expected[0] && (!tag.entry() || (p[1] == expected[1] && p[2] == expected[2]));
+}
+
+zoib_result zoib_hooks_check(const zoib_hooks *hooks)
+{
+    if (!hooks || !hooks->count || !hooks->records) return ZOIB_EGUARD;
     uint32_t end = ZPK_CODE_START;
     for (unsigned i = 0; i < hooks->count; ++i) {
-        struct zoib_hook h;
-        zoib_hook_at(hooks, i, &h);
-        unsigned span = 4 * h.words;
-
-        if (h.address < end || h.address > ZPK_CODE_END - span ||
-            !h.expected[0] || !h.replacement || h.replacement == h.expected[0]) {
-            return ZOIB_EGUARD;
-        }
-        end = h.address + span;
-
-        if (h.site[0] != h.expected[0] ||
-            (h.words == 3 && (h.site[1] != h.expected[1] || h.site[2] != h.expected[2]))) {
-            return ZOIB_EGUARD;
-        }
+        zoib_hook h(*hooks, i);
+        if (!h.valid(end) || !h.site || (h.tag.value != ZPK_TRY16 && !h.matches())) return ZOIB_EGUARD;
+#ifdef ZOIB_HOST
+        if (h.tag.conditional() && !hooks->host_commit) return ZOIB_EGUARD;
+#endif
+        end = h.address + h.span;
     }
-
     return ZOIB_OK;
 }
 
-zoib_result zoib_hooks_apply_locked(const struct zoib_hooks *hooks,
-                                    void (*sync_code)(uint32_t, unsigned))
+zoib_result zoib_hooks_apply_locked(const zoib_hooks *hooks, void (*sync_code)(uint32_t, unsigned))
 {
-    if (!sync_code) {
-        return ZOIB_EGUARD;
+    if (!sync_code || zoib_hooks_check(hooks) != ZOIB_OK) return ZOIB_EGUARD;
+
+    // Immutable plan. No errors, allocation or rollback beyond this point.
+    for (unsigned i = 0; i < hooks->count; ++i) {
+        zoib_hook h(*hooks, i);
+        if (h.tag.conditional()) {
+#ifdef ZOIB_HOST
+            auto *commit = hooks->host_commit;
+#else
+            auto *commit = (hook_commit *)(hooks->base + h.tag.predicate());
+#endif
+            if (!commit()) continue;
+        }
+        if (h.tag.half()) {
+            if (h.tag.value == ZPK_TRY16 && !h.matches()) continue;
+            *(volatile uint16_t *)h.site = h.replacement;
+            sync_code(h.address, 2);
+        } else {
+            *(volatile uint32_t *)h.site = h.replacement;
+            if (h.tag.value != ZPK_POINTER) sync_code(h.address, 4);
+        }
     }
-    zoib_result rv = zoib_hooks_check(hooks);
-    if (rv != ZOIB_OK) {
-        return rv;
-    }
-
-    const unsigned count = hooks->count;
-    unsigned i = 0;
-    do {
-        struct zoib_hook h;
-        zoib_hook_at(hooks, i, &h);
-        h.site[0] = h.replacement;
-    } while (++i != count);
-
-    const uint8_t *r = hooks->records;
-    do {
-        sync_code(zpk_word(r), 4);
-        r += ZPK_HOOK_SIZE;
-    } while (--i);
-
     return ZOIB_OK;
 }

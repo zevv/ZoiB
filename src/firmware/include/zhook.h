@@ -1,20 +1,25 @@
-/* Hook declarations for the fixed 5.41 sites. The builder checks the
- * relocated .zhooks records against the expected CALL or ENTRY before
- * changing any bytes. ENTRY provides vendor_fn_orig via a trampoline. */
+/* Hook declarations for fixed firmware sites. The builder verifies the
+ * linked .zhooks records; the loader checks live guards before publication. */
 #ifndef ZHOOK_H
 #define ZHOOK_H
 
 #define ZHOOK_K_CALL    1
 #define ZHOOK_K_ENTRY   3
+#define ZHOOK_K_JUMP    4
+#define ZHOOK_K_POINTER 5
+#define ZHOOK_K_WORD32  6
+#define ZHOOK_K_WORD16  7
+#define ZHOOK_K_TRY16   8
+#define ZHOOK_K_JUMP_IF 9
 
 /* One record in .zhooks: 6 words, read by build/hooks.py. */
 struct zhook {
     unsigned kind;
     const void *site;
-    const void *expect;     /* the vendor target at the site */
-    const void *ours;
+    const void *expect;     /* stock target, literal, or 0 for a firmware-defined guard */
+    const void *ours;       /* handler or replacement literal */
     const void *stub;       /* zstub_<ours>, or 0 */
-    const void *orig;       /* <vendor_fn>_orig of an ENTRY hook, or 0 */
+    const void *orig;       /* ENTRY trampoline, JUMP_IF predicate, or 0 */
 };
 
 #define ZHOOK_CAT_(a, b) a##b
@@ -41,6 +46,30 @@ struct zhook {
     ZHOOK_SAME_TYPE(vendor_fn, ours); \
     ZHOOK_STUB(ours); \
     ZHOOK_REC(ZHOOK_K_CALL, site, &vendor_fn, &ours, zstub_##ours, 0)
+
+/* A bridge, not a C call. The firmware definition pins the displaced word. */
+#define ZHOOK_JUMP(site, bridge) ZHOOK_REC(ZHOOK_K_JUMP, site, 0, bridge, 0, 0)
+
+/* The bounded, infallible predicate runs with IRQs masked after the final
+ * guard check. False skips this jump, not the package. No reentry, blocking,
+ * or changes to hook records/sites. Ordinary initializers remain unlocked. */
+#define ZHOOK_JUMP_IF(site, bridge, commit) \
+    static_assert(__is_same(decltype(&(commit)), bool (*)() noexcept)); \
+    ZHOOK_REC(ZHOOK_K_JUMP_IF, site, 0, bridge, 0, &commit)
+
+#define ZHOOK_POINTER(slot, stock, ours) \
+    ZHOOK_SAME_TYPE(stock, ours); \
+    static_assert(__is_same(decltype(+(slot)), decltype(&(ours)))); \
+    ZHOOK_REC(ZHOOK_K_POINTER, &(slot), &(stock), &(ours), 0, 0)
+
+#define ZHOOK_WORD(site, old, value) \
+    static_assert(sizeof(*(site)) == 2 || sizeof(*(site)) == 4); \
+    ZHOOK_REC(sizeof(*(site)) == 2 ? ZHOOK_K_WORD16 : ZHOOK_K_WORD32, site, old, value, 0, 0)
+
+/* Best effort: a mismatched instruction is left untouched. */
+#define ZHOOK_TRY16(site, old, value) \
+    static_assert(sizeof(*(site)) == 2); \
+    ZHOOK_REC(ZHOOK_K_TRY16, site, old, value, 0, 0)
 
 /* The trampoline: the overwritten "P1.L = lo(fw_stack_limit)", the
  * "P1.H" at vendor_fn + 4 too (it is cheaper than a jump back to + 4),

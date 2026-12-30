@@ -4,6 +4,7 @@
  * to request SRAM instead of SDRAM.
  */
 
+#include "bfin.hh"
 #include "fwlayout.h"
 #include "zoia.h"
 #include "zpackage.h"
@@ -17,11 +18,6 @@ ZOIB_QUALITY(ZOIB_UGLY);
 #ifndef SRAM_JACK_BUFFERS
 #define SRAM_JACK_BUFFERS 1
 #endif
-
-#define STOCK_HEAPS 6
-#define UNLINK 0x0000e801u /* bytes 01 e8 00 00 */
-#define KIND2 0x6010u      /* R0 = 0x2 (X) */
-#define KIND1 0x6008u      /* R0 = 0x1 (X) */
 
 #define APPLIED_RANGE(n) (1u << (n))
 #define APPLIED_HOOK 0x40u
@@ -86,33 +82,6 @@ void *sram_handler(unsigned size, uint32_t ret)
     return 0;
 }
 
-static uint32_t irq_off(void)
-{
-    uint32_t mask;
-    __asm__ volatile("cli %0;" : "=d"(mask) : : "memory");
-    return mask;
-}
-
-static void irq_on(uint32_t mask)
-{
-    __asm__ volatile("ssync; sti %0;" : : "d"(mask) : "memory");
-}
-
-/* Call after a code store, with interrupts off. */
-static void sync_code(uint32_t addr)
-{
-    __asm__ volatile("ssync; iflush [%0]; ssync; csync;" : : "a"(addr & ~31u) : "memory");
-}
-
-static uint32_t jump_l(uint32_t site, uint32_t target)
-{
-    uint32_t d = target - site;
-    if ((target & 1) || (target >= site ? d >= (1u << 24) : d < -(1u << 24))) {
-        return 0;
-    }
-    return (d << 15) | 0xe200u | ((d >> 17) & 0xffu);
-}
-
 struct heap_use {
     uint32_t usable, live, largest;
 };
@@ -122,7 +91,7 @@ struct heap_use {
 static struct heap_use heap_use(int index)
 {
     struct heap_use u = { 0, 0, 0 };
-    uint32_t mask = irq_off();
+    bfin::irq_guard lock;
     volatile uint32_t *h = fw_heap_list;
     for (int i = 0; h && i < index; ++i) {
         h = (volatile uint32_t *)h[4];
@@ -141,7 +110,6 @@ static struct heap_use heap_use(int index)
         }
         u.live = u.usable - free;
     }
-    irq_on(mask);
     return u;
 }
 
@@ -166,9 +134,9 @@ RANGE_METRICS(0);
 RANGE_METRICS(1);
 ZOIB_ASSERT(RANGES == 2, sram_range_metrics);
 
-/* A heap that the allocator refuses is skipped; heap_install leaves the
- * list unchanged then. Returns the bits of the installed ranges. */
-static uint32_t install_heaps(void)
+/* Locked commit: heap_install leaves the list unchanged on refusal.
+ * Only install the failure jump when at least one heap was accepted. */
+static bool install_heaps() noexcept
 {
     uint32_t done = 0;
     for (unsigned i = 0; i < RANGES; ++i) {
@@ -182,41 +150,21 @@ static uint32_t install_heaps(void)
             done |= APPLIED_RANGE(i);
         }
     }
-    return done;
+    if (done) applied |= done | APPLIED_HOOK;
+    return done != 0;
 }
+
+ZHOOK_JUMP_IF(fw_hook_heap_full, sram_entry, install_heaps);
+#if SRAM_JACK_BUFFERS
+ZHOOK_TRY16(fw_hook_jack_buffer_kind, FW_JACK_KIND_STOCK, FW_JACK_KIND_FAST);
+#endif
 
 zoib_result zoib_init(const void *previous)
 {
-    if (previous) {
-        return ZOIB_ENOTSUP;
-    }
-    uint32_t hook = (uint32_t)fw_hook_heap_full;
-    volatile uint32_t *hook_word = (volatile uint32_t *)hook;
-    volatile uint16_t *kind = (volatile uint16_t *)fw_hook_jack_buffer_kind;
-    uint32_t branch = jump_l(hook, (uint32_t)sram_entry);
-    if (!branch) {
-        return ZOIB_EINVAL;
-    }
-
-    uint32_t mask = irq_off();
-    int stock = *hook_word == UNLINK && fw_heap_count == STOCK_HEAPS;
-    irq_on(mask);
-    if (!stock) {
-        return ZOIB_EGUARD;
-    }
-    mask = irq_off();
-    uint32_t done = install_heaps();
-    if (done) {
-        *hook_word = branch;
-        sync_code(hook);
-        done |= APPLIED_HOOK;
-    }
-    if (SRAM_JACK_BUFFERS && *kind == KIND2) {
-        *kind = KIND1;
-        sync_code((uint32_t)kind);
-        done |= APPLIED_JACK;
-    }
-    applied = done;
-    irq_on(mask);
+    if (previous) return ZOIB_ENOTSUP;
+    if (fw_heap_count != FW_STOCK_HEAPS) return ZOIB_EGUARD;
+    // Only the foreground installer changes firmware code or registers heaps.
+    if (SRAM_JACK_BUFFERS && *fw_hook_jack_buffer_kind == FW_JACK_KIND_STOCK)
+        applied = APPLIED_JACK;
     return ZOIB_OK;
 }

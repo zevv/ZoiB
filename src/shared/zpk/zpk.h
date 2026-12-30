@@ -9,7 +9,16 @@
 #define ZPK_VERSION     4
 #define ZPK_INTERFACES_ABI 3
 #define ZPK_HOOK_SIZE   16
+/* Hook: site, guard, handler offset (literal for WORD), discriminator.
+ * Aligned TEXT offsets still denote ENTRY trampolines, NO_TRAMP a CALL.
+ * New forms use impossible trampoline offsets: old loaders reject them. */
 #define ZPK_NO_TRAMP    0xffffffff
+#define ZPK_JUMP        0xfffffffe
+#define ZPK_POINTER     0xfffffffd
+#define ZPK_WORD32      0xfffffffc
+#define ZPK_WORD16      0xfffffffb
+#define ZPK_TRY16       0xfffffffa
+#define ZPK_JUMP_IF     0x80000000  /* plus the commit predicate's TEXT offset */
 #define ZPK_CONTRACT_HEADER 88
 #define ZPK_INTERFACE_SIZE 12
 #define ZPK_HEADER      64

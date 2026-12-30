@@ -1,6 +1,8 @@
-"""Validate direct CALL and ENTRY declarations from the linked .zhooks section."""
+"""Read linked .zhooks declarations and verify the shared resident/ZPK forms."""
 import struct
 from typing import NamedTuple
+
+from wire import HookKind, STACK_LOADS, trampoline
 
 OP_CALL, OP_JUMPL = 0xe3, 0xe2
 
@@ -56,13 +58,12 @@ def verify(h, elf, mem):
     # and zpk.check_target requires the exact site set for each package role.
     if h.site & 3 or elf_read(elf, h.ours, 2) is None:
         raise HookError(f'invalid hook site or target at {h.site:08x}')
-    if h.kind == 1:
+    if h.kind == HookKind.CALL:
         op = OP_CALL
         old = enc_pcrel24(op, h.site, h.expect)
         if h.orig or old is None or mem.read(h.site, 4) != old:
             raise HookError(f'unexpected CALL at {h.site:08x}')
-    elif h.kind == 3:
-        from wire import STACK_LOADS, trampoline
+    elif h.kind == HookKind.ENTRY:
         op = OP_JUMPL
         code = mem.read(h.site, 12)
         # The trampoline borrows P2; the resumed code must overwrite it first.

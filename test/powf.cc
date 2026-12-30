@@ -27,7 +27,7 @@ extern "C" uint32_t powf_stock(uint32_t x, uint32_t y)
     return result(x, y);
 }
 
-static void old_target(void)
+static void fw_dsp_twi_raise(void)
 {
     ++old_calls;
 }
@@ -38,7 +38,6 @@ static void setup(void *udata)
 {
     (void)udata;
     memset(&cache, 0, sizeof cache);
-    powf_next = old_target;
     fw_ipend = AUDIO;
     stock_calls = old_calls = 0;
     stock_x = stock_y = 0;

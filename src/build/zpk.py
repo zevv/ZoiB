@@ -13,7 +13,7 @@ import zoib
 import zmods
 
 from wire import (C, HEADER, DEP, RECORD, METRIC, METRIC_VERSION, METRIC_UINT32, PACKAGE_SCOPE,
-                  INSTANCE_SCOPE, HOOK, Hook,
+                  INSTANCE_SCOPE, HOOK, Hook, HookKind,
                   InterfaceManifest, Interface,
                   CONTRACT, FIELDS, INTERFACE, Package, parse_package, align, fits, value_bytes,
                   checksum, check_base, SD_BASE, SD_LOAD_MIN, SD_END, ARENA_BYTES)
@@ -117,6 +117,7 @@ def field_offsets(*layouts):
 
 if (C != (header_constants(FW / 'shared/zpk/zpk.h', 'ZPK_') |
           header_constants(FW / 'firmware/zpk/load.h', 'ZPK_')) or
+        header_constants(FW / 'firmware/include/zhook.h', 'ZHOOK_K_') != {k.name: k.value for k in HookKind} or
         (SD_BASE, SD_LOAD_MIN, SD_END, C['ALIGN']) != (zoib.BASE, zoib.LOAD_MIN, zoib.END, zoib.LOAD_ALIGN) or
         HEADER.size != C['HEADER'] or RECORD.size != C['RECORD'] or HOOK.size != C['HOOK_SIZE'] or
         HEADER.size + CONTRACT.size != C['CONTRACT_HEADER'] or INTERFACE.size != C['INTERFACE_SIZE'] or
@@ -141,7 +142,7 @@ def check_target(pkg: Package, target: Target) -> zmods.Module | None:
         raise ValueError(f'{target.filename}: instance metrics outside a module spec')
     if role is Role.MODULE:
         return zmods.validate_module(pkg)
-    if pkg.metadata.init is None:
+    if pkg.metadata.init is None and target not in (POWF, UNITY):
         raise ValueError(f'{target.filename}: requires zoib_init')
     if role in (Role.MONITOR, Role.BOOTSTRAP, Role.PATCH):
         if not manifest.provides:
@@ -152,19 +153,35 @@ def check_target(pkg: Package, target: Target) -> zmods.Module | None:
         if len(pkg.hooks) != 1 or pkg.hooks[0].site != MIDI_SITE or not pkg.hooks[0].is_entry:
             raise ValueError('MONITOR requires its guarded MIDI ENTRY')
     elif role is Role.BOOTSTRAP:
-        sites = {(base.LOOKUP_SITE, False), (GRID_SITE, False), (base.FIRMWARE['fw_hook_midi_message'], False),
-                 (base.FIRMWARE['fw_midi_thru_filter'], True)}
-        if {(h.site, h.is_entry) for h in pkg.hooks} != sites:
+        sites = {(base.LOOKUP_SITE, HookKind.CALL), (GRID_SITE, HookKind.CALL),
+                 (base.FIRMWARE['fw_hook_midi_message'], HookKind.CALL),
+                 (base.FIRMWARE['fw_midi_thru_filter'], HookKind.ENTRY)}
+        if {(h.site, h.kind) for h in pkg.hooks} != sites:
             raise ValueError('ZBASE requires lookup, grid and MIDI message CALLs and the MIDI thru ENTRY')
     elif role is Role.PATCH:
         sites = {base.FIRMWARE[name] for name in ('fw_inst_free', 'fw_graph_tick')}
         if any(not h.is_entry for h in pkg.hooks) or {h.site for h in pkg.hooks} != sites:
             raise ValueError('PATCH requires both guarded ENTRY hooks')
     elif role is Role.PANEL:
-        if (len(pkg.hooks) != 1 or pkg.hooks[0].is_entry or
+        if (len(pkg.hooks) != 1 or pkg.hooks[0].kind != HookKind.CALL or
                 pkg.hooks[0].site != base.FIRMWARE['fw_hook_i2c_first'] or
                 pkg.hooks[0].expected != base.FIRMWARE['fw_i2c_start']):
             raise ValueError('PANEL requires the guarded first I2C transfer CALL')
+    elif target in (UNITY, POWF, SRAM):
+        name = {UNITY: 'fw_hook_audio_gain', POWF: 'fw_powf', SRAM: 'fw_hook_heap_full'}[target]
+        jump = HookKind.JUMP_IF if target == SRAM else HookKind.JUMP
+        required = {(base.FIRMWARE[name], jump, base.layout.JUMP_GUARDS[name])}
+        if target == POWF:
+            slot, stock = base.layout.CALLBACK
+            required.add((base.FIRMWARE[slot], HookKind.POINTER, base.FIRMWARE[stock]))
+        # SRAM may be built without the optional jack-buffer instruction.
+        if target == SRAM and len(pkg.hooks) == 2:
+            old, new = base.layout.JACK_KIND
+            required.add((base.FIRMWARE['fw_hook_jack_buffer_kind'], HookKind.TRY16, old))
+            if any(h.kind == HookKind.TRY16 and h.target != new for h in pkg.hooks):
+                raise ValueError('unexpected jack buffer kind')
+        if {(h.site, h.kind, h.expected) for h in pkg.hooks} != required:
+            raise ValueError(f'{target.filename}: unexpected firmware hook plan')
     elif pkg.hooks:
         raise ValueError(f'{target.filename}: unexpected hooks')
 
@@ -366,25 +383,46 @@ def hook_records(elf, at, load, meta, mem, vendor):
     text = next((s for s in load if s[1] == C['TEXT']), None)
     if not text or not records:
         raise ValueError('missing ABI 3 hook records or TEXT')
+    plans = []
+    jumps = {base.FIRMWARE[k]: v for k, v in base.layout.JUMP_GUARDS.items()}
     for h in records:
         offset = h.idx * hooks.REC
-        span = 12 if h.kind == 3 else 4
-        if (h.kind not in (1, 3) or h.site & 3 or not base.layout.CODE_START <= h.site <= base.layout.CODE_END - span
-                or meta.get(offset + 4, ABS) != ABS or meta.get(offset + 8) != ABS
-                or meta.get(offset + 12) != text[0] or not fits(h.ours - at, 2, 0, text[3]) or h.ours & 1
-                or (h.kind == 1 and h.orig)):
-            raise ValueError('ABI 3 requires aligned direct CALL or ENTRY hooks to local TEXT')
-        if h.kind == 3 and (meta.get(offset + 20) != text[0] or not fits(h.orig - at, C['TRAMP_SIZE'], 0, text[3])
-                            or mem.read(h.site, 12) != vendor.read(h.site, 12)):
-            raise ValueError('ENTRY requires a local trampoline and unchanged vendor prologue')
-    plans = []
-    for h in records:
-        hooks.verify(h, elf, mem)
-        if h.kind == 3:
-            guard, = struct.unpack('<I', mem.read(h.site + 8, 4))
-            plans.append(Hook(h.site, guard, h.ours - at, h.orig - at))
+        kind = HookKind(h.kind)
+        if meta.get(offset + 4, ABS) != ABS or meta.get(offset + 8, ABS) != ABS:
+            raise ValueError('hook site and guard must be absolute')
+        if kind not in (HookKind.ENTRY, HookKind.JUMP_IF) and h.orig:
+            raise ValueError('unexpected hook continuation')
+        if kind.literal:
+            width = 4 if kind == HookKind.WORD32 else 2
+            if (offset + 12 in meta or (h.expect | h.ours) >= 1 << (8 * width) or
+                    mem.read(h.site, width) != h.expect.to_bytes(width, 'little')):
+                raise ValueError('invalid literal or unexpected original instruction')
+            plans.append(Hook(h.site, h.expect, h.ours, C[kind.name]))
+            continue
+        if meta.get(offset + 12) != text[0] or not fits(h.ours - at, 2, 0, text[3]) or h.ours & 1:
+            raise ValueError('hook requires a local TEXT handler')
+        if kind in (HookKind.ENTRY, HookKind.JUMP_IF):
+            if meta.get(offset + 20) != text[0] or not fits(h.orig - at, 2, 0, text[3]) or h.orig & 1:
+                raise ValueError('hook requires a local TEXT continuation')
+        if kind in (HookKind.CALL, HookKind.ENTRY):
+            if meta.get(offset + 8) != ABS:
+                raise ValueError('missing stock target relocation')
+            hooks.verify(h, elf, mem)
+            if kind == HookKind.CALL:
+                guard, tag = h.expect, C['NO_TRAMP']
+            else:
+                if mem.read(h.site, 12) != vendor.read(h.site, 12):
+                    raise ValueError('ENTRY requires unchanged vendor prologue')
+                guard, = struct.unpack('<I', mem.read(h.site + 8, 4))
+                tag = h.orig - at
+        elif kind == HookKind.POINTER:
+            guard, tag = h.expect, C['POINTER']  # initialized at runtime, checked by parse_package
         else:
-            plans.append(Hook(h.site, h.expect, h.ours - at, C['NO_TRAMP']))
+            guard = jumps.get(h.site)
+            if h.expect or not guard or mem.read(h.site, 4) != struct.pack('<I', guard):
+                raise ValueError(f'unexpected jump site or instructions at {h.site:08x}')
+            tag = C['JUMP'] if kind == HookKind.JUMP else C['JUMP_IF'] + h.orig - at
+        plans.append(Hook(h.site, guard, h.ours - at, tag))
     return sorted(plans)
 
 

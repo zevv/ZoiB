@@ -1,5 +1,6 @@
 """ZPK v4 wire format and build-time validation."""
 from dataclasses import dataclass
+from enum import IntEnum
 from typing import NamedTuple
 import re
 import struct
@@ -8,7 +9,8 @@ import zlib
 import base
 
 C = dict(MAGIC=0x024b505a, VERSION=4, INTERFACES_ABI=3,
-         HOOK_SIZE=16, NO_TRAMP=0xffffffff,
+         HOOK_SIZE=16, NO_TRAMP=0xffffffff, JUMP=0xfffffffe, POINTER=0xfffffffd,
+         WORD32=0xfffffffc, WORD16=0xfffffffb, TRY16=0xfffffffa, JUMP_IF=0x80000000,
          CONTRACT_HEADER=88, INTERFACE_SIZE=12, HEADER=64,
          NAME_SIZE=8, KIND_SIZE=8, RECORD=12, METRIC=16,
          ALIGN=32, TEXT=1, DATA=2, ABS32=1, LUIMM16=2,
@@ -174,15 +176,50 @@ def checksum(raw):
     return zlib.adler32(raw[pos + 4:], zlib.adler32(raw[:pos]))
 
 
+class HookKind(IntEnum):
+    # Linked declaration kinds. On the wire, ENTRY and JUMP_IF carry offsets.
+    CALL = 1
+    ENTRY = 3
+    JUMP = 4
+    POINTER = 5
+    WORD32 = 6
+    WORD16 = 7
+    TRY16 = 8
+    JUMP_IF = 9
+
+    @property
+    def literal(self):
+        return self in (HookKind.WORD32, HookKind.WORD16, HookKind.TRY16)
+
+
+_FIXED_HOOKS = {C[k.name]: k for k in (HookKind.JUMP, HookKind.POINTER, HookKind.WORD32,
+                                       HookKind.WORD16, HookKind.TRY16)}
+_FIXED_HOOKS[C['NO_TRAMP']] = HookKind.CALL
+
+
 class Hook(NamedTuple):
     site: int
-    expected: int  # original CALL destination or third ENTRY guard word
-    target: int
-    trampoline: int
+    expected: int
+    target: int  # local TEXT offset or a literal replacement
+    trampoline: int  # ENTRY trampoline offset or reserved tag
 
     @property
     def is_entry(self):
-        return self.trampoline != C['NO_TRAMP']
+        return self.trampoline < C['JUMP_IF']
+
+    @property
+    def kind(self) -> HookKind:
+        if self.is_entry:
+            return HookKind.ENTRY
+        return _FIXED_HOOKS.get(self.trampoline, HookKind.JUMP_IF)
+
+    @property
+    def handlers(self):
+        if self.kind.literal:
+            return ()
+        if self.kind == HookKind.JUMP_IF:
+            return self.target, self.trampoline - C['JUMP_IF']
+        return (self.target,)
 
 
 def trampoline(site):
@@ -293,19 +330,33 @@ def parse_package(raw: bytes, bid: bytes) -> Package:
     plans = tuple(Hook(*r) for r in HOOK.iter_unpack(raw[hooks:meta.body_offset]))
     end = base.layout.CODE_START
     for h in plans:
-        span = 12 if h.is_entry else 4
-        if (h.site < end or h.site & 3 or h.site + span > base.layout.CODE_END
-                or h.target & 1 or not fits(h.target, 2, 0, text)):
+        half = h.kind in (HookKind.WORD16, HookKind.TRY16)
+        span = 12 if h.is_entry else 2 if half else 4
+        if (h.site < end or h.site % (2 if half else 4)
+                or any(t & 1 or not fits(t, 2, 0, text) for t in h.handlers)):
             raise ValueError('invalid ZPK hook site or target')
         end = h.site + span
+        if h.kind == HookKind.POINTER:
+            if (h.site, h.expected) != tuple(base.FIRMWARE[k] for k in base.layout.CALLBACK):
+                raise ValueError('invalid ZPK callback slot or target')
+            continue
+        if end > base.layout.CODE_END:
+            raise ValueError('ZPK hook outside firmware code')
+        if h.kind.literal:
+            if h.target == h.expected or (half and (h.target | h.expected) > 0xffff):
+                raise ValueError('invalid ZPK instruction replacement')
+            continue
         if h.is_entry:
             orig = h.trampoline
             if (h.expected & 0xfc07ffff != 0x6802ac09 or orig & 1 or not fits(orig, n, 0, text)
                     or stored[orig:orig + n] != trampoline(h.site)
-                    or any(orig <= other.target < orig + n for other in plans)
+                    or any(orig <= t < orig + n for other in plans for t in other.handlers)
                     or any(abs(orig - other) < n for other in trampolines)):
                 raise ValueError('invalid ZPK ENTRY guard or trampoline')
             trampolines.append(orig)
+        elif h.kind != HookKind.CALL:
+            if not h.expected:
+                raise ValueError('missing ZPK jump guard')
         elif h.expected & 1 or not base.layout.CODE_START <= h.expected < base.layout.CODE_END:
             raise ValueError('invalid ZPK CALL destination')
 

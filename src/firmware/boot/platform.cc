@@ -3,25 +3,16 @@
 #include "stage1.h"
 #include "zoib_sched.h"
 #include "fs.h"
-
-static uint32_t irq_save(void)
-{
-    uint32_t mask;
-
-    __asm__ volatile("cli %0;" : "=d"(mask) : : "memory");
-    return mask;
-}
-
-static void irq_restore(uint32_t mask)
-{
-    __asm__ volatile("sti %0;" : : "d"(mask) : "memory");
-}
+#include "bfin.hh"
 
 const struct zpk_platform zoib_package_platform = {
     .adler32 = mz_adler32,
-    .sync_code = zoib_sync_code,
-    .irq_save = irq_save,
-    .irq_restore = irq_restore,
+    .sync_code = bfin::sync_code,
+    .irq_save = bfin::irq_save,
+    .irq_restore = [](uint32_t mask) {
+        bfin::barrier(); // publish callback slots and the runtime node before unmasking
+        bfin::irq_restore(mask);
+    },
 };
 
 uint64_t zoib_clock_now(void)
@@ -51,12 +42,11 @@ static zoib_result enable(int *enabled, const uint16_t *site, address_t original
         .records = (const uint8_t *)record, .base = replacement, .count = 1,
     };
 
-    const uint32_t mask = irq_save();
-    const zoib_result rv = zoib_hooks_apply_locked(&hook, zoib_sync_code);
+    bfin::irq_guard lock;
+    const zoib_result rv = zoib_hooks_apply_locked(&hook, bfin::sync_code);
     if (rv == ZOIB_OK) {
         *enabled = 1;
     }
-    irq_restore(mask);
     return rv;
 }
 

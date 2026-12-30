@@ -17,20 +17,5 @@ struct zoib_header {
     uint32_t adler;
 };
 ZOIB_ASSERT(sizeof(struct zoib_header) == ZOIB_HEADER, zoib_header_size);
-
-#ifndef ZOIB_HOST
-/* SDRAM uses a write-through data cache. Serialize the stores and discard
- * stale instruction lines before fetching the newly written code. */
-static inline void zoib_sync_code(uint32_t addr, unsigned n)
-{
-    uint32_t line;
-
-    __asm__ volatile ("ssync;" : : : "memory");
-    for (line = addr & ~31u; line < addr + n; line += 32) {
-        __asm__ volatile ("iflush [%0];" : : "a"(line) : "memory");
-    }
-    __asm__ volatile ("ssync; csync;" : : : "memory");
-}
-#endif
 #endif
 #endif

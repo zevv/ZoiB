@@ -1,13 +1,9 @@
 #include "zoia.h"
 #include "zmod_io.h"
 #include "nam.h"
+#include "bfin.hh"
 
-static inline unsigned cycles(void)
-{
-    unsigned n;
-    __asm__ volatile("%0 = CYCLES;" : "=d"(n) : : "memory");
-    return n;
-}
+using bfin::cycles;
 #define NAM_PEDAL 1
 #include "znam_engine.h"
 ZOIB_ASSERT(BLOCK == ZOIA_BLOCK, nam_block_size);

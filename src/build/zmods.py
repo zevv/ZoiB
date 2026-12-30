@@ -205,7 +205,7 @@ def check_inputs(obj: Path, root: Path):
     for path in paths[1:]:
         if path.parent == FW / '.obj/resident' and path.name in ('fwsyms.h', 'fwlayout.h'):
             continue
-        if path.suffix != '.h' or not any(path.is_relative_to(d) for d in allowed):
+        if path.suffix not in ('.h', '.hh') or not any(path.is_relative_to(d) for d in allowed):
             raise ValueError(f'{obj}: not a module or shared header: {path}')
 
 

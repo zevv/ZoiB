@@ -4,6 +4,7 @@
  */
 
 #include "lists.hh"
+#include "bfin.hh"
 
 ZOIB_ASSERT(ZPATCH_OPTIONS == ZOIA_NOPTS, patch_options);
 
@@ -377,11 +378,9 @@ static zoib_result compatible(zinst_t *old, zinst_t *preview)
 /* Equivalent to 40a7c on a fresh preview, except the vendor writes an
  * owner pointer through nullptr for every absent jack. Publish options and
  * jacks together; do all allocation and destruction outside the mask. */
-static void merge(zinst_t *old, zinst_t *preview)
+static void publish_preview(zinst_t *old, zinst_t *preview)
 {
-    word mask;
-
-    __asm__ volatile("cli %0;" : "=d"(mask) : : "memory");
+    bfin::irq_guard lock;
     memcpy(old->opt, preview->opt, sizeof old->opt);
     old->color = preview->color;
 
@@ -403,12 +402,15 @@ static void merge(zinst_t *old, zinst_t *preview)
             b->item = before;
         }
     }
+}
 
-    __asm__ volatile("sti %0;" : : "d"(mask) : "memory");
+static void merge(zinst_t *old, zinst_t *preview)
+{
+    publish_preview(old, preview);
 
     /* Removed jacks still belong to old. Use stock deletion to retire their
      * stars and panel references. The preview owns only its remaining jacks. */
-    for (b = preview->jacks; b; b = b->next) {
+    for (auto *b = preview->jacks; b; b = b->next) {
         auto *j = (zjack_t *)b->item;
 
         if (j && j->inst == old) {

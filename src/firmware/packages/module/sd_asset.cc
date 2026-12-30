@@ -7,6 +7,9 @@
 #include "zmod.h"
 #include "zpackage.h"
 #include "zsched.h"
+#ifdef __bfin__
+#include "bfin.hh"
+#endif
 
 const struct zoib_SCHED_v1 *asset_sched ZOIB_IMPORTS;
 const struct zoib_SDFS_v2 *asset_fs ZOIB_IMPORTS;
@@ -103,7 +106,7 @@ static void finish(zoib_result result)
     }
     /* Publish the complete asset to the audio IRQ last. */
 #ifdef __bfin__
-    __asm__ volatile("ssync;" : : : "memory");
+    bfin::barrier();
 #endif
     *job.status = result == ZOIB_OK ? READY : -(int)result;
 }

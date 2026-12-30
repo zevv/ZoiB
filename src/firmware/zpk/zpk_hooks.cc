@@ -22,27 +22,18 @@ zoib_result zpk_plan_hooks(const uint8_t *fixups, const struct zoib_hooks *hooks
     uint32_t end = ZPK_CODE_START;
 
     for (unsigned i = 0; r != body; ++i, r += ZPK_HOOK_SIZE) {
-        if (zpk_word(r + 8) >= text) {
-            return ZOIB_EBADMSG;
+        zoib_hook h(*hooks, i);
+        if (!h.valid(end)) return ZOIB_EBADMSG;
+        end = h.address + h.span;
+        if (h.tag.literal()) continue;
+        unsigned target = zpk_word(r + 8);
+        if ((target & 1) || target >= text || text - target < 2) return ZOIB_EBADMSG;
+        if (h.tag.conditional()) {
+            unsigned commit = h.tag.predicate();
+            if ((commit & 1) || commit >= text || text - commit < 2) return ZOIB_EBADMSG;
         }
-
-        struct zoib_hook h;
-        zoib_hook_at(hooks, i, &h);
-        uint32_t orig = zpk_word(r + 12);
-        unsigned span = 4 * h.words;
-
-        if (h.address < end || h.address > ZPK_CODE_END - span ||
-            !h.expected[0] || !h.replacement || h.replacement == h.expected[0]) {
-            return ZOIB_EBADMSG;
-        }
-        end = h.address + span;
-
-        if (orig == ZPK_NO_TRAMP) {
-            uint32_t expect = zpk_word(r + 4);
-            if (expect < ZPK_CODE_START || expect >= ZPK_CODE_END) {
-                return ZOIB_EBADMSG;
-            }
-        } else {
+        if (h.tag.entry()) {
+            uint32_t orig = h.tag.value;
             /* P1 = [P1]; P2 = imm7 (X). Only the signed immediate varies. */
             if ((h.expected[2] & 0xfc07ffff) != 0x6802ac09 || (orig & 1) || orig > text ||
                 text - orig < ZPK_TRAMP_SIZE || !trampoline(body + orig, h.address)) {
@@ -54,10 +45,11 @@ zoib_result zpk_plan_hooks(const uint8_t *fixups, const struct zoib_hooks *hooks
             unsigned limit = orig + ZPK_TRAMP_SIZE;
             for (const uint8_t *p = hooks->records; p != body; p += ZPK_HOOK_SIZE) {
                 unsigned entry = zpk_word(p + 8);
-                unsigned other = p < r ? zpk_word(p + 12) : ZPK_NO_TRAMP;
-
+                hook_tag other{zpk_word(p + 12)};
+                if (other.literal()) continue;
                 if ((orig <= entry && entry < limit) ||
-                    (other < limit && (orig <= other || orig - other < ZPK_TRAMP_SIZE))) {
+                    (other.conditional() && orig <= other.predicate() && other.predicate() < limit) ||
+                    (p < r && other.entry() && other.value < limit && orig < other.value + ZPK_TRAMP_SIZE)) {
                     return ZOIB_EBADMSG;
                 }
             }

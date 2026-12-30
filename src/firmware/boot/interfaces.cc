@@ -186,8 +186,8 @@ zoib_result zoib_bind(const struct zoib_publication *publication, const struct z
         }
     }
 
-    /* No package code under the mask. Recheck after init; once the first
-     * hook is written, runtime publication must be infallible. */
+    /* Recheck after unlocked init. Only bounded JUMP_IF commits can run
+     * under the mask, after the last refusal and before publication. */
     const struct zpk_platform *ops = &zoib_package_platform;
     uint32_t mask = 0;
 

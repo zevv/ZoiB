@@ -1,6 +1,7 @@
 /* IR Room: wet-only convolution. One mono send, two returns, no dry path. */
 #include "room.h"
 #include "engine.h"
+#include "bfin.hh"
 
 enum { SEND, LEFT, RIGHT };
 
@@ -54,22 +55,15 @@ static void room_free(zinst_t *inst)
     if (room->dsp) fw_free(room->dsp);
 }
 
-static unsigned cycles(void)
-{
-    unsigned n;
-    __asm__ volatile("%0 = CYCLES;" : "=d"(n) : : "memory");
-    return n;
-}
-
 static void room_process(zinst_t *inst)
 {
     struct room *room = (struct room *)inst->state;
     int32_t *left = zmod_audio_out(inst, LEFT), *right = zmod_audio_out(inst, RIGHT);
     int status = room ? room->status : -ZOIB_ENOMEM;
     if (status == READY) {
-        unsigned start = cycles();
+        unsigned start = bfin::cycles();
         render(room->dsp, zmod_audio_in(inst, SEND), left, right);
-        unsigned elapsed = cycles() - start;
+        unsigned elapsed = bfin::cycles() - start;
         if (elapsed > room->peak) room->peak = elapsed;
     } else {
         for (int k = 0; k < ZOIA_BLOCK; ++k) left[k] = right[k] = 0;

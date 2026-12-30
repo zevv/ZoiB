@@ -1,6 +1,7 @@
 /* Stage0: run one trusted fixed executable after stock 5.41 SD readiness. */
 
 #include "zoib_validate.h"
+#include "bfin.hh"
 #include "zoib_sd.h"
 
 extern const zinfo_t zoib_info;
@@ -54,7 +55,7 @@ int zoib_sd_ready(void)
     zoib_stage0_state = ZOIB_STAGE0_DONE;
     fw_display_send(0x11, sizeof messages[0], messages[rv], 0);
     if (rv == ZOIB_OK) {
-        zoib_sync_code(ZOIB_BASE, (unsigned)n);
+        bfin::sync_code(ZOIB_BASE, (unsigned)n);
         ((void (*)(void))(ZOIB_BASE + ZOIB_HEADER))();
     } else {
         fw_delay_seconds(1.0f);

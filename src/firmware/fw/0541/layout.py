@@ -13,6 +13,17 @@ CODE_START = 0x00000004
 CODE_END = 0x0008a914
 SCRATCH = {'base': 0x00ee0000, 'limit': 0x00ef0000}
 
+# Mid-function jumps replay the displaced instructions in package bridges.
+JUMP_GUARDS = {
+    'fw_hook_audio_gain': 0xa0c30c01,  # CC = R1 == 0; R3 = [P0 + 12]
+    'fw_powf': 0x000ce800,             # LINK 0x30
+    'fw_hook_heap_full': 0x0000e801,   # UNLINK; NOP
+}
+STOCK_HEAPS = 6
+JACK_KIND = (0x6010, 0x6008)           # R0 = 2 -> R0 = 1
+# Stock initializes this slot at runtime. It is zero in the file.
+CALLBACK = ('fw_dsp_extra', 'fw_dsp_twi_raise')
+
 # The data B tail above the stock data. Stock requests it as a heap with a
 # duplicate ID, and the allocator rejects it. The end is the end of that
 # request: stock keeps 76 to 80 bytes clear after each L1 heap, and code

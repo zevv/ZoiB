@@ -9,6 +9,8 @@
 
 #ifdef ZOIB_SD_TEST
 #include "zoia_sd.h"
+#else
+#include "bfin.hh"
 #endif
 
 /* ZOIA 5.41 SD interface. Mount at 0x123e8
@@ -51,14 +53,6 @@ static void sector_complete(void)
     sector_done = 1;
 }
 
-static unsigned cycles(void)
-{
-    unsigned n;
-
-    __asm__ volatile("%0 = CYCLES;" : "=d"(n));
-    return n;
-}
-
 static int read_sector(unsigned lba, unsigned *buf)
 {
     /* 0x1fbf8 can return without issuing a request. fw_dma4_curr_addr
@@ -70,13 +64,13 @@ static int read_sector(unsigned lba, unsigned *buf)
         return -1;
 
     sector_done = 0;
-    __asm__ volatile("ssync;" : : : "memory");
+    bfin::barrier();
 
-    const unsigned start = cycles();
+    const unsigned start = bfin::cycles();
 
     fw_sd_sector(lba, buf, sector_complete);
 
-    while (__builtin_expect(!!fw_sd_request, 1) && cycles() - start <= 500000000u)
+    while (__builtin_expect(!!fw_sd_request, 1) && bfin::cycles() - start <= 500000000u)
         ;
 
     if (!fw_sd_request) {
@@ -85,20 +79,18 @@ static int read_sector(unsigned lba, unsigned *buf)
         if (fw_sd_state == SD_READY && fw_dma4_curr_addr == (unsigned)buf + SECTOR) {
             /* Scratch is on the uncached L1 SRAM boot stack. Order its
              * loads after completion in both hardware and the compiler. */
-            __asm__ volatile("ssync;" : : : "memory");
+            bfin::barrier();
             return 0;
         }
     }
 
     /* Expired or DMA completion could not be verified. Stop DMA/RSI
      * before unwinding buf; retire the watchdog that can retry (0x1fb1c). */
-    unsigned mask;
-
-    __asm__ volatile("cli %0;" : "=d"(mask) : : "memory");
+    bfin::irq_guard lock;
     fw_sd_abort(0);
     fw_sd_watchdog = 0;
     fw_sd_request = 0;
-    __asm__ volatile("ssync; sti %0;" : : "d"(mask) : "memory");
+    bfin::barrier();
     return -1;
 }
 #endif

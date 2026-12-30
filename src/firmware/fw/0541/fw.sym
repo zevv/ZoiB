@@ -143,7 +143,11 @@ fw_ipend                       0xffe02108  volatile uint32_t @
 fw_dsp_extra                   0x01001fd8  void (*volatile @)(void)
 fw_dsp_twi_raise               0x000212dc  void @(void)
 fw_powf                        0x00088ac4  float @(float x, float y)
+fw_powf_resume                 0x00088ac8  const uint16_t @[1]
+fw_audio_next_source           0x0002be50  const uint16_t @[1]
 fw_hook_audio_gain             0x0002be74  const uint32_t @[1]
+fw_audio_gain_resume           0x0002be78  const uint16_t @[1]
+fw_audio_next_destination      0x0002bf10  const uint16_t @[1]
 fw_browser_state               0x0111ae04  unsigned @[8]
 fw_browser_level               0x0106c8c0  int @
 fw_edit_state                  0x0106caa4  zedit_t @

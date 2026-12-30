@@ -3,6 +3,9 @@
 #include "zbase_private.h"
 #include "zclock.h"
 #include "ztempo.h"
+#ifndef ZOIB_HOST
+#include "bfin.hh"
+#endif
 
 enum { SPP = 0xf2, TICK = 0xf8, START = 0xfa, CONTINUE = 0xfb, STOP = 0xfc };
 enum { CAPACITY = 16, PULSE = ZTIME_QUARTER / 24,
@@ -111,15 +114,12 @@ static int send_clock(unsigned n, const uint8_t *bytes)
 #ifdef ZOIB_HOST
     return zbase_clock_tx && zbase_clock_tx(n, bytes);
 #else
-    unsigned mask;
-    __asm__ volatile("cli %0;" : "=d"(mask) : : "memory");
+    bfin::irq_guard lock;
     unsigned wr = fw_midi_tx_wr;
     unsigned capacity = n == 1 && bytes[0] == STOP ? 127 : 126;
     if (((wr - fw_midi_tx_rd) & 127) + n <= capacity)
         fw_midi_tx(n, bytes);
-    int sent = fw_midi_tx_wr == ((wr + n) & 127);
-    __asm__ volatile("sti %0;" : : "d"(mask) : "memory");
-    return sent;
+    return fw_midi_tx_wr == ((wr + n) & 127);
 #endif
 }
 
@@ -136,17 +136,13 @@ void zbase_clock_release(uint32_t owner)
 {
     /* Foreground, after unlink. Serialize the final Stop with graph TX. */
 #ifndef ZOIB_HOST
-    unsigned mask;
-    __asm__ volatile("cli %0;" : "=d"(mask) : : "memory");
+    bfin::irq_guard lock;
 #endif
     if (transmitting == owner) {
         if (!disconnect())
             output.result = ZOIB_EBUSY; /* retry Stop on the next dispatch */
         transmitting = 0;
     }
-#ifndef ZOIB_HOST
-    __asm__ volatile("sti %0;" : : "d"(mask) : "memory");
-#endif
 }
 
 static zoib_result transmit(const struct ztime_position *p)
