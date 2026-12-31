@@ -22,10 +22,8 @@
 
 /* Controls and time scales */
 
-namespace {
-enum class Jack { AudioIn, Shift, AudioOut };
-enum class Option { LowestNote };
-}
+#include "metadata.h"
+using namespace repitch_meta;
 
 #define ONE             ZF_Q16_ONE    /* one sample of delay, or unity rate */
 #define MAX_RATE        (32 * ONE)
@@ -57,7 +55,7 @@ static const int periods[] = {
 };
 
 constexpr int LOWEST_COUNT   = sizeof periods / sizeof periods[0];
-constexpr int LOWEST_DEFAULT = 2; /* E1 */
+static_assert(LOWEST_COUNT == repitch_options[(int)Option::LowestNote].nvalues);
 
 #ifdef REPITCH_CHECK
 #define CHECK(ok)                 \
@@ -242,7 +240,7 @@ static void repitch_init(zinst_t *inst, const uint8_t *opts)
     struct repitch *s = (repitch *)zmod_alloc_state(inst, ZALLOC_SDRAM, sizeof *s);
     zjack_t *shift = zmod_jack_at(inst, (int)Jack::Shift);
 
-    shift->knob = REPITCH_KNOB_CENTER;
+    shift->knob = metadata.knob((unsigned)Jack::Shift).initial;
     shift->fmt = repitch_fmt;
     shift->turn = repitch_turn;
 
@@ -721,44 +719,6 @@ static void repitch_process(zinst_t *inst)
     }
 }
 
-static constexpr zmod_opt repitch_options[] = {
-    [(int)Option::LowestNote] = {
-        .name = "lowest note",
-        .help = "Lowest expected fundamental; lower notes use longer delay and search.",
-        ZMOD_VALUES(LOWEST_DEFAULT, "A0", "B0", "E1", "A1", "B1", "E2", "A2"),
-    },
-};
-
-static constexpr zmod_jackdef repitch_jacks[] = {
-    [(int)Jack::AudioIn] = ZMOD_AUDIO_IN(
-        .name = "audio in",
-        .help = "Mono input.",
-    ),
-
-    [(int)Jack::Shift] = ZMOD_CV_IN(
-        .name = "shift",
-        .help = "Center is unity; 0.1 CV/octave, +/- 5 octaves.",
-    ),
-
-    [(int)Jack::AudioOut] = ZMOD_AUDIO_OUT(
-        .name = "audio out",
-        .help = "Pitch shifted mono output.",
-    ),
-};
-
-static constexpr zmod_spec repitch = {
-    .fid = Fid::Repitch,
-    .quality = Quality::Good,
-    .name = "Repitch",
-    .category = ModuleCategory::Effect,
-    .help = "Waveform Similarity Overlap-Add pitch shifter",
-    .options = repitch_options,
-    .jacks = repitch_jacks,
-    .metrics = {},
-    .callbacks = {
-        .init = repitch_init,
-        .process = repitch_process,
-    },
-};
+static constexpr auto repitch = metadata.bind({ .init = repitch_init, .process = repitch_process });
 
 ZMOD_REGISTER(repitch);

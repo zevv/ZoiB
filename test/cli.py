@@ -56,6 +56,16 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.help('patch', 'help', 'oscillator', 'fm-in=on'),
                          self.help('help', 'patch', 'oscillator', 'fm-in=on'))
 
+    def test_offline_patch_reference(self):
+        for name, code, cells in [('IR-Room', '265', 3), ('NAM', '270', 2)]:
+            help_text = self.help('help', 'patch', name)
+            self.assertEqual(help_text, self.help('help', 'patch', code))
+            self.assertIn(f'footprint {cells}\n'.encode(), help_text)
+        invalid = self.cli('help', 'patch', '4', '0=31', '1=7', status=2)
+        self.assertIn(b'incompatible module options', invalid.stderr)
+        self.assertFalse(invalid.stdout)
+        self.assertFalse(self.device.exists())
+
     def test_error_precedence(self):
         self.assertIn(b'unknown or misplaced option: --all',
                       self.cli('--help-all', '--all', status=2).stderr)

@@ -31,6 +31,7 @@ aux := $(call objects,$(PACKAGE),$(addprefix $(dir),$(adapters)))
 elf := $(PACKAGE)/modules/$(name).elf
 
 MODULES += $(name)
+MODULE_READMES += $(dir)README.md
 MODULE_OBJS += $(core)
 ASM_OBJS += $(asm)
 ADAPTER_OBJS += $(aux)
@@ -56,7 +57,6 @@ $(error $(manifest): Blackfin assembly, adapters and SD assets require pedal_onl
 endif
 native := $(NATIVE)/modules/$(name).o
 NATIVE_GROUPS += $(native)
-NATIVE_READMES += $(dir)README.md
 NATIVE_SRCS += $(cxx_src)
 $(call objects,$(NATIVE),$(cxx_src)): private module_flags := -I$(dir)
 $(native): $(call objects,$(NATIVE),$(cxx_src)) $(manifest) build/module.mk

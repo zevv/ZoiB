@@ -2,10 +2,8 @@
 #include "zgate.h"
 #include "ztime_grid.h"
 
-namespace {
-enum class Option { Transport, Quantize, DurationNote, DurationCount };
-enum class Jack { Request, Gate, Start, End };
-}
+#include "metadata.h"
+using namespace syncgate_meta;
 
 constexpr uint8_t IMMEDIATE = (int)Note::ThirtySecond + 1;
 static constexpr uint8_t counts[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 32};
@@ -131,34 +129,7 @@ static void gate_process(zinst_t *inst)
     zmod_cv_out(inst, (int)Jack::End, !active && previous == GateState::Active ? 0x7fffffff : 0);
 }
 
-static constexpr zmod_opt options[] = {
-    [(int)Option::Transport] = ZTIME_TRANSPORT_OPTION,
-    [(int)Option::Quantize] = { .name = "quantize", .help = "",
-        ZMOD_VALUES((int)Note::Quarter, ZTIME_NOTES, "immediate") },
-    [(int)Option::DurationNote] = { .name = "duration note", .help = "",
-        ZMOD_VALUES((int)Note::Quarter, ZTIME_NOTES) },
-    [(int)Option::DurationCount] = { .name = "duration count", .help = "",
-        ZMOD_VALUES(0, "unlimited", "1", "2", "3", "4", "6", "8", "12", "16", "32") },
-};
 static_assert(options[(int)Option::DurationCount].nvalues == sizeof counts / sizeof *counts);
-
-static constexpr zmod_jackdef jacks[] = {
-    [(int)Jack::Request] = ZMOD_CV_IN(.name = "request", .help = ""),
-    [(int)Jack::Gate] = ZMOD_CV_OUT(.name = "gate", .help = ""),
-    [(int)Jack::Start] = ZMOD_CV_OUT(.name = "start", .help = ""),
-    [(int)Jack::End] = ZMOD_CV_OUT(.name = "end", .help = ""),
-};
-
-static constexpr zmod_spec syncgate = {
-    .fid = Fid::SyncGate,
-    .quality = Quality::Ugly,
-    .name = "Sync Gate",
-    .category = ModuleCategory::Cv,
-    .help = "",
-    .options = options,
-    .jacks = jacks,
-    .metrics = {},
-    .callbacks = { .init = gate_init, .process = gate_process },
-};
+static constexpr auto syncgate = metadata.bind({ .init = gate_init, .process = gate_process });
 
 ZMOD_REGISTER(syncgate);

@@ -93,6 +93,7 @@ class Module:
     help: str
     options: tuple[Option, ...]
     jacks: tuple[Jack, ...]
+    category: int
 
 
 def validate_module(pkg: Package) -> Module:
@@ -191,7 +192,7 @@ def validate_module(pkg: Package) -> Module:
     owned = set(range(first, first + nmetrics)) if nmetrics else set()
     if owned != {i for i, m in enumerate(pkg.metrics) if m.scope == zpk.INSTANCE_SCOPE}:
         raise ValueError(f'{module}: instance metrics must be the module spec metrics')
-    return Module(fid, name, help_text, tuple(options), tuple(jacks))
+    return Module(fid, name, help_text, tuple(options), tuple(jacks), body[desc + 1])
 
 
 def check_inputs(obj: Path, root: Path):

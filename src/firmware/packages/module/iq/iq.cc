@@ -1,9 +1,8 @@
 /* Quadrature pair, 48 kHz. Q lags I by 90 degrees; neither is dry. */
 #include "zmod_io.h"
 
-namespace {
-enum class Jack { Input, OutI, OutQ };
-}
+#include "metadata.h"
+using namespace iq_meta;
 
 constexpr int STAGES = 7, HEADROOM = 3;
 
@@ -92,22 +91,6 @@ static void iq_process(zinst_t *inst)
     }
 }
 
-static constexpr zmod_jackdef iq_jacks[] = {
-    [(int)Jack::Input] = ZMOD_AUDIO_IN(.name = "in", .help = ""),
-    [(int)Jack::OutI] = ZMOD_AUDIO_OUT(.name = "I", .help = ""),
-    [(int)Jack::OutQ] = ZMOD_AUDIO_OUT(.name = "Q", .help = ""),
-};
-
-static constexpr zmod_spec iq = {
-    .fid = Fid::Iq,
-    .quality = Quality::Bad,
-    .name = "I/Q",
-    .category = ModuleCategory::Audio,
-    .help = "Quadrature splitter, one signal on, 90° phase different Q/I signals out.\n",
-    .options = {},
-    .jacks = iq_jacks,
-    .metrics = {},
-    .callbacks = { .init = iq_init, .process = iq_process },
-};
+static constexpr auto iq = metadata.bind({ .init = iq_init, .process = iq_process });
 
 ZMOD_REGISTER(iq);

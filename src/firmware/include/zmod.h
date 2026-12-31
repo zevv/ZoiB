@@ -30,6 +30,7 @@
 #include "zmod_variant.h"
 #include "zpackage.h"
 #include "zfid.h"
+#include "zpatchmeta.h"
 
 #define ZMOD_MAX_OPTS   7
 #define ZMOD_ID_BYTE    7       /* opt[7] = raw function id */
@@ -148,6 +149,14 @@ struct zmod_table {
     consteval zmod_table(const T (&table)[N]) : items(table), count(N) {}
 };
 
+// Sparse by jack index. Missing CV inputs start at zero and use normalized units.
+// This table is a build input, not part of zmod or the package ABI.
+struct zmod_knob {
+    unsigned jack;
+    uint16_t initial;
+    PatchCurve curve = PatchCurve::Raw;
+};
+
 struct zmod_spec {
     Fid fid;
     Quality quality;
@@ -156,8 +165,23 @@ struct zmod_spec {
     const char *help;
     zmod_table<zmod_opt> options;
     zmod_table<zmod_jackdef> jacks;
+    zoibpatch_group group = ZOIBPATCH_CONTROL;
+    zmod_table<zmod_knob> knobs;
     zmod_table<zmetric> metrics;
     struct zmod_callbacks callbacks;
+
+    consteval zmod_spec bind(zmod_callbacks functions, zmod_table<zmetric> table = {}) const {
+        auto spec = *this;
+        spec.callbacks = functions;
+        spec.metrics = table;
+        return spec;
+    }
+
+    constexpr zmod_knob knob(unsigned jack) const {
+        for (unsigned i = 0; i < knobs.count; ++i)
+            if (knobs.items[i].jack == jack) return knobs.items[i];
+        return {jack, 0};
+    }
 };
 
 /* The spec references the original, section-placed metrics. */

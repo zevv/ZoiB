@@ -5,9 +5,10 @@
 
 static int topic(int argc, char **argv)
 {
-    const char *problem;
-    if (patch_guide(nullptr, argc, argv, &problem) == ZOIB_OK) return 0;
-    fprintf(stderr, "error: %s\n", problem);
+    const char *problem = nullptr;
+    auto rc = patch_guide(nullptr, argc, argv, &problem);
+    if (rc == ZOIB_OK) return 0;
+    fprintf(stderr, "error: %s\n", problem ? problem : zoib_strerror(rc));
     return 2;
 }
 

@@ -1,6 +1,6 @@
 /* libzoibpatch: module reference and a live view of the patch.
  *
- * Only zoibpatch_poll() talks to the box. Make changes with libzoib,
+ * Only poll and inventory reads talk to the box. Make changes with libzoib,
  * using the revision and raw values you saw. Poll again to see what took.
  * Nothing here sends an edit, guesses a module ID or retries a write.
  *
@@ -9,10 +9,16 @@
 #ifndef ZOIBPATCH_H
 #define ZOIBPATCH_H
 #include "zoib.h"
+#include "zoibpatch_group.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Check both library versions before passing any records. */
+#define ZOIBPATCH_ABI_VERSION 1u
+ZOIB_API unsigned zoibpatch_abi_version(void);
+struct zoibpatch_module;
 
 /* Module reference
  * ======================================================================== */
@@ -24,12 +30,6 @@ struct zoibpatch_option {
     const char *name;
     unsigned initial, count;
     const char *const *labels;
-};
-/* Editor groups, not the categories in the pedal's browser. */
-enum zoibpatch_group {
-    ZOIBPATCH_IO, ZOIBPATCH_NONLINEAR, ZOIBPATCH_FILTER, ZOIBPATCH_ROUTING,
-    ZOIBPATCH_DELAY, ZOIBPATCH_REVERB, ZOIBPATCH_MODULATION, ZOIBPATCH_CLOCK,
-    ZOIBPATCH_PITCH, ZOIBPATCH_MIDI_IO, ZOIBPATCH_DISPLAY, ZOIBPATCH_CONTROL
 };
 struct zoibpatch_type {
     uint16_t code;                      /* same code as struct zoib_type */
@@ -43,7 +43,12 @@ struct zoibpatch_type {
  * not a lookup by code. NULL means unknown or the descriptors disagree.
  * You can still use the ports and raw values reported by libzoib. */
 ZOIB_API const struct zoibpatch_type *zoibpatch_catalogue(size_t *count);
+ZOIB_API const struct zoibpatch_type *zoibpatch_reference(unsigned code);
 ZOIB_API const struct zoibpatch_type *zoibpatch_match(const struct zoib_type *);
+/* Existing instances can outlive a package replacement. Also check the
+ * actual ports and options before interpreting a live module. */
+ZOIB_API const struct zoibpatch_type *zoibpatch_match_module(const struct zoibpatch_module *,
+                                                            const struct zoib_type *);
 
 /* Module layout and knob values
  * ======================================================================== */
@@ -80,12 +85,17 @@ ZOIB_API zoib_result zoibpatch_preview(const struct zoibpatch_type *,
                                        const uint8_t options[ZOIB_OPTIONS],
                                        struct zoibpatch_layout *out);
 
-/* Resolve one live knob, not a cable. Supply its node and the type from
+/* Apply edit->mask and edit->options to an existing node, or to the
+ * defaults if node is NULL. No placement, connection or resource checks. */
+ZOIB_API zoib_result zoibpatch_preview_edit(const struct zoibpatch_type *, const struct zoib_node *,
+                                            const struct zoib_edit *, struct zoibpatch_layout *out);
+
+/* Resolve one live knob, not a cable. Supply its module and the type from
  * zoib_patch_types(). Check the type, options, file index and jack name.
  * Don't rely on the module name: the user can change it. If the type or
  * jack is unknown only CV and percent are available. In that case name
- * is NULL and initial is unknown. Pass NULL for a missing node or type. */
-ZOIB_API zoib_result zoibpatch_resolve(const struct zoib_node *, const struct zoib_type *,
+ * is NULL and initial is unknown. Pass NULL for a missing module or type. */
+ZOIB_API zoib_result zoibpatch_resolve(const struct zoibpatch_module *, const struct zoib_type *,
                                        const struct zoib_parameter *, struct zoibpatch_jack *out);
 
 /* Base knob only, without incoming CV. Supply a jack from preview or
@@ -112,6 +122,13 @@ struct zoibpatch_view {
     const struct zoib_parameter *params;
 };
 
+/* Borrowed from the view. NULL if absent. Owner uses the first cell of
+ * the module, not an arbitrary occupied cell; it ignores port.jack. */
+ZOIB_API const struct zoibpatch_module *zoibpatch_find(const struct zoibpatch_view *, uint32_t id);
+ZOIB_API const struct zoibpatch_module *zoibpatch_owner(const struct zoibpatch_view *, struct zoib_port);
+ZOIB_API const struct zoib_jack *zoibpatch_jack_at(const struct zoibpatch_view *, struct zoib_port);
+ZOIB_API const struct zoib_parameter *zoibpatch_parameter(const struct zoibpatch_view *, const struct zoib_address *);
+
 /* In address order. NULL value removes the parameter at that address. */
 struct zoibpatch_change {
     struct zoib_address address;
@@ -135,6 +152,23 @@ typedef struct zoibpatch_model zoibpatch_model;
 ZOIB_API zoib_result zoibpatch_create(zoib_patch *, zoibpatch_model **out);
 ZOIB_API void zoibpatch_destroy(zoibpatch_model *);
 
+/* Lazy session inventory. Each entry is reported by the pedal; reference
+ * is NULL for an unknown or incompatible type. The snapshot is borrowed
+ * until a reload or destroy. Reload after installing packages. Polling the
+ * graph does not detect registry changes. A failed reload drops the cache. */
+struct zoibpatch_available {
+    struct zoib_type type;
+    const struct zoibpatch_type *reference;
+};
+struct zoibpatch_inventory {
+    size_t count;
+    const struct zoibpatch_available *items;
+};
+enum zoibpatch_fetch { ZOIBPATCH_CACHED, ZOIBPATCH_RELOAD };
+ZOIB_API zoib_result zoibpatch_inventory_read(zoibpatch_model *, enum zoibpatch_fetch,
+                                              const struct zoibpatch_inventory **out);
+ZOIB_API const struct zoibpatch_available *zoibpatch_lookup(const struct zoibpatch_inventory *, unsigned code);
+
 /* Poll once. Fetch the graph and parameters only when needed. Set refresh
  * to ZOIBPATCH_REFRESH_VALUES to reread display text too. Changes may be
  * NULL. The view and everything it points to, including the data returned
@@ -157,6 +191,7 @@ ZOIB_API zoib_result zoibpatch_poll(zoibpatch_model *, enum zoibpatch_refresh re
  * the module ID. For a move omit the moving ID, otherwise pass zero.
  * ZOIB_EPLACEMENT for overlapping modules or one extending off the page. */
 struct zoibpatch_grid { uint32_t cells[40]; };
+ZOIB_API size_t zoibpatch_width(const struct zoibpatch_module *);
 ZOIB_API zoib_result zoibpatch_grid_read(const struct zoibpatch_view *, unsigned page,
                                          uint32_t omit_id, struct zoibpatch_grid *out);
 

@@ -4,7 +4,7 @@
 override CLI := ../out/zoib
 override SDK := ../out/sdk
 override BASE_FILES := $(SDK)/lib/libzoib.so $(SDK)/include/zoib.h $(SDK)/include/zoib_result.h
-override PATCH_FILES := $(SDK)/lib/libzoibpatch.so $(SDK)/include/zoibpatch.h
+override PATCH_FILES := $(SDK)/lib/libzoibpatch.so $(SDK)/include/zoibpatch.h $(SDK)/include/zoibpatch_group.h
 override SDK_FILES := $(BASE_FILES) $(PATCH_FILES)
 HOSTCC ?= cc
 HOSTCXX ?= c++
@@ -15,10 +15,14 @@ SDK_FLAGS := $(HOST_FLAGS) -Ihost/libzoib/include
 DSP_FLAGS := $(HOST_FLAGS) -DZOIB_HOST -Ifirmware/include -Ifirmware/native
 
 include host/libzoib/Makefile
-SDK_DIST := host/libzoib/Makefile shared/Makefile $(SDK_MAP) $(SDK_SRC) $(SDK_HEADERS)
+include host/libzoibpatch/Makefile
+SDK_DIST := host/libzoib/Makefile shared/Makefile $(SDK_MAP) $(SDK_SRC) $(SDK_HEADERS) \
+            host/libzoibpatch/Makefile host/libzoibpatch/exports.map $(PATCH_SRC) $(PATCH_HEADERS)
 include host/zoib/Makefile
-PATCH_SRC := host/libzoibpatch/catalog.cc host/libzoibpatch/model.cc
-PATCH_INCLUDES := -Ihost/libzoibpatch/include -I$(FW_DIR) -DZOIB_FW_VERSION=0x$(FW_VERSION) -I$(NATIVE)
+CATALOG_DIR := .obj/host/catalog
+CATALOG_READER := $(CATALOG_DIR)/reader
+CUSTOM := $(CATALOG_DIR)/custom.inc
+PATCH_INCLUDES := -Ihost/libzoibpatch/include -I$(FW_DIR) -DZOIB_FW_VERSION=0x$(FW_VERSION) -I$(CATALOG_DIR)
 CLI_INCLUDES := -Ihost/zoib -Ihost/libzoibpatch/include
 include firmware/native/Makefile
 NATIVE_CORE := $(addprefix firmware/native/,$(sources)) $(PROXY_SRC)
@@ -61,14 +65,15 @@ $(SDK)/lib/libzoib.so: $(sdk_objs) $(SDK_MAP)
 	mkdir -p $(@D)
 	$(call step,HOSTLD) $(HOSTCC) $(SDK_LINK) $(sdk_objs) $(HOSTLDFLAGS) -lz -lm -o $@
 
-$(SDK)/lib/libzoibpatch.so: $(patchsdk_objs) $(SDK)/lib/libzoib.so
+$(SDK)/lib/libzoibpatch.so: $(patchsdk_objs) $(SDK)/lib/libzoib.so host/libzoibpatch/Makefile host/libzoibpatch/exports.map
 	mkdir -p $(@D)
-	$(call step,HOSTLD) $(HOSTCC) -shared -Wl,-z,defs $(patchsdk_objs) $(HOSTLDFLAGS) -L$(SDK)/lib -lzoib -lm -Wl,-rpath,'$$ORIGIN' -o $@
+	$(call step,HOSTLD) $(HOSTCC) $(PATCH_LINK) $(patchsdk_objs) $(HOSTLDFLAGS) -L$(SDK)/lib -lzoib -lm -o $@
 
 $(SDK)/include/zoibpatch.h: host/libzoibpatch/include/zoibpatch.h
+$(SDK)/include/zoibpatch_group.h: shared/zoibpatch_group.h
 $(SDK)/include/zoib.h: host/libzoib/include/zoib.h
 $(SDK)/include/zoib_result.h: shared/zoib_result.h
-$(SDK)/include/zoib.h $(SDK)/include/zoib_result.h $(SDK)/include/zoibpatch.h: | check-dirs
+$(filter %.h,$(SDK_FILES)): | check-dirs
 	mkdir -p $(@D)
 	$(call step,COPY) cp $< $@
 
@@ -86,11 +91,23 @@ DSP_OBJS := $(call objects,$(NATIVE),$(NATIVE_CORE)) $(NATIVE_GROUPS)
 $(NATIVE)/libzhost.so: $(DSP_OBJS)
 	$(call step,HOSTLD) $(HOSTCC) -shared -Wl,-z,defs $^ $(HOSTLDFLAGS) -lm -o $@
 
-$(NATIVE)/native.inc: $(NATIVE)/libzhost.so build/catalog.py build/package_docs.py build/zhost.py build/zmods.py $(NATIVE_READMES)
-	$(call step,GEN) $(PYTHON) build/catalog.py $< $(NATIVE_READMES) > $@.new
+# Compile only module declarations. Neither a DSP host nor a Blackfin build
+# is needed to describe modules, including pedal-only ones.
+$(CATALOG_DIR)/config: private config = $(HOSTCC) $(HOSTCXX) $(DSP_FLAGS) $(CXX_MODE) $(HOSTLDFLAGS) $(MODULES)
+$(CATALOG_DIR)/modules.inc: $(CATALOG_DIR)/config host/Makefile
+	$(call step,GEN) { $(foreach m,$(MODULES),echo '#include "$(m)/metadata.h"';) \
+	    echo 'static constexpr const zmod_spec *modules[] = {'; \
+	    $(foreach m,$(MODULES),echo '&$(m)_meta::metadata,';) echo '};'; } > $@
+$(CATALOG_READER): build/catalog.cc $(CATALOG_DIR)/modules.inc
+	$(call step,HOSTCXX) $(HOSTCXX) $(CXX_MODE) $(DSP_FLAGS) -Ifirmware/lib -I$(module) -I$(CATALOG_DIR) \
+	    -MMD -MP -MF $@.d -MT $@ -c $< -o $@.o
+	$(call step,HOSTLD) $(HOSTCC) $@.o $(HOSTLDFLAGS) -o $@
+-include $(CATALOG_READER).d
+$(CUSTOM): $(CATALOG_READER) build/catalog.py build/package_docs.py build/zmods.py $(MODULE_READMES)
+	$(call step,GEN) $(PYTHON) build/catalog.py $< $(MODULE_READMES) > $@.new
 	mv $@.new $@
 
-.obj/host/patchsdk/host/libzoibpatch/catalog.o: $(NATIVE)/native.inc
+.obj/host/patchsdk/host/libzoibpatch/catalog.o: $(CUSTOM)
 $(CLI): $(cli_objs) $(patchsdk_objs) $(sdk_objs) $(live_objs) $(DSP_OBJS)
 	mkdir -p $(@D)
 	$(call step,HOSTLD) $(HOSTCC) $^ $(HOSTLDFLAGS) $(CLI_LIBS) -Wl,-z,now -s -o $@

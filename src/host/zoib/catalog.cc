@@ -7,14 +7,6 @@
 #include <string.h>
 #include <strings.h>
 
-const zoibpatch_type *known_spec(unsigned code)
-{
-    size_t n;
-    auto *types = zoibpatch_catalogue(&n);
-    for (size_t i = 0; i < n; ++i) if (types[i].code == code) return &types[i];
-    return nullptr;
-}
-
 /* 5.41: module picker order at 0x10cdbac, names starting at 0x10cdbbc.
  * Zero is not a selectable colour. Policy belongs to the editor, not PATCHMID. */
 const char *color_name(unsigned color)
@@ -24,9 +16,8 @@ const char *color_name(unsigned color)
     return color <= (int)Color::Mango ? names[color] : nullptr;
 }
 
-Color class_color(const zoib_type *t)
+Color class_color(const zoibpatch_type *s)
 {
-    auto *s = zoibpatch_match(t);
     if (!s) return Color::Panel;
     switch (s->group) {
     case ZOIBPATCH_IO: return Color::White;
@@ -43,14 +34,6 @@ Color class_color(const zoib_type *t)
     case ZOIBPATCH_CONTROL: return Color::Yellow;
     }
     return Color::Panel;
-}
-
-zoib_result preview(const zoibpatch_type *s, const zoib_edit *edit, zoibpatch_layout *out)
-{
-    uint8_t opts[ZOIB_OPTIONS]{};
-    for (unsigned i = 0; i < s->count; ++i)
-        opts[i] = edit->mask & (1u << i) ? edit->options[i] : s->options[i].initial;
-    return zoibpatch_preview(s, opts, out);
 }
 
 void print_layout(const zoibpatch_layout &layout)
@@ -85,7 +68,7 @@ int knob_value(const zoibpatch_module *m, const zoib_type *type, const zoib_para
                const char *text, uint32_t *value)
 {
     zoibpatch_jack jack;
-    if (zoibpatch_resolve(m ? &m->node : nullptr, type, p, &jack)) return 0;
+    if (zoibpatch_resolve(m, type, p, &jack)) return 0;
     auto encode = [&](zoibpatch_unit unit, double n) {
         uint16_t raw;
         if (zoibpatch_encode(&jack, unit, n, &raw)) return false;

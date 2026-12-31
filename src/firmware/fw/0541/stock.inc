@@ -2,7 +2,21 @@
 #if ZOIB_FW_VERSION != 0x0541
 #error "Stock catalogue firmware version mismatch"
 #endif
-/* 0 */ { .name = "sv filter", .count = 4,
+
+// 5.41 0x59dac, 0x59e44, 0x1078258.
+constexpr const char *keys[] = { "A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#" };
+constexpr const char *scales[] = {
+    "chromatic", "major", "natural-minor", "harmonic-minor", "melodic-minor",
+    "harmonic-major", "dorian", "phrygian", "lydian", "mixolydian", "locrian", "major-locrian",
+    "ahava-raba", "akebono", "bhairav", "marwa", "purvi", "todi", "pelog", "ukrainian", "romani",
+    "hungarian-major", "hungarian-minor", "persian", "neapolitan-major", "neapolitan-minor",
+    "h-dim", "w-h-dim", "h-w-dim", "istrian", "prometheus", "harmonics", "tritone", "2semi-tri",
+    "wholetone", "major-pentatonic", "minor-pentatonic", "hirajoshi1", "hirajoshi2", "hirajoshi3",
+    "hirajoshi4", "hirajoshi5", "insen", "fourth", "dim-fifth", "perfect-fifth", "aug-fifth", "octave"
+};
+
+const module_spec stock[] = {
+/* 0 */ { .name = "sv filter", .count = 4, .group = ZOIBPATCH_FILTER,
     .options = {
         { "lowpass output", 0, 2, (const char *const[]){ "on", "off" } },
         { "hipass output", 0, 2, (const char *const[]){ "off", "on" } },
@@ -11,15 +25,15 @@
     },
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
-        { "frequency", 1, 1, 0, 0, {0} },
-        { "resonance", 2, 1, 0, 0, {0} },
+        { "frequency", 1, 1, 0, 0, {0}, Curve::Cutoff },
+        { "resonance", 2, 1, 0, 0, {0}, Curve::Resonance },
         { "lowpass output", 3, 0, 1, 0, { 0x1ULL } },
         { "hipass output", 4, 0, 1, 0, { 0, 0x2ULL } },
         { "bandpass output", 5, 0, 1, 0, { 0, 0, 0x2ULL } },
         {0}
     }
 },
-/* 1 */ { .name = "audio input", .count = 1,
+/* 1 */ { .name = "audio input", .count = 1, .group = ZOIBPATCH_IO,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "stereo", "left", "right" } },
     },
@@ -29,7 +43,7 @@
         {0}
     }
 },
-/* 2 */ { .name = "audio output", .count = 2,
+/* 2 */ { .name = "audio output", .count = 2, .group = ZOIBPATCH_IO,
     .options = {
         { "gain control", 0, 2, (const char *const[]){ "off", "on" } },
         { "channels", 0, 3, (const char *const[]){ "stereo", "left", "right" } },
@@ -41,7 +55,7 @@
         {0}
     }
 },
-/* 3 */ { .name = "aliaser", .count = 0,
+/* 3 */ { .name = "aliaser", .count = 0, .group = ZOIBPATCH_NONLINEAR,
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
         { "alias amount", 1, 1, 0, 32768, {0} },
@@ -49,7 +63,7 @@
         {0}
     }
 },
-/* 4 */ { .name = "sequencer", .count = 6,
+/* 4 */ { .name = "sequencer", .count = 6, .group = ZOIBPATCH_CLOCK,
     .options = {
         { "steps per page", 3, 32, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32" } },
         { "# of pages", 0, 8, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8" } },
@@ -107,7 +121,7 @@
         {0}
     }
 },
-/* 5 */ { .name = "lfo", .count = 6,
+/* 5 */ { .name = "lfo", .count = 6, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "waveform", 0, 6, (const char *const[]){ "square", "sine", "triangle", "ramp", "sawtooth", "random" } },
         { "swing control", 0, 2, (const char *const[]){ "off", "on" } },
@@ -117,8 +131,8 @@
         { "phase reset", 0, 2, (const char *const[]){ "off", "on" } },
     },
     .ports = (const struct port_spec[]){
-        { "cv (linear)", 0, 1, 0, 13108, { 0, 0, 0, 0x4ULL } },
-        { "cv control", 0, 1, 0, 13108, { 0, 0, 0, 0x1ULL } },
+        { "cv (linear)", 0, 1, 0, 13108, { 0, 0, 0, 0x4ULL }, Curve::LinearLfo },
+        { "cv control", 0, 1, 0, 13108, { 0, 0, 0, 0x1ULL }, Curve::Lfo },
         { "tap control", 1, 1, 0, 0, { 0, 0, 0, 0x2ULL } },
         { "swing amount", 2, 1, 0, 32768, { 0, 0x2ULL } },
         { "phase input", 4, 1, 0, 32768, { 0, 0, 0, 0, 0x2ULL } },
@@ -127,7 +141,7 @@
         {0}
     }
 },
-/* 6 */ { .name = "adsr", .count = 7,
+/* 6 */ { .name = "adsr", .count = 7, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "retrigger input", 0, 2, (const char *const[]){ "off", "on" } },
         { "initial delay", 0, 2, (const char *const[]){ "off", "on" } },
@@ -140,36 +154,37 @@
     .ports = (const struct port_spec[]){
         { "gate input", 0, 1, 0, 0, {0} },
         { "retrigger", 1, 1, 0, 0, { 0x2ULL } },
-        { "delay", 2, 1, 0, 0, { 0, 0x2ULL } },
-        { "attack", 3, 1, 0, 108, { 0, 0, 0, 0, 0, 0, 0x2ULL } },
-        { "attack", 3, 1, 0, 26411, { 0, 0, 0, 0, 0, 0, 0x1ULL } },
-        { "hold atk dec", 4, 1, 0, 108, { 0, 0, 0x2ULL, 0, 0, 0, 0x2ULL } },
-        { "hold atk dec", 4, 1, 0, 26411, { 0, 0, 0x2ULL, 0, 0, 0, 0x1ULL } },
-        { "decay", 5, 1, 0, 108, { 0, 0, 0, 0, 0, 0, 0x2ULL } },
-        { "decay", 5, 1, 0, 26411, { 0, 0, 0, 0, 0, 0, 0x1ULL } },
+        { "delay", 2, 1, 0, 0, { 0, 0x2ULL, 0, 0, 0, 0, 0x1ULL }, Curve::Time },
+        { "delay", 2, 1, 0, 0, { 0, 0x2ULL, 0, 0, 0, 0, 0x2ULL }, Curve::LinearTime },
+        { "attack", 3, 1, 0, 108, { 0, 0, 0, 0, 0, 0, 0x2ULL }, Curve::LinearTime },
+        { "attack", 3, 1, 0, 26411, { 0, 0, 0, 0, 0, 0, 0x1ULL }, Curve::Time },
+        { "hold atk dec", 4, 1, 0, 108, { 0, 0, 0x2ULL, 0, 0, 0, 0x2ULL }, Curve::LinearTime },
+        { "hold atk dec", 4, 1, 0, 26411, { 0, 0, 0x2ULL, 0, 0, 0, 0x1ULL }, Curve::Time },
+        { "decay", 5, 1, 0, 108, { 0, 0, 0, 0, 0, 0, 0x2ULL }, Curve::LinearTime },
+        { "decay", 5, 1, 0, 26411, { 0, 0, 0, 0, 0, 0, 0x1ULL }, Curve::Time },
         { "sustain level", 6, 1, 0, 32768, { 0, 0, 0, 0x1ULL } },
-        { "hold sus rel", 7, 1, 0, 108, { 0, 0, 0, 0x1ULL, 0, 0x2ULL, 0x2ULL } },
-        { "hold sus rel", 7, 1, 0, 26411, { 0, 0, 0, 0x1ULL, 0, 0x2ULL, 0x1ULL } },
-        { "release", 8, 1, 0, 300, { 0, 0, 0, 0x1ULL, 0, 0, 0x2ULL } },
-        { "release", 8, 1, 0, 32614, { 0, 0, 0, 0x1ULL, 0, 0, 0x1ULL } },
+        { "hold sus rel", 7, 1, 0, 108, { 0, 0, 0, 0x1ULL, 0, 0x2ULL, 0x2ULL }, Curve::LinearTime },
+        { "hold sus rel", 7, 1, 0, 26411, { 0, 0, 0, 0x1ULL, 0, 0x2ULL, 0x1ULL }, Curve::Time },
+        { "release", 8, 1, 0, 300, { 0, 0, 0, 0x1ULL, 0, 0, 0x2ULL }, Curve::LinearTime },
+        { "release", 8, 1, 0, 32614, { 0, 0, 0, 0x1ULL, 0, 0, 0x1ULL }, Curve::Time },
         { "cv output", 9, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 7 */ { .name = "vca", .count = 1,
+/* 7 */ { .name = "vca", .count = 1, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "channels", 0, 2, (const char *const[]){ "1in->1out", "stereo" } },
     },
     .ports = (const struct port_spec[]){
         { "audio in1", 0, 1, 1, 0, {0} },
         { "audio in2", 1, 1, 1, 0, { 0x2ULL } },
-        { "level control", 2, 1, 0, 0, {0} },
+        { "level control", 2, 1, 0, 0, {0}, Curve::Level },
         { "audio out1", 3, 0, 1, 0, {0} },
         { "audio out2", 4, 0, 1, 0, { 0x2ULL } },
         {0}
     }
 },
-/* 8 */ { .name = "audio multiply", .count = 0,
+/* 8 */ { .name = "audio multiply", .count = 0, .group = ZOIBPATCH_ROUTING,
     .ports = (const struct port_spec[]){
         { "audio in 1", 0, 1, 1, 0, {0} },
         { "audio in 2", 1, 1, 1, 0, {0} },
@@ -177,7 +192,7 @@
         {0}
     }
 },
-/* 9 */ { .name = "bit crusher", .count = 1,
+/* 9 */ { .name = "bit crusher", .count = 1, .group = ZOIBPATCH_NONLINEAR,
     .options = {
         { "fractions", 0, 2, (const char *const[]){ "off", "on" } },
     },
@@ -188,7 +203,7 @@
         {0}
     }
 },
-/* 10 */ { .name = "sample and hold", .count = 1,
+/* 10 */ { .name = "sample and hold", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "track & hold", 0, 2, (const char *const[]){ "off", "on" } },
     },
@@ -199,19 +214,19 @@
         {0}
     }
 },
-/* 11 */ { .name = "od & distortion", .count = 1,
+/* 11 */ { .name = "od & distortion", .count = 1, .group = ZOIBPATCH_NONLINEAR,
     .options = {
         { "model", 0, 5, (const char *const[]){ "plexi", "germ", "classic", "pushed", "edgy" } },
     },
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
-        { "input gain", 1, 1, 0, 16383, {0} },
-        { "output gain", 3, 1, 0, 49149, {0} },
+        { "input gain", 1, 1, 0, 16383, {0}, Curve::OdIn },
+        { "output gain", 3, 1, 0, 49149, {0}, Curve::DriveOut },
         { "audio out", 2, 0, 1, 0, {0} },
         {0}
     }
 },
-/* 12 */ { .name = "env follower", .count = 2,
+/* 12 */ { .name = "env follower", .count = 2, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "rise/fall time", 0, 2, (const char *const[]){ "off", "on" } },
         { "output scale", 0, 2, (const char *const[]){ "1og", "linear" } },
@@ -224,7 +239,7 @@
         {0}
     }
 },
-/* 13 */ { .name = "delay line", .count = 5,
+/* 13 */ { .name = "delay line", .count = 5, .group = ZOIBPATCH_DELAY,
     .options = {
         { "max time", 1, 6, (const char *const[]){ "100ms", "1s", "2s", "4s", "8s", "16s" } },
         { "tap tempo in", 0, 2, (const char *const[]){ "no", "yes" } },
@@ -234,14 +249,20 @@
     },
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
-        { "delay time", 1, 1, 0, 0, { 0, 0x1ULL } },
+        // 0x4689a..0x469e6: exponential base even for linear CV. Range in samples.
+        { "delay time", 1, 1, 0, 0, { 0x01, 1 }, { Curve::DelayLine,   4800 } },
+        { "delay time", 1, 1, 0, 0, { 0x02, 1 }, { Curve::DelayLine,  48000 } },
+        { "delay time", 1, 1, 0, 0, { 0x04, 1 }, { Curve::DelayLine,  96000 } },
+        { "delay time", 1, 1, 0, 0, { 0x08, 1 }, { Curve::DelayLine, 192000 } },
+        { "delay time", 1, 1, 0, 0, { 0x10, 1 }, { Curve::DelayLine, 384000 } },
+        { "delay time", 1, 1, 0, 0, { 0x20, 1 }, { Curve::DelayLine, 768000 } },
         { "modulation in", 2, 1, 0, 0, { 0, 0x2ULL } },
         { "tap tempo in", 3, 1, 0, 0, { 0, 0x2ULL } },
         { "audio out", 4, 0, 1, 0, {0} },
         {0}
     }
 },
-/* 14 */ { .name = "oscillator", .count = 4,
+/* 14 */ { .name = "oscillator", .count = 4, .group = ZOIBPATCH_PITCH,
     .options = {
         { "waveform", 0, 4, (const char *const[]){ "sine", "square", "triangle", "sawtooth" } },
         { "fm in", 0, 2, (const char *const[]){ "off", "on" } },
@@ -249,14 +270,14 @@
         { "upsampling", 0, 2, (const char *const[]){ "none", "2X" } },
     },
     .ports = (const struct port_spec[]){
-        { "frequency", 0, 1, 0, 0, {0} },
+        { "frequency", 0, 1, 0, 0, {0}, Curve::Pitch },
         { "fm input", 1, 1, 1, 0, { 0, 0x2ULL } },
         { "duty cycle", 2, 1, 0, 32768, { 0, 0, 0x2ULL } },
         { "audio out", 3, 0, 1, 0, {0} },
         {0}
     }
 },
-/* 15 */ { .name = "pushbutton", .count = 2,
+/* 15 */ { .name = "pushbutton", .count = 2, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "action", 0, 2, (const char *const[]){ "momentary", "latching" } },
         { "normally", 0, 2, (const char *const[]){ "zero", "one" } },
@@ -266,7 +287,7 @@
         {0}
     }
 },
-/* 16 */ { .name = "keyboard", .count = 1,
+/* 16 */ { .name = "keyboard", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "# of notes", 0, 40, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40" } },
     },
@@ -317,14 +338,14 @@
         {0}
     }
 },
-/* 17 */ { .name = "cv invert", .count = 0,
+/* 17 */ { .name = "cv invert", .count = 0, .group = ZOIBPATCH_CONTROL,
     .ports = (const struct port_spec[]){
         { "cv input", 0, 1, 0, 0, {0} },
         { "cv output", 1, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 18 */ { .name = "steps", .count = 0,
+/* 18 */ { .name = "steps", .count = 0, .group = ZOIBPATCH_CONTROL,
     .ports = (const struct port_spec[]){
         { "cv input", 0, 1, 0, 0, {0} },
         { "quant steps", 1, 1, 0, 0, {0} },
@@ -332,20 +353,20 @@
         {0}
     }
 },
-/* 19 */ { .name = "slew limiter", .count = 1,
+/* 19 */ { .name = "slew limiter", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "control", 0, 2, (const char *const[]){ "linked", "separate" } },
     },
     .ports = (const struct port_spec[]){
         { "cv input", 0, 1, 0, 0, {0} },
-        { "slew rate", 1, 1, 0, 46812, { 0x1ULL } },
-        { "rising lag", 2, 1, 0, 46812, { 0x2ULL } },
-        { "falling lag", 3, 1, 0, 46812, { 0x2ULL } },
+        { "slew rate", 1, 1, 0, 46812, { 0x1ULL }, Curve::Slew },
+        { "rising lag", 2, 1, 0, 46812, { 0x2ULL }, Curve::Slew },
+        { "falling lag", 3, 1, 0, 46812, { 0x2ULL }, Curve::Slew },
         { "cv output", 4, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 20 */ { .name = "midi notes in", .count = 8,
+/* 20 */ { .name = "midi notes in", .count = 8, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
         { "# of outputs", 0, 8, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8" } },
@@ -392,7 +413,7 @@
         {0}
     }
 },
-/* 21 */ { .name = "midi cc in", .count = 3,
+/* 21 */ { .name = "midi cc in", .count = 3, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
         { "controller", 0, 128, (const char *const[]){ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "100", "101", "102", "103", "104", "105", "106", "107", "108", "109", "110", "111", "112", "113", "114", "115", "116", "117", "118", "119", "120", "121", "122", "123", "124", "125", "126", "127" } },
@@ -403,7 +424,7 @@
         {0}
     }
 },
-/* 22 */ { .name = "multiplier", .count = 1,
+/* 22 */ { .name = "multiplier", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "num inputs", 0, 7, (const char *const[]){ "2", "3", "4", "5", "6", "7", "8" } },
     },
@@ -420,7 +441,7 @@
         {0}
     }
 },
-/* 23 */ { .name = "compressor", .count = 5,
+/* 23 */ { .name = "compressor", .count = 5, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "attack ctrl", 0, 2, (const char *const[]){ "off", "on" } },
         { "release ctrl", 0, 2, (const char *const[]){ "off", "on" } },
@@ -443,20 +464,20 @@
         {0}
     }
 },
-/* 24 */ { .name = "multi-filter", .count = 1,
+/* 24 */ { .name = "multi-filter", .count = 1, .group = ZOIBPATCH_FILTER,
     .options = {
         { "type", 0, 6, (const char *const[]){ "low-pass", "hi shelf", "bell", "high-pass", "low shelf", "band-pass" } },
     },
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
-        { "gain", 1, 1, 0, 32767, { 0x16ULL } },
-        { "frequency", 2, 1, 0, 32767, {0} },
-        { "q", 3, 1, 0, 18350, {0} },
+        { "gain", 1, 1, 0, 32767, { 0x16ULL }, Curve::EqGain },
+        { "frequency", 2, 1, 0, 32767, {0}, Curve::Filter },
+        { "q", 3, 1, 0, 18350, {0}, Curve::FilterQ },
         { "audio out", 4, 0, 1, 0, {0} },
         {0}
     }
 },
-/* 25 */ { .name = "plate reverb", .count = 0,
+/* 25 */ { .name = "plate reverb", .count = 0, .group = ZOIBPATCH_REVERB,
     .ports = (const struct port_spec[]){
         { "audio inL", 0, 1, 1, 0, {0} },
         { "audio inR", 1, 1, 1, 0, {0} },
@@ -469,7 +490,7 @@
         {0}
     }
 },
-/* 26 */ { .name = "buffer delay", .count = 1,
+/* 26 */ { .name = "buffer delay", .count = 1, .group = ZOIBPATCH_DELAY,
     .options = {
         { "buffers", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
     },
@@ -479,7 +500,7 @@
         {0}
     }
 },
-/* 27 */ { .name = "all-pass filter", .count = 1,
+/* 27 */ { .name = "all-pass filter", .count = 1, .group = ZOIBPATCH_FILTER,
     .options = {
         { "# of poles", 0, 8, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8" } },
     },
@@ -490,20 +511,21 @@
         {0}
     }
 },
-/* 28 */ { .name = "quantizer", .count = 2,
+/* 28 */ { .name = "quantizer", .count = 2, .group = ZOIBPATCH_PITCH,
     .options = {
         { "scale/key jacks", 0, 2, (const char *const[]){ "no", "yes" } },
         { "scales", 0, 2, (const char *const[]){ "basic", "extended" } },
     },
     .ports = (const struct port_spec[]){
-        { "cv input", 0, 1, 0, 0, {0} },
-        { "key", 3, 1, 0, 0, { 0x2ULL } },
-        { "scale", 2, 1, 0, 0, { 0x2ULL } },
+        { "cv input", 0, 1, 0, 0, {0}, Curve::Interval },
+        { "key", 3, 1, 0, 0, { 0x2ULL }, Curve::Choice, keys },
+        { "scale", 2, 1, 0, 0, { 0x2ULL, 0x1ULL }, Curve::Choice, {scales, 5} },
+        { "scale", 2, 1, 0, 0, { 0x2ULL, 0x2ULL }, Curve::Choice, scales },
         { "quantized out", 1, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 29 */ { .name = "phaser", .count = 3,
+/* 29 */ { .name = "phaser", .count = 3, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
         { "control", 0, 3, (const char *const[]){ "rate", "tap tempo", "cv direct" } },
@@ -525,7 +547,7 @@
         {0}
     }
 },
-/* 30 */ { .name = "looper", .count = 8,
+/* 30 */ { .name = "looper", .count = 8, .group = ZOIBPATCH_DELAY,
     .options = {
         { "max rec time", 0, 6, (const char *const[]){ "1s", "2s", "4s", "8s", "16s", "32s" } },
         { "length edit", 0, 2, (const char *const[]){ "off", "on" } },
@@ -550,7 +572,7 @@
         {0}
     }
 },
-/* 31 */ { .name = "in switch", .count = 1,
+/* 31 */ { .name = "in switch", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "# of inputs", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
     },
@@ -576,7 +598,7 @@
         {0}
     }
 },
-/* 32 */ { .name = "out switch", .count = 1,
+/* 32 */ { .name = "out switch", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "# of outputs", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
     },
@@ -602,7 +624,7 @@
         {0}
     }
 },
-/* 33 */ { .name = "audio in switch", .count = 2,
+/* 33 */ { .name = "audio in switch", .count = 2, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "# of inputs", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
         { "fades", 0, 2, (const char *const[]){ "on", "off" } },
@@ -629,7 +651,7 @@
         {0}
     }
 },
-/* 34 */ { .name = "audio out swtch", .count = 2,
+/* 34 */ { .name = "audio out swtch", .count = 2, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "# of outputs", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
         { "fades", 0, 2, (const char *const[]){ "on", "off" } },
@@ -656,7 +678,7 @@
         {0}
     }
 },
-/* 35 */ { .name = "midi pressure in", .count = 1,
+/* 35 */ { .name = "midi pressure in", .count = 1, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
     },
@@ -665,7 +687,7 @@
         {0}
     }
 },
-/* 36 */ { .name = "onset detector", .count = 1,
+/* 36 */ { .name = "onset detector", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "sensitivity", 0, 2, (const char *const[]){ "off", "on" } },
     },
@@ -676,7 +698,7 @@
         {0}
     }
 },
-/* 37 */ { .name = "rhythm", .count = 1,
+/* 37 */ { .name = "rhythm", .count = 1, .group = ZOIBPATCH_CLOCK,
     .options = {
         { "done ctl", 0, 2, (const char *const[]){ "on", "off" } },
     },
@@ -689,13 +711,13 @@
         {0}
     }
 },
-/* 38 */ { .name = "noise", .count = 0,
+/* 38 */ { .name = "noise", .count = 0, .group = ZOIBPATCH_PITCH,
     .ports = (const struct port_spec[]){
         { "audio out", 0, 0, 1, 0, {0} },
         {0}
     }
 },
-/* 39 */ { .name = "random", .count = 2,
+/* 39 */ { .name = "random", .count = 2, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "output", 0, 2, (const char *const[]){ "0 to 1", "-1 to 1" } },
         { "new val on trig", 0, 2, (const char *const[]){ "off", "on" } },
@@ -706,7 +728,7 @@
         {0}
     }
 },
-/* 40 */ { .name = "gate", .count = 4,
+/* 40 */ { .name = "gate", .count = 4, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "attack ctrl", 0, 2, (const char *const[]){ "off", "on" } },
         { "release ctrl", 0, 2, (const char *const[]){ "off", "on" } },
@@ -727,7 +749,7 @@
         {0}
     }
 },
-/* 41 */ { .name = "tremolo", .count = 3,
+/* 41 */ { .name = "tremolo", .count = 3, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
         { "control", 0, 3, (const char *const[]){ "rate", "tap tempo", "cv direct" } },
@@ -747,7 +769,7 @@
         {0}
     }
 },
-/* 42 */ { .name = "tone control", .count = 2,
+/* 42 */ { .name = "tone control", .count = 2, .group = ZOIBPATCH_FILTER,
     .options = {
         { "channels", 0, 2, (const char *const[]){ "1in->1out", "stereo" } },
         { "num mid bands", 0, 2, (const char *const[]){ "1", "2" } },
@@ -766,7 +788,7 @@
         {0}
     }
 },
-/* 43 */ { .name = "delay w/mod", .count = 4,
+/* 43 */ { .name = "delay w/mod", .count = 4, .group = ZOIBPATCH_DELAY,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
         { "control", 0, 2, (const char *const[]){ "rate", "tap tempo" } },
@@ -777,10 +799,10 @@
         { "audio in", 0, 1, 1, 0, { 0x3ULL } },
         { "audio in1", 0, 1, 1, 0, { 0x4ULL } },
         { "audio in2", 1, 1, 1, 0, { 0x4ULL } },
-        { "delay time", 4, 1, 0, 32768, { 0, 0x1ULL } },
+        { "delay time", 4, 1, 0, 32768, { 0, 0x1ULL }, Curve::Echo },
         { "tap tempo in", 5, 1, 0, 0, { 0, 0x2ULL } },
-        { "feedback", 3, 1, 0, 22937, {0} },
-        { "mod rate", 6, 1, 0, 16384, {0} },
+        { "feedback", 3, 1, 0, 22937, {0}, Curve::Level },
+        { "mod rate", 6, 1, 0, 16384, {0}, Curve::Lfo },
         { "mod depth", 7, 1, 0, 13107, {0} },
         { "mix", 2, 1, 0, 13107, {0} },
         { "audio out", 8, 0, 1, 0, { 0x1ULL } },
@@ -789,7 +811,7 @@
         {0}
     }
 },
-/* 44 */ { .name = "stompswitch", .count = 3,
+/* 44 */ { .name = "stompswitch", .count = 3, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "stompswitch", 0, 4, (const char *const[]){ "left", "middle", "right", "ext" } },
         { "action", 0, 2, (const char *const[]){ "momentary", "latching" } },
@@ -800,7 +822,7 @@
         {0}
     }
 },
-/* 45 */ { .name = "value", .count = 1,
+/* 45 */ { .name = "value", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "output", 0, 2, (const char *const[]){ "0 to 1", "-1 to 1" } },
     },
@@ -810,18 +832,18 @@
         {0}
     }
 },
-/* 46 */ { .name = "cv delay", .count = 1,
+/* 46 */ { .name = "cv delay", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "CV Input", 0, 2, (const char *const[]){ "exponent", "linear" } },
     },
     .ports = (const struct port_spec[]){
         { "cv input", 0, 1, 0, 0, {0} },
-        { "delay time", 1, 1, 0, 0, {0} },
+        { "delay time", 1, 1, 0, 0, {0}, Curve::Time },
         { "cv output", 2, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 47 */ { .name = "cv loop", .count = 2,
+/* 47 */ { .name = "cv loop", .count = 2, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "max rec time", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
         { "length edit", 0, 2, (const char *const[]){ "off", "on" } },
@@ -838,7 +860,7 @@
         {0}
     }
 },
-/* 48 */ { .name = "cv filter", .count = 1,
+/* 48 */ { .name = "cv filter", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "control", 0, 2, (const char *const[]){ "linked", "separate" } },
     },
@@ -851,7 +873,7 @@
         {0}
     }
 },
-/* 49 */ { .name = "clock divider", .count = 2,
+/* 49 */ { .name = "clock divider", .count = 2, .group = ZOIBPATCH_CLOCK,
     .options = {
         { "output", 0, 2, (const char *const[]){ "-1 to 1", "0 to 1" } },
         { "input", 0, 2, (const char *const[]){ "tap", "cv control" } },
@@ -865,7 +887,7 @@
         {0}
     }
 },
-/* 50 */ { .name = "comparator", .count = 1,
+/* 50 */ { .name = "comparator", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "output", 0, 2, (const char *const[]){ "0 to 1", "-1 to 1" } },
     },
@@ -876,21 +898,21 @@
         {0}
     }
 },
-/* 51 */ { .name = "cv rectify", .count = 0,
+/* 51 */ { .name = "cv rectify", .count = 0, .group = ZOIBPATCH_CONTROL,
     .ports = (const struct port_spec[]){
         { "cv input", 0, 1, 0, 0, {0} },
         { "cv output", 1, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 52 */ { .name = "trigger", .count = 0,
+/* 52 */ { .name = "trigger", .count = 0, .group = ZOIBPATCH_CONTROL,
     .ports = (const struct port_spec[]){
         { "cv input", 0, 1, 0, 0, {0} },
         { "cv output", 1, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 53 */ { .name = "stereo spread", .count = 1,
+/* 53 */ { .name = "stereo spread", .count = 1, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "method", 0, 2, (const char *const[]){ "Mid-Side", "Haas" } },
     },
@@ -904,7 +926,7 @@
         {0}
     }
 },
-/* 54 */ { .name = "cport exp/cv in", .count = 1,
+/* 54 */ { .name = "cport exp/cv in", .count = 1, .group = ZOIBPATCH_IO,
     .options = {
         { "output", 0, 2, (const char *const[]){ "0 to 1", "-1 to 1" } },
     },
@@ -913,7 +935,7 @@
         {0}
     }
 },
-/* 55 */ { .name = "cport cv out", .count = 1,
+/* 55 */ { .name = "cport cv out", .count = 1, .group = ZOIBPATCH_IO,
     .options = {
         { "input range", 0, 2, (const char *const[]){ "0 to 1", "-1 to 1" } },
     },
@@ -922,7 +944,7 @@
         {0}
     }
 },
-/* 56 */ { .name = "ui button", .count = 2,
+/* 56 */ { .name = "ui button", .count = 2, .group = ZOIBPATCH_DISPLAY,
     .options = {
         { "cv output", 0, 2, (const char *const[]){ "disabled", "enabled" } },
         { "range", 1, 2, (const char *const[]){ "basic", "extended" } },
@@ -933,7 +955,7 @@
         {0}
     }
 },
-/* 57 */ { .name = "audio panner", .count = 2,
+/* 57 */ { .name = "audio panner", .count = 2, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "channels", 0, 2, (const char *const[]){ "1in->2out", "stereo" } },
         { "pan type", 0, 3, (const char *const[]){ "equal pwr", "linear", "-4.5 dB" } },
@@ -947,14 +969,14 @@
         {0}
     }
 },
-/* 58 */ { .name = "pitch detector", .count = 0,
+/* 58 */ { .name = "pitch detector", .count = 0, .group = ZOIBPATCH_PITCH,
     .ports = (const struct port_spec[]){
         { "audio in1", 0, 1, 1, 0, {0} },
         { "pitch out", 1, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 59 */ { .name = "pitch shifter", .count = 0,
+/* 59 */ { .name = "pitch shifter", .count = 0, .group = ZOIBPATCH_PITCH,
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
         { "pitch shift", 1, 1, 0, 32768, {0} },
@@ -962,7 +984,7 @@
         {0}
     }
 },
-/* 60 */ { .name = "midi note out", .count = 2,
+/* 60 */ { .name = "midi note out", .count = 2, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
         { "velocity output", 0, 2, (const char *const[]){ "off", "on" } },
@@ -974,7 +996,7 @@
         {0}
     }
 },
-/* 61 */ { .name = "midi cc out", .count = 2,
+/* 61 */ { .name = "midi cc out", .count = 2, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
         { "controller", 0, 128, (const char *const[]){ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "100", "101", "102", "103", "104", "105", "106", "107", "108", "109", "110", "111", "112", "113", "114", "115", "116", "117", "118", "119", "120", "121", "122", "123", "124", "125", "126", "127" } },
@@ -984,7 +1006,7 @@
         {0}
     }
 },
-/* 62 */ { .name = "midi pc out", .count = 1,
+/* 62 */ { .name = "midi pc out", .count = 1, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
     },
@@ -994,7 +1016,7 @@
         {0}
     }
 },
-/* 63 */ { .name = "bit Modulator", .count = 1,
+/* 63 */ { .name = "bit Modulator", .count = 1, .group = ZOIBPATCH_NONLINEAR,
     .options = {
         { "type", 0, 3, (const char *const[]){ "xor", "and", "or" } },
     },
@@ -1005,7 +1027,7 @@
         {0}
     }
 },
-/* 64 */ { .name = "audio balance", .count = 1,
+/* 64 */ { .name = "audio balance", .count = 1, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "output", 0, 2, (const char *const[]){ "mono", "stereo" } },
     },
@@ -1023,26 +1045,26 @@
         {0}
     }
 },
-/* 65 */ { .name = "inverter", .count = 0,
+/* 65 */ { .name = "inverter", .count = 0, .group = ZOIBPATCH_ROUTING,
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
         { "audio out", 1, 0, 1, 0, {0} },
         {0}
     }
 },
-/* 66 */ { .name = "fuzz", .count = 1,
+/* 66 */ { .name = "fuzz", .count = 1, .group = ZOIBPATCH_NONLINEAR,
     .options = {
         { "model", 0, 4, (const char *const[]){ "efuzzy", "burly", "scoopy", "ugly" } },
     },
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
-        { "input gain", 1, 1, 0, 32767, {0} },
-        { "output gain", 2, 1, 0, 49149, {0} },
+        { "input gain", 1, 1, 0, 32767, {0}, Curve::FuzzIn },
+        { "output gain", 2, 1, 0, 49149, {0}, Curve::DriveOut },
         { "audio out", 3, 0, 1, 0, {0} },
         {0}
     }
 },
-/* 67 */ { .name = "ghostverb", .count = 1,
+/* 67 */ { .name = "ghostverb", .count = 1, .group = ZOIBPATCH_REVERB,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
     },
@@ -1060,7 +1082,7 @@
         {0}
     }
 },
-/* 68 */ { .name = "cabinet sim", .count = 2,
+/* 68 */ { .name = "cabinet sim", .count = 2, .group = ZOIBPATCH_FILTER,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "2in->2out", "1in->2out" } },
         { "type", 0, 7, (const char *const[]){ "4x12 full", "2x12 dark", "2x12 modern", "1x12", "1x8 lofi", "1x12 vint", "4x12 hifi" } },
@@ -1073,7 +1095,7 @@
         {0}
     }
 },
-/* 69 */ { .name = "flanger", .count = 3,
+/* 69 */ { .name = "flanger", .count = 3, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
         { "control", 0, 3, (const char *const[]){ "rate", "tap tempo", "cv direct" } },
@@ -1082,19 +1104,19 @@
     .ports = (const struct port_spec[]){
         { "audio inL", 0, 1, 1, 0, {0} },
         { "audio inR", 1, 1, 1, 0, { 0x4ULL } },
-        { "rate", 2, 1, 0, 6554, { 0, 0x1ULL } },
+        { "rate", 2, 1, 0, 6554, { 0, 0x1ULL }, Curve::Lfo },
         { "tap tempo in", 3, 1, 0, 0, { 0, 0x2ULL } },
         { "direct", 4, 1, 0, 0, { 0, 0x4ULL } },
-        { "regeneration", 5, 1, 0, 39321, {0} },
+        { "regeneration", 5, 1, 0, 39321, {0}, Curve::Level },
         { "width", 6, 1, 0, 32768, {0} },
-        { "tone tilt eq", 7, 1, 0, 32768, {0} },
+        { "tone tilt eq", 7, 1, 0, 32768, {0}, Curve::Tilt },
         { "mix", 8, 1, 0, 32768, {0} },
         { "audio outL", 9, 0, 1, 0, {0} },
         { "audio outR", 10, 0, 1, 0, { 0x6ULL } },
         {0}
     }
 },
-/* 70 */ { .name = "chorus", .count = 3,
+/* 70 */ { .name = "chorus", .count = 3, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
         { "control", 0, 3, (const char *const[]){ "rate", "tap tempo", "cv direct" } },
@@ -1114,7 +1136,7 @@
         {0}
     }
 },
-/* 71 */ { .name = "vibrato", .count = 3,
+/* 71 */ { .name = "vibrato", .count = 3, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
         { "control", 0, 3, (const char *const[]){ "rate", "tap tempo", "cv direct" } },
@@ -1132,7 +1154,7 @@
         {0}
     }
 },
-/* 72 */ { .name = "env filter", .count = 3,
+/* 72 */ { .name = "env filter", .count = 3, .group = ZOIBPATCH_FILTER,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
         { "filter_type", 0, 3, (const char *const[]){ "bpf", "hpf", "lpf" } },
@@ -1150,7 +1172,7 @@
         {0}
     }
 },
-/* 73 */ { .name = "ring Modulator", .count = 4,
+/* 73 */ { .name = "ring Modulator", .count = 4, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "waveform", 0, 4, (const char *const[]){ "sine", "square", "triangle", "sawtooth" } },
         { "ext audio in", 0, 2, (const char *const[]){ "off", "on" } },
@@ -1167,20 +1189,20 @@
         {0}
     }
 },
-/* 74 */ { .name = "hall reverb", .count = 0,
+/* 74 */ { .name = "hall reverb", .count = 0, .group = ZOIBPATCH_REVERB,
     .ports = (const struct port_spec[]){
         { "audio inL", 0, 1, 1, 0, {0} },
         { "audio inR", 1, 1, 1, 0, {0} },
-        { "decay time", 2, 1, 0, 32767, {0} },
-        { "low eq", 6, 1, 0, 32767, {0} },
-        { "hi (lpf freq)", 7, 1, 0, 32767, {0} },
+        { "decay time", 2, 1, 0, 32767, {0}, Curve::HallDecay },
+        { "low eq", 6, 1, 0, 32767, {0}, Curve::Tilt },
+        { "hi (lpf freq)", 7, 1, 0, 32767, {0}, Curve::HallLpf },
         { "mix", 3, 1, 0, 32768, {0} },
         { "audio outL", 4, 0, 1, 0, {0} },
         { "audio outR", 5, 0, 1, 0, {0} },
         {0}
     }
 },
-/* 75 */ { .name = "pingpong delay", .count = 4,
+/* 75 */ { .name = "pingpong delay", .count = 4, .group = ZOIBPATCH_DELAY,
     .options = {
         { "channels", 0, 2, (const char *const[]){ "1in->2out", "2in->2out" } },
         { "control", 0, 2, (const char *const[]){ "rate", "tap tempo" } },
@@ -1191,10 +1213,10 @@
         { "audio in", 0, 1, 1, 0, { 0x1ULL } },
         { "audio in1", 0, 1, 1, 0, { 0x2ULL } },
         { "audio in2", 1, 1, 1, 0, { 0x2ULL } },
-        { "delay time", 4, 1, 0, 32768, { 0, 0x1ULL } },
+        { "delay time", 4, 1, 0, 32768, { 0, 0x1ULL }, Curve::Echo },
         { "tap tempo in", 5, 1, 0, 0, { 0, 0x2ULL } },
-        { "feedback", 3, 1, 0, 22937, {0} },
-        { "mod rate", 6, 1, 0, 16384, {0} },
+        { "feedback", 3, 1, 0, 22937, {0}, Curve::Level },
+        { "mod rate", 6, 1, 0, 16384, {0}, Curve::Lfo },
         { "mod depth", 7, 1, 0, 13107, {0} },
         { "mix", 2, 1, 0, 13107, {0} },
         { "audio out1", 8, 0, 1, 0, {0} },
@@ -1202,7 +1224,7 @@
         {0}
     }
 },
-/* 76 */ { .name = "audio mixer", .count = 3,
+/* 76 */ { .name = "audio mixer", .count = 3, .group = ZOIBPATCH_ROUTING,
     .options = {
         { "num channels", 0, 7, (const char *const[]){ "2", "3", "4", "5", "6", "7", "8" } },
         { "inputs", 0, 2, (const char *const[]){ "mono", "stereo" } },
@@ -1257,14 +1279,14 @@
         {0}
     }
 },
-/* 77 */ { .name = "cv flip flop", .count = 0,
+/* 77 */ { .name = "cv flip flop", .count = 0, .group = ZOIBPATCH_CONTROL,
     .ports = (const struct port_spec[]){
         { "cv input", 0, 1, 0, 0, {0} },
         { "cv output", 1, 0, 0, 0, {0} },
         {0}
     }
 },
-/* 78 */ { .name = "diffuser", .count = 0,
+/* 78 */ { .name = "diffuser", .count = 0, .group = ZOIBPATCH_REVERB,
     .ports = (const struct port_spec[]){
         { "audio in", 0, 1, 1, 0, {0} },
         { "gain", 1, 1, 0, 0, {0} },
@@ -1275,7 +1297,7 @@
         {0}
     }
 },
-/* 79 */ { .name = "reverb lite", .count = 1,
+/* 79 */ { .name = "reverb lite", .count = 1, .group = ZOIBPATCH_REVERB,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
     },
@@ -1291,7 +1313,7 @@
         {0}
     }
 },
-/* 80 */ { .name = "room reverb", .count = 0,
+/* 80 */ { .name = "room reverb", .count = 0, .group = ZOIBPATCH_REVERB,
     .ports = (const struct port_spec[]){
         { "audio inL", 0, 1, 1, 0, {0} },
         { "audio inR", 1, 1, 1, 0, {0} },
@@ -1304,7 +1326,7 @@
         {0}
     }
 },
-/* 81 */ { .name = "pixel", .count = 1,
+/* 81 */ { .name = "pixel", .count = 1, .group = ZOIBPATCH_DISPLAY,
     .options = {
         { "control", 0, 2, (const char *const[]){ "cv", "audio" } },
     },
@@ -1314,7 +1336,7 @@
         {0}
     }
 },
-/* 82 */ { .name = "midi clock in", .count = 4,
+/* 82 */ { .name = "midi clock in", .count = 4, .group = ZOIBPATCH_CLOCK,
     .options = {
         { "clock out", 0, 2, (const char *const[]){ "disabled", "enabled" } },
         { "reset out", 0, 2, (const char *const[]){ "disabled", "enabled" } },
@@ -1329,7 +1351,7 @@
         {0}
     }
 },
-/* 83 */ { .name = "granular", .count = 5,
+/* 83 */ { .name = "granular", .count = 5, .group = ZOIBPATCH_DELAY,
     .options = {
         { "num grains", 0, 8, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8" } },
         { "channels", 0, 2, (const char *const[]){ "mono", "stereo" } },
@@ -1353,7 +1375,7 @@
         {0}
     }
 },
-/* 84 */ { .name = "midi clock out", .count = 4,
+/* 84 */ { .name = "midi clock out", .count = 4, .group = ZOIBPATCH_CLOCK,
     .options = {
         { "input", 0, 2, (const char *const[]){ "tap", "cv control" } },
         { "run in", 0, 2, (const char *const[]){ "enabled", "disabled" } },
@@ -1370,7 +1392,7 @@
         {0}
     }
 },
-/* 85 */ { .name = "tap to cv", .count = 2,
+/* 85 */ { .name = "tap to cv", .count = 2, .group = ZOIBPATCH_CLOCK,
     .options = {
         { "range control", 0, 2, (const char *const[]){ "off", "on" } },
         { "time scale", 0, 2, (const char *const[]){ "linear", "exponent" } },
@@ -1383,7 +1405,7 @@
         {0}
     }
 },
-/* 86 */ { .name = "midi pitch bend in", .count = 1,
+/* 86 */ { .name = "midi pitch bend in", .count = 1, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
     },
@@ -1408,7 +1430,7 @@
 {}, /* 100 */
 {}, /* 101 */
 {}, /* 102 */
-/* 103 */ { .name = "device control", .count = 1,
+/* 103 */ { .name = "device control", .count = 1, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "control", 0, 3, (const char *const[]){ "bypass", "stomp aux", "perform" } },
     },
@@ -1417,7 +1439,7 @@
         {0}
     }
 },
-/* 104 */ { .name = "cv mixer", .count = 2,
+/* 104 */ { .name = "cv mixer", .count = 2, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "num channels", 0, 8, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8" } },
         { "mode", 0, 2, (const char *const[]){ "summing", "average" } },
@@ -1443,7 +1465,7 @@
         {0}
     }
 },
-/* 105 */ { .name = "logic gate", .count = 3,
+/* 105 */ { .name = "logic gate", .count = 3, .group = ZOIBPATCH_CONTROL,
     .options = {
         { "operation", 0, 7, (const char *const[]){ "AND", "OR", "NOR", "NAND", "XOR", "XNOR", "NOT" } },
         { "num of inputs", 0, 37, (const char *const[]){ "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38" } },
@@ -1493,7 +1515,7 @@
         {0}
     }
 },
-/* 106 */ { .name = "reverse delay", .count = 2,
+/* 106 */ { .name = "reverse delay", .count = 2, .group = ZOIBPATCH_DELAY,
     .options = {
         { "channels", 0, 2, (const char *const[]){ "mono", "stereo" } },
         { "control", 0, 2, (const char *const[]){ "rate", "tap tempo" } },
@@ -1514,7 +1536,7 @@
         {0}
     }
 },
-/* 107 */ { .name = "univibe", .count = 2,
+/* 107 */ { .name = "univibe", .count = 2, .group = ZOIBPATCH_MODULATION,
     .options = {
         { "channels", 0, 3, (const char *const[]){ "1in->1out", "1in->2out", "2in->2out" } },
         { "control", 0, 3, (const char *const[]){ "rate", "tap tempo", "cv direct" } },
@@ -1533,7 +1555,7 @@
         {0}
     }
 },
-/* 108 */ { .name = "midi pitch bend out", .count = 1,
+/* 108 */ { .name = "midi pitch bend out", .count = 1, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
     },
@@ -1542,7 +1564,7 @@
         {0}
     }
 },
-/* 109 */ { .name = "midi pressure out", .count = 1,
+/* 109 */ { .name = "midi pressure out", .count = 1, .group = ZOIBPATCH_MIDI_IO,
     .options = {
         { "midi channel", 0, 16, (const char *const[]){ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" } },
     },
@@ -1551,3 +1573,4 @@
         {0}
     }
 },
+};

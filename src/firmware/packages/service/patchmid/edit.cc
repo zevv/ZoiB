@@ -5,6 +5,7 @@
 
 #include "lists.hh"
 #include "bfin.hh"
+#include "zpatchoptions.h"
 
 ZOIB_ASSERT(ZPATCH_OPTIONS == ZOIA_NOPTS, patch_options);
 
@@ -472,9 +473,7 @@ static zoib_result configure(const struct zpatch_edit *e, zinst_t *old, word wor
         opts[i] = e->options[i];
     }
 
-    /* The 5.41 sequencer codec narrows the step count to a byte at
-     * 5f840. Never create a configuration that would lose steps on SAVE. */
-    if (d->id == 4 && (opts[0] + 1) * (opts[1] + 1) > 255) {
+    if (!patch_options_fit(type, opts)) {
         return ZOIB_EOPTIONS;
     }
     if (!fits(old, e->first, 1)) {

@@ -3,18 +3,49 @@
 #include <cstring>
 #include "test.h"
 
-static const zoibpatch_type *spec(unsigned code)
+TEST compiled_reference_includes_pedal_only_modules(void)
 {
+    ASSERT_EQ(ZOIBPATCH_ABI_VERSION, zoibpatch_abi_version());
     size_t n;
     auto *types = zoibpatch_catalogue(&n);
-    for (size_t i = 0; i < n; ++i) if (types[i].code == code) return &types[i];
-    return nullptr;
+    ASSERT_EQ(101u, n);
+    zoibpatch_layout l;
+    for (size_t i = 0; i < n; ++i) {
+        ASSERT_EQ(types + i, zoibpatch_reference(types[i].code));
+        ASSERT_RC(ZOIB_OK, zoibpatch_preview(types + i, nullptr, &l));
+    }
+    ASSERT(!zoibpatch_reference(87));
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview(zoibpatch_reference(ZOIB_CUSTOM_TYPE | 9), nullptr, &l));
+    ASSERT(!strcmp(l.type->name, "IR Room") && l.cells == 3 && l.jacks[2].audio);
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview(zoibpatch_reference(ZOIB_CUSTOM_TYPE | 14), nullptr, &l));
+    ASSERT(!strcmp(l.type->name, "NAM") && l.cells == 2 && l.jacks[0].input);
+    PASS();
+}
+
+TEST partial_options_respect_save_limit(void)
+{
+    auto *seq = zoibpatch_reference(4);
+    zoibpatch_layout l;
+    zoib_node node{.code = 4};
+    node.options[0] = 31;
+    zoib_edit edit{};
+    edit.mask = 2;
+    edit.options[1] = 6;
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview_edit(seq, &node, &edit, &l));
+    ASSERT(l.options[0] == 31 && l.options[1] == 6);
+    edit.options[1] = 7;
+    ASSERT_RC(ZOIB_EOPTIONS, zoibpatch_preview_edit(seq, &node, &edit, &l));
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview_edit(seq, nullptr, &edit, &l));
+    ASSERT_EQ(seq->options[0].initial, l.options[0]);
+    edit.mask = 1u << seq->count;
+    ASSERT_RC(ZOIB_EOPTIONS, zoibpatch_preview_edit(seq, nullptr, &edit, &l));
+    PASS();
 }
 
 TEST file_index_is_not_cell_offset(void)
 {
     zoibpatch_layout l;
-    auto *osc = spec(14);
+    auto *osc = zoibpatch_reference(14);
     ASSERT_RC(ZOIB_OK, zoibpatch_preview(osc, nullptr, &l));
     ASSERT_EQ(2u, l.cells);
     ASSERT_EQ(3, l.jacks[1].index);
@@ -34,30 +65,38 @@ TEST file_index_is_not_cell_offset(void)
 
 TEST live_options_and_receiver_select_the_curve(void)
 {
-    auto *lfo = spec(5);
+    auto *lfo = zoibpatch_reference(5);
     zoib_type type{.name = {"lfo"}, .code = 5, .count = (uint8_t)lfo->count};
     for (unsigned i = 0; i < type.count; ++i) {
         strcpy(type.options[i].name.text, lfo->options[i].name);
         type.options[i].count = lfo->options[i].count;
     }
     ASSERT_EQ(lfo, zoibpatch_match(&type));
-    zoib_node node{.name = {"renamed"}, .code = 5};
+    zoib_jack ports[] = {{.name = {"cv control"}, .input = 1}, {.name = {"output"}, .port = {.jack = 3}}};
+    zoibpatch_module m{{.name = {"renamed"}, .code = 5}, 2, ports};
     zoib_parameter p{.jack = {"cv control"}};
     zoibpatch_jack j;
     uint16_t word;
-    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&node, &type, &p, &j));
+    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&m, &type, &p, &j));
     ASSERT_RC(ZOIB_OK, zoibpatch_encode(&j, ZOIBPATCH_MS, 300, &word));
     ASSERT_EQ(25877, word);
-    node.options[3] = 2;
-    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&node, &type, &p, &j));
+    m.node.options[3] = 2;
+    ports[0].name = {"cv (linear)"};
+    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&m, &type, &p, &j));
     ASSERT_RC(ZOIB_ENOTSUP, zoibpatch_encode(&j, ZOIBPATCH_MS, 300, &word));
     p.jack = {"cv (linear)"};
-    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&node, &type, &p, &j));
+    ports[1].audio = 1; // Even a different output invalidates the descriptor.
+    ASSERT(!zoibpatch_match_module(&m, &type));
+    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&m, &type, &p, &j));
+    ASSERT_RC(ZOIB_ENOTSUP, zoibpatch_encode(&j, ZOIBPATCH_MS, 300, &word));
+    ports[1].audio = 0;
+    ASSERT_EQ(lfo, zoibpatch_match_module(&m, &type));
+    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&m, &type, &p, &j));
     ASSERT_RC(ZOIB_OK, zoibpatch_encode(&j, ZOIBPATCH_MS, 300, &word));
     ASSERT_EQ(5461, word);
     type.options[3].count++;
     ASSERT(!zoibpatch_match(&type));
-    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&node, &type, &p, &j));
+    ASSERT_RC(ZOIB_OK, zoibpatch_resolve(&m, &type, &p, &j));
     ASSERT_RC(ZOIB_ENOTSUP, zoibpatch_encode(&j, ZOIBPATCH_MS, 300, &word));
     ASSERT_RC(ZOIB_OK, zoibpatch_encode(&j, ZOIBPATCH_PERCENT, 50, &word));
     ASSERT_EQ(32768, word);
@@ -67,7 +106,7 @@ TEST live_options_and_receiver_select_the_curve(void)
 TEST regeneration_is_a_level(void)
 {
     zoibpatch_layout l;
-    ASSERT_RC(ZOIB_OK, zoibpatch_preview(spec(69), nullptr, &l));
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview(zoibpatch_reference(69), nullptr, &l));
     auto &j = l.jacks[2];
     ASSERT_EQ(5, j.index);
     uint16_t word;
@@ -100,9 +139,44 @@ struct zoib_patch {
     zoib_node node{.id = 42};
     zoib_jack jack{.name = {"level"}, .input = 1};
     zoib_parameter param{.value = 100};
-    unsigned graphs = 0, downloads = 0;
+    unsigned graphs = 0, downloads = 0, inventories = 0;
+    bool fail = false;
     bool turn = false, reload = false, empty = false;
 };
+
+zoib_result zoib_patch_types(zoib_patch *p, zoib_type_fn visit, void *ctx)
+{
+    ++p->inventories;
+    zoib_type iq{.name = {"I/Q"}, .code = ZOIB_CUSTOM_TYPE | 15};
+    if (auto rc = visit(ctx, &iq)) return rc;
+    if (p->fail) return ZOIB_EREVISION;
+    zoib_type other{.name = {"other"}, .code = ZOIB_CUSTOM_TYPE | 16};
+    return visit(ctx, &other);
+}
+
+TEST inventory_is_lazy_and_failed_reload_is_not_published(void)
+{
+    zoib_patch p;
+    zoibpatch_model *m;
+    const zoibpatch_inventory *inventory;
+    ASSERT_RC(ZOIB_OK, zoibpatch_create(&p, &m));
+    auto read = [&] { return zoibpatch_inventory_read(m, ZOIBPATCH_CACHED, &inventory); };
+    ASSERT_RC(ZOIB_OK, read());
+    ASSERT_RC(ZOIB_OK, read());
+    ASSERT_EQ(1u, p.inventories);
+    ASSERT_EQ(2u, inventory->count);
+    ASSERT_EQ(zoibpatch_reference(271), zoibpatch_lookup(inventory, 271)->reference);
+    ASSERT(!zoibpatch_lookup(inventory, 272)->reference);
+    ASSERT(!zoibpatch_lookup(inventory, 270));
+    p.fail = true;
+    ASSERT_RC(ZOIB_EREVISION, zoibpatch_inventory_read(m, ZOIBPATCH_RELOAD, &inventory));
+    p.fail = false;
+    ASSERT_RC(ZOIB_OK, read());
+    ASSERT_EQ(3u, p.inventories);
+    ASSERT_EQ(2u, inventory->count);
+    zoibpatch_destroy(m);
+    PASS();
+}
 
 zoib_result zoib_patch_observe(zoib_patch *p, zoib_observation *o)
 {
@@ -140,6 +214,11 @@ TEST poll_publishes_only_complete_revisions(void)
     auto poll = [&] { return zoibpatch_poll(m, ZOIBPATCH_POLL, &v, &d); };
     ASSERT_RC(ZOIB_OK, poll());
     ASSERT(d.reset && v->module_count == 1 && v->param_count == 1);
+    ASSERT_EQ(v->modules, zoibpatch_find(v, 42));
+    ASSERT_EQ(v->modules, zoibpatch_owner(v, p.jack.port));
+    ASSERT_EQ(1u, zoibpatch_width(v->modules));
+    ASSERT_EQ(v->modules->jacks, zoibpatch_jack_at(v, p.jack.port));
+    ASSERT_EQ(v->params, zoibpatch_parameter(v, &p.param.address));
     p.observed.page = 2;
     p.param.display = {"new text"};
     ASSERT_RC(ZOIB_OK, poll());
@@ -173,6 +252,8 @@ TEST poll_publishes_only_complete_revisions(void)
     ASSERT_RC(ZOIB_OK, poll());
     ASSERT(!v->module_count && !v->param_count && d.removed_module_count == 1 && d.removed_modules[0] == 42);
     ASSERT(d.param_count == 1 && !d.params[0].value);
+    ASSERT(!zoibpatch_find(v, 42) && !zoibpatch_parameter(v, &p.param.address));
+    ASSERT_EQ(0u, p.inventories);
     zoibpatch_destroy(m);
     PASS();
 }
@@ -181,6 +262,9 @@ GREATEST_MAIN_DEFS();
 int main(int argc, char **argv)
 {
     GREATEST_MAIN_BEGIN();
+    RUN_TEST(compiled_reference_includes_pedal_only_modules);
+    RUN_TEST(partial_options_respect_save_limit);
+    RUN_TEST(inventory_is_lazy_and_failed_reload_is_not_published);
     RUN_TEST(file_index_is_not_cell_offset);
     RUN_TEST(live_options_and_receiver_select_the_curve);
     RUN_TEST(regeneration_is_a_level);

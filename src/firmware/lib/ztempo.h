@@ -72,7 +72,7 @@ static inline unsigned ztempo_bpm(uint32_t q31)
 
 /* Knob words for b = 20..300: floor(2^16 * log1p(b / 60) / log(41) + 0.5).
  * These are the nearest words to the exact inverse, not the bin edges. */
-static const uint16_t ztempo_knob[] = {
+static constexpr uint16_t ztempo_knob[] = {
     5077, 5296, 5513, 5727, 5938, 6147, 6353, 6557, 6759, 6958,
     7156, 7351, 7543, 7734, 7923, 8110, 8294, 8477, 8658, 8838,
     9015, 9190, 9364, 9537, 9707, 9876, 10043, 10209, 10373, 10536,

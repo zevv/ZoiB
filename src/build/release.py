@@ -7,7 +7,9 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import base
+import catalog
 import manual
+from zmods import Module
 from zhost import Host
 
 ROOT = base.ROOT.parent
@@ -37,8 +39,35 @@ def read(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def archive(pedal: dict[Path, bytes], pages: dict[str, bytes], portable: set[int],
-            native: Path, cli: Path, windows: Path, sources: list[Path]) -> Path:
+def checked_catalog(modules: dict[str, Module], pedal_only: set[str], native: Path, cli: Path, reader: Path) -> bytes:
+    refs = catalog.references(reader)
+    compiled = read(reader.with_name('custom.inc'))
+    readmes = [base.ROOT / 'firmware/packages/module' / name / 'README.md' for name in modules]
+    if compiled != catalog.render(refs, readmes):
+        raise ValueError('stale patch reference; rebuild custom.inc')
+    if sorted(refs) != sorted(m.fid for m in modules.values()):
+        raise ValueError('patch reference and pedal module IDs differ')
+    for module in modules.values():
+        if refs[module.fid].module != module:
+            raise ValueError(f'FID {module.fid}: patch reference and pedal declarations differ')
+
+    # The native runner supports only the portable subset. Check its actual
+    # descriptors and initialized knobs, not just its list of FIDs.
+    portable = {m.fid: m for name, m in modules.items() if name not in pedal_only}
+    listing = subprocess.check_output([cli, 'live', 'list'], text=True)
+    ids = sorted(map(int, re.findall(r'^(\d+) ', listing, re.M)))
+    host = Host(native)
+    if ids != sorted(portable) or host.modules() != tuple(portable[i] for i in sorted(portable)):
+        raise ValueError('native DSP, CLI and pedal module registries differ')
+    for fid, module in portable.items():
+        for i, jack in enumerate(module.jacks):
+            if jack.direction == 'in' and jack.kind == 'cv' and host.default_knob(module, i) != refs[fid].knobs[i].initial:
+                raise ValueError(f'FID {fid} jack {i}: native default differs from declaration')
+    return compiled
+
+
+def archive(pedal: dict[Path, bytes], pages: dict[str, bytes], modules: dict[str, Module], pedal_only: set[str],
+            native: Path, cli: Path, windows: Path, reader: Path, sources: list[Path]) -> Path:
     files = {path.relative_to(OUT): data for path, data in pedal.items()}
     if base.sha256(files[Path('sdcard') / base.FILENAME]) != base.layout.RESIDENT_SHA256:
         raise ValueError('release flash SHA-256 differs from the pinned resident image')
@@ -50,6 +79,11 @@ def archive(pedal: dict[Path, bytes], pages: dict[str, bytes], portable: set[int
     files[Path('sdk/Makefile')] = read(base.ROOT / 'host/libzoib/sdk.mk')
     files[Path('sdk/include/zoib.h')] = read(base.ROOT / 'host/libzoib/include/zoib.h')
     files[Path('sdk/include/zoib_result.h')] = read(base.ROOT / 'shared/zoib_result.h')
+    files[Path('sdk/include/zoibpatch.h')] = read(base.ROOT / 'host/libzoibpatch/include/zoibpatch.h')
+    files[Path('sdk/include/zoibpatch_group.h')] = read(base.ROOT / 'shared/zoibpatch_group.h')
+    files[Path('sdk/host/libzoibpatch/custom.inc')] = checked_catalog(modules, pedal_only, native, cli, reader)
+    files[Path('sdk/host/libzoibpatch/stock.inc')] = (
+        f'#define ZOIB_FW_VERSION 0x{base.VERSION}\n'.encode() + read(base.FW_DIR / 'stock.inc'))
     for path in sources:
         if ('..' in path.parts or not path.parts or path.parts[0] not in ('host', 'shared') or
                 (path.name not in ('Makefile', 'exports.map') and path.suffix not in ('.cc', '.h', '.hh'))):
@@ -61,12 +95,6 @@ def archive(pedal: dict[Path, bytes], pages: dict[str, bytes], portable: set[int
         for path in (OUT / tree).rglob('*'):
             if path.is_symlink() or (not path.is_dir() and path.relative_to(OUT) not in files):
                 raise ValueError(f'{path}: unexpected deliverable')
-
-    # Listing is offline: no JACK, MIDI or pedal required.
-    listing = subprocess.check_output([cli, 'live', 'list'], text=True)
-    ids = sorted(map(int, re.findall(r'^(\d+) ', listing, re.M)))
-    if not ids == sorted(portable) == sorted(m.fid for m in Host(native).modules()):
-        raise ValueError('native registry, CLI and pedal module IDs differ')
 
     for path in ('README.md', 'doc/README.md', 'doc/BUILDING.md'):
         files[Path(path)] = read(ROOT / path)

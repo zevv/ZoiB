@@ -3,9 +3,8 @@
 #include "engine.h"
 #include "bfin.hh"
 
-namespace {
-enum class Jack { Send, Left, Right };
-}
+#include "metadata.h"
+using namespace conv_meta;
 
 static zoib_result build_ir(struct room *room, const struct room_ir *ir, int *done)
 {
@@ -80,30 +79,7 @@ static uint32_t state(zinst_t *inst)
 }
 ZMOD_METRIC_TABLE(room_metrics, ZMOD_METRIC_FN(state, state), ZMOD_METRIC_VAR(peak, struct room, peak));
 
-static constexpr zmod_opt conv_options[] = {
-    {
-        .name = "file",
-        .help = "Select /ZOIB/*.ZIR. Make it with zoib ir compile.",
-        ZMOD_VALUES(0, "browse"),
-    }
-};
-
-static constexpr zmod_jackdef conv_jacks[] = {
-    [(int)Jack::Send] = ZMOD_AUDIO_IN(.name = "send", .help = "Mono send. Leave headroom."),
-    [(int)Jack::Left] = ZMOD_AUDIO_OUT(.name = "wet L", .help = "Left wet return."),
-    [(int)Jack::Right] = ZMOD_AUDIO_OUT(.name = "wet R", .help = "Right wet return.")
-};
-
-static constexpr zmod_spec conv = {
-    .fid = Fid::Conv,
-    .quality = Quality::Ugly,
-    .name = "IR Room",
-    .category = ModuleCategory::Effect,
-    .help = "Mono to stereo wet. Select an IR in /ZOIB",
-    .options = conv_options,
-    .jacks = conv_jacks,
-    .metrics = room_metrics,
-    .callbacks = { .init = room_init, .process = room_process, .free = room_free },
-};
+static constexpr auto conv = metadata.bind({ .init = room_init, .process = room_process, .free = room_free },
+                                            room_metrics);
 
 ZASSET_REGISTER(conv);

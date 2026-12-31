@@ -1,4 +1,4 @@
-"""Read the native module catalogue and default controls for CLI help."""
+"""Read the native DSP registry for release validation."""
 import ctypes as C
 from pathlib import Path
 
@@ -64,7 +64,7 @@ class Host:
             self._check(self._lib.zhost_module_info(fid.value, name, help_text, category, nopts, njacks))
             modules.append(Module(fid.value, _text(name), _text(help_text),
                                   tuple(self._option(fid.value, i) for i in range(nopts.value)),
-                                  tuple(self._jack(fid.value, i) for i in range(njacks.value))))
+                                  tuple(self._jack(fid.value, i) for i in range(njacks.value)), category.value))
         return tuple(modules)
 
     def default_knob(self, module: Module, index: int) -> int:

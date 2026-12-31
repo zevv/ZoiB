@@ -8,9 +8,8 @@ using bfin::cycles;
 #include "znam_engine.h"
 ZOIB_ASSERT(BLOCK == ZOIA_BLOCK, nam_block_size);
 
-namespace {
-enum class Jack { Input, Output };
-}
+#include "metadata.h"
+using namespace nam_meta;
 
 static void init(zinst_t *inst, const uint8_t *opts)
 {
@@ -59,26 +58,5 @@ static uint32_t state(zinst_t *inst)
 }
 ZMOD_METRIC_TABLE(nam_metrics, ZMOD_METRIC_FN(state, state));
 
-static constexpr zmod_opt nam_options[] = {
-    {
-        .name = "file", .help = "Choose /ZOIB/*.ZNA. Default MODEL.ZNA.",
-        ZMOD_VALUES(0, "browse"),
-    }
-};
-
-static constexpr zmod_jackdef nam_jacks[] = {
-    [(int)Jack::Input] = ZMOD_AUDIO_IN(.name = "in", .help = "Mono input."),
-    [(int)Jack::Output] = ZMOD_AUDIO_OUT(.name = "out", .help = "Mono capture output.")
-};
-
-static constexpr zmod_spec nam = {
-    .fid = Fid::Nam,
-    .quality = Quality::Bad,
-    .name = "NAM", .category = ModuleCategory::Effect,
-    .help = "Mono A2 Lite. Select a model in /ZOIB.",
-    .options = nam_options,
-    .jacks = nam_jacks,
-    .metrics = nam_metrics,
-    .callbacks = { .init = init, .process = process, .free = drop }
-};
+static constexpr auto nam = metadata.bind({ .init = init, .process = process, .free = drop }, nam_metrics);
 ZASSET_REGISTER(nam);

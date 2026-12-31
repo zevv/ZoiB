@@ -117,8 +117,8 @@ def publish(a):
                 if path not in files:
                     path.unlink()
     if a.release:
-        portable = {pkg.module.fid for name, pkg in artifacts.items() if pkg.module and name not in a.pedal_only}
-        archive = release.archive(files, pages, portable, *a.release, a.sdk)
+        modules = {name: pkg.module for name, pkg in artifacts.items() if pkg.module}
+        archive = release.archive(files, pages, modules, set(a.pedal_only), *a.release, a.sdk)
         print(f'  ZIP      {archive.relative_to(base.ROOT.parent)}')
     else:
         print(f'publish: {len(selected)} SD packages, {len(packages) - len(selected)} extras')
@@ -131,7 +131,7 @@ if __name__ == '__main__':
     parser.add_argument('--modules', nargs='+', required=True)
     parser.add_argument('--pedal', action='store_true')
     parser.add_argument('--docs', action='store_true')
-    parser.add_argument('--release', nargs=3, type=Path, metavar=('NATIVE', 'CLI', 'WINDOWS'))
+    parser.add_argument('--release', nargs=4, type=Path, metavar=('NATIVE', 'CLI', 'WINDOWS', 'READER'))
     parser.add_argument('--sdk', nargs='+', type=Path, metavar='SOURCE')
     parser.add_argument('--pedal-only', nargs='*', default=[])
     args = parser.parse_args()

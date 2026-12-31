@@ -19,7 +19,7 @@ $(WIN_BUILD)/config $(windows_objs): private override HOSTCC := $(WIN_CC)
 $(WIN_BUILD)/config $(windows_objs): private override HOSTCXX := $(WIN_CROSS)g++
 $(WIN_BUILD)/config: private override HOSTLDFLAGS :=
 $(windows_objs): host/windows.mk
-$(WIN_BUILD)/host/libzoibpatch/catalog.o: $(NATIVE)/native.inc
+$(WIN_BUILD)/host/libzoibpatch/catalog.o: $(CUSTOM)
 -include $(windows_objs:.o=.d)
 
 $(WIN_CLI): $(windows_objs) $(WIN_ZLIB)
