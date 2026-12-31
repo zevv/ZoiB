@@ -1,7 +1,8 @@
 /* Talking to the box over MIDI.
  *
- * You open the MIDI port and supply two callbacks. The library takes care
- * of framing, replies and retries. All calls are synchronous, on your thread.
+ * You open the MIDI port and supply the callbacks in struct zoib_io.
+ * The library takes care of framing, replies and retries. All calls are
+ * synchronous, on your thread.
  * Use one session per stream and serialize access to it. Don't call back
  * into the same stream from a callback.
  *
@@ -37,15 +38,15 @@ ZOIB_API unsigned zoib_abi_version(void);
  * Copying a record copies its strings. Wire fields retain their own limits. */
 typedef struct { char text[64]; } zoib_string;
 
-/* All three create calls are local. Success doesn't mean there's a pedal
- * at the other end, let alone that the corresponding package is loaded.
- * SD and patch handles borrow the session. Destroy them first, then the
- * session, then close your port. All three destroy calls accept NULL.
+/* The create calls are local. Success doesn't mean there's a pedal at
+ * the other end, let alone that the corresponding package is loaded.
+ * SD, patch and display handles borrow the session. Destroy them first,
+ * then the session, then close your port. The destroy calls accept NULL.
  * Start over with fresh handles after a reboot or reconnect. */
 typedef struct zoib_session zoib_session;
 
-/* Both callbacks are required. The session copies this table and passes
- * context as the first argument to both. Keep it alive until zoib_destroy.
+/* All four callbacks are required. The session copies this table and passes
+ * context as the first argument to each. Keep it alive until zoib_destroy.
  * Use the supplied buffers only for the duration of the callback.
  *
  * send: send the bytes as supplied, including any SysEx framing. Return
@@ -53,7 +54,10 @@ typedef struct zoib_session zoib_session;
  * receive: return as soon as you have data. On ZOIB_OK set *received to
  * 1..capacity. Return ZOIB_ETIMEDOUT if nothing arrived within timeout_ms,
  * ZOIB_EIO on EOF or disconnect. No need to assemble complete messages.
- * Unrelated MIDI is consumed and discarded. */
+ * Unrelated MIDI is consumed and discarded.
+ * monotonic_ms: put the current time in milliseconds in *out. Any origin
+ * will do as long as the clock doesn't go backwards. zoib_create calls it.
+ * delay_ms: wait the given number of milliseconds before returning. */
 struct zoib_io {
     void *context;
     zoib_result (*send)(void *, const uint8_t *, size_t);
@@ -92,6 +96,10 @@ ZOIB_API const char *zoib_strerror(zoib_result error);
  * ZOIB_ENOSERVICE means a service isn't registered on the box;
  * ZOIB_EVERSION means the two ends disagree on its protocol. */
 ZOIB_API zoib_result zoib_ping(zoib_session *);
+
+/* Reboot the box. Unsaved edits and packages installed in RAM are lost.
+ * Sends the reset once, then polls MONITOR after acknowledgement. A timeout
+ * doesn't mean the box didn't reset. Check before sending another one. */
 ZOIB_API zoib_result zoib_reset(zoib_session *);
 
 /* name identifies the package, not its filename. kind is descriptive.
@@ -168,9 +176,16 @@ ZOIB_API zoib_result zoib_metrics(zoib_session *, const char *filter, zoib_metri
 /* SDMIDI: files on the SD card
  * ======================================================================== */
 
-/* Boot with a FAT32 card inserted, leave it in and stay out of
- * the SD menu while transferring files. zoib_sd_create requires a session
- * timeout of 1..500 ms and the SD calls need SDMIDI and MONITOR on the box.
+/* Boot with a FAT32 card inserted. The SD calls need SDMIDI and MONITOR
+ * on the box. zoib_sd_create requires a session timeout of 1..500 ms.
+ *
+ * You can swap cards while the card is idle. Keep the same handle. The
+ * first access mounts the new card if needed. No need to open the SD menu.
+ * Allow for a slow first reply, e.g. 500 ms and 5 attempts in zoib_create.
+ *
+ * Stay out of the SD menu during transfers. Don't pull the card while the
+ * box is using it, even for a read. ZOIB_ENOTREADY means the card or volume
+ * isn't ready. ZOIB_EQUARANTINED means you have to reboot the box.
  *
  * Only files in /zoib/ are accessible. Supply just the filename, e.g.
  * "My Room.ZIR": 1..63 printable ASCII characters, none of / \ : * ? " < > |,
@@ -287,10 +302,13 @@ ZOIB_API void zoib_compiled_free(struct zoib_compiled *);
 /* PATCHMID: live patches
  * ======================================================================== */
 
-/* Load PATCHMID in addition to ZBASE and MONITOR.
- * Neither SDMIDI nor PANEL is needed. Return to the patch grid for edits
- * and transfers. ZOIB_EBUSY can mean the box is still changing patches.
- * Nothing here saves the patch. Use Save on the pedal to keep your edits. */
+/* Load PATCHMID in addition to ZBASE and MONITOR. Nothing here saves the
+ * patch. Use Save on the pedal to keep your edits.
+ *
+ * You can read and edit the live patch with the patch list, page list or
+ * a jack on screen. No need to send Back first. Only zoib_patch_get() and
+ * zoib_patch_put() require the patch grid. ZOIB_EBUSY can also mean the
+ * box is still changing patches. */
 typedef struct zoib_patch zoib_patch;
 ZOIB_API zoib_result zoib_patch_create(zoib_session *, zoib_patch **out);
 ZOIB_API void zoib_patch_destroy(zoib_patch *);
@@ -435,7 +453,11 @@ enum zoib_operation {
  * set bit i in mask to supply options[i]. Omitted options get their default
  * on insert and keep their current value on configure. ZOIB_ECONNECTED:
  * disconnect cables from jacks you're about to remove. For cables use full
- * ports of the same kind (audio or CV). Structural edits clear Undo. */
+ * ports of the same kind (audio or CV). Structural edits clear Undo.
+ *
+ * zoib_patch_edit() and zoib_patch_connect_at() return ZOIB_EBUSY while
+ * editing a module on the pedal. Let the user finish or cancel the edit,
+ * then check the graph again. */
 struct zoib_edit {
     uint32_t revision;
     int operation;
@@ -463,10 +485,13 @@ ZOIB_API zoib_result zoib_patch_cv(zoib_patch *, const struct zoib_port *, uint3
 
 #define ZOIB_PATCH_SIZE 32768u
 
-/* Native 5.41 patch files. Get the live patch, including unsaved edits,
- * into a buffer of at least ZOIB_PATCH_SIZE bytes. Get writes exactly that
- * many bytes, padding with zeroes. Put requires exactly that size. Use only
- * trusted files and load any required modules first.
+/* Native 5.41 patch files. Stay on the patch grid for both calls. A menu
+ * or a selected jack gives ZOIB_EBUSY.
+ *
+ * Get the live patch, including unsaved edits, into a buffer of at least
+ * ZOIB_PATCH_SIZE bytes. Get writes exactly that many bytes, padding with
+ * zeroes. Put requires exactly that size. Use only trusted files and load
+ * any required modules first.
  *
  * Put replaces the live patch in the current slot, losing unsaved edits,
  * DSP history and Undo. It does NOT write to the card. An accepted load
@@ -495,6 +520,11 @@ struct zoib_panel_state {
 };
 ZOIB_API zoib_result zoib_panel_snapshot(zoib_session *, struct zoib_panel_state *);
 
+/* Poll reads display updates from PANEL. Frame and text use the last
+ * poll, without talking to the box. A nonzero *changed doesn't mean the
+ * screen is complete. If frame or text returns ZOIB_ESTALE, poll again
+ * after a redraw. ZOIB_ENOTSUP: unsupported screen. Copy any text you
+ * want to keep before returning from the callback. */
 typedef struct zoib_display zoib_display;
 struct zoib_frame { uint8_t pixels[64][128]; };
 
