@@ -1,4 +1,5 @@
 
+- new: added buffer/head modules for multihead delay composition
 - new: added phase- and swing control to the Sync LFO
 
 # 2026-12-31: v2.5.0
