@@ -3,7 +3,6 @@
 #define ZTIME_GRID_H
 #include "ztime_panel.h"
 
-/* Saved note indices: 0 and 1 retain the original quarters/bars meanings. */
 enum class Note : uint8_t { Quarter, Bar, Whole, Half, Eighth, Sixteenth, ThirtySecond };
 
 #define ZTIME_NOTES "1/4", "bar", "1/1", "1/2", "1/8", "1/16", "1/32"

@@ -17,8 +17,8 @@
 /* Controls and position */
 
 namespace {
-enum class Jack { Tempo, Run, Reset };
-enum class Option { MeterBeats, MeterNote, TransportId, Clock };
+enum class Jack { Tempo, Run, Reset, Running, Start, Stop, ResetOut };
+enum class Option { MeterBeats, MeterNote, TransportId, Clock, Outputs };
 }
 
 enum class ClockSource : uint8_t { RateCv, Tap, MidiSlave, MidiMaster };
@@ -56,6 +56,9 @@ struct transport {
     zoib_result result;
     enum ztime_status status;
 
+    ztime_block observed;   /* last own snapshot sent to the CV outputs */
+    uint32_t observed_reset;
+    bool observed_running;
     uint16_t level;         /* tempo jack brightness */
     struct zgate_trigger reset;
     uint8_t exhausted;      /* a quarter or bar counter wrapped */
@@ -408,11 +411,30 @@ static void tap_update(struct taps *t, struct ztime_block now, int32_t cv,
     }
 }
 
+/* Use the same previous block as Sync LFO and Sync Gate. Acquisition
+ * restores the level without inventing a transition. Block zero is never
+ * published. A different master may still claim our newly selected name. */
+static void lifecycle(zinst_t *inst, transport *s, const ztime_sample *sample)
+{
+    constexpr int32_t high = 0x7fffffff;
+    bool running = sample && sample->position.running;
+    bool adjacent = sample && (s->observed.lo || s->observed.hi) &&
+                    ztime_equal(s->observed, ztime_prev(sample->block));
+    bool reset = adjacent && sample->position.reset != s->observed_reset;
+    zmod_cv_out(inst, (int)Jack::Running, running ? high : 0);
+    zmod_cv_out(inst, (int)Jack::Start, adjacent && running && !s->observed_running ? high : 0);
+    zmod_cv_out(inst, (int)Jack::Stop, adjacent && !running && s->observed_running ? high : 0);
+    zmod_cv_out(inst, (int)Jack::ResetOut, reset ? high : 0);
+    s->observed = sample ? sample->block : ztime_block{};
+    s->observed_running = running;
+    s->observed_reset = sample ? sample->position.reset : 0;
+}
+
 static void transport_process(zinst_t *inst)
 {
     struct transport *s = (struct transport *)inst->state;
 
-    if (!s || !s->owner || s->exhausted) {
+    if (!s || !s->owner) {
         return;
     }
 
@@ -421,8 +443,17 @@ static void transport_process(zinst_t *inst)
     if (rv == ZOIB_OK && dispatch == ZTIME_SKIP) {
         return;
     }
-    if (rv != ZOIB_OK) {
-        s->result = rv;
+    unsigned id = ZTIME_ID(inst->opt[(int)Option::TransportId]);
+    bool outputs = inst->opt[(int)Option::Outputs];
+    ztime_sample sample;
+    if (rv == ZOIB_OK)
+        rv = zmod_time_read(id, &s->status, outputs ? &sample : nullptr);
+    if (outputs) {
+        bool own = rv == ZOIB_OK && s->status == ZTIME_MATCH && sample.owner == s->owner;
+        lifecycle(inst, s, own ? &sample : nullptr);
+    }
+    if (rv != ZOIB_OK || s->exhausted) {
+        s->result = rv != ZOIB_OK ? rv : ZOIB_EIO;
         s->level = TEMPO_DIM;
         return;
     }
@@ -430,7 +461,6 @@ static void transport_process(zinst_t *inst)
     struct ztime_position *p = &s->position;
     unsigned numerator = (inst->opt[(int)Option::MeterBeats] & 7u) + 1u;
     unsigned shift = (inst->opt[(int)Option::MeterNote] & 3u) + 1u;
-    unsigned id = ZTIME_ID(inst->opt[(int)Option::TransportId]);
 
     auto source = clock_source(inst);
     if (source != ClockSource::Tap) {
@@ -471,9 +501,6 @@ static void transport_process(zinst_t *inst)
         rv = ZOIB_EIO;
     }
     if (rv == ZOIB_OK) {
-        rv = zmod_time_read(id, &s->status, 0);
-    }
-    if (rv == ZOIB_OK) {
         rv = zmod_time_publish(&s->publisher, s->owner, id, p);
     }
     s->output = rv == ZOIB_OK && source == ClockSource::MidiMaster
@@ -501,6 +528,7 @@ static constexpr zmod_opt transport_options[] = {
         .help = "CV sets rate. Tap aligns each quarter pulse; three taps set tempo. MIDI in follows transport. MIDI out sends clock while running.",
         ZMOD_VALUES((int)ClockSource::RateCv, "CV", "tap", "midi in", "midi out"),
     },
+    [(int)Option::Outputs] = { .name = "outputs", .help = "", ZMOD_VALUES(0, "off", "on") },
 };
 
 static constexpr zmod_jackdef transport_jacks[] = {
@@ -518,6 +546,10 @@ static constexpr zmod_jackdef transport_jacks[] = {
         .name = "reset",
         .help = "Press the encoder or send a rising gate at 0.5 to return to zero and apply the requested meter.",
     ),
+    [(int)Jack::Running] = ZMOD_CV_OUT(.when = (int)Option::Outputs, .mask = 2, .name = "running", .help = ""),
+    [(int)Jack::Start] = ZMOD_CV_OUT(.when = (int)Option::Outputs, .mask = 2, .name = "start", .help = ""),
+    [(int)Jack::Stop] = ZMOD_CV_OUT(.when = (int)Option::Outputs, .mask = 2, .name = "stop", .help = ""),
+    [(int)Jack::ResetOut] = ZMOD_CV_OUT(.when = (int)Option::Outputs, .mask = 2, .name = "reset out", .help = ""),
 };
 
 static constexpr zmod_spec transport = {

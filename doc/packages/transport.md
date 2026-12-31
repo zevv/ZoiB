@@ -45,11 +45,16 @@ module, let's see how this holds over time.
 - **meter note:** 2, 4 (default), 8, 16 — Bottom of meter. A stopped Transport keeps its old meter until reset or the next downbeat.
 - **transport:** A (default), B, C, D, E, F, G, H, I, J, K, L, M, N, O, P — Named Transport A to P. Use the same ID on master and readers; one master per ID.
 - **clock:** CV (default), tap, midi in, midi out — CV sets rate. Tap aligns each quarter pulse; three taps set tempo. MIDI in follows transport. MIDI out sends clock while running.
+- **outputs:** off (default), on
 
 ## Jacks
 
 - **tempo** (CV input) — Stock exponential rate CV. 20 to 300 BPM, default 66. Click for BPM, Hz or ms. Turn left again at minimum for zero bias.
 - **run** (CV input) — Press to toggle. Right runs, left stops. Defaults running. Set stopped for an external gate. Threshold 0.5.
 - **reset** (CV input) — Press the encoder or send a rising gate at 0.5 to return to zero and apply the requested meter.
+- **running** (CV output; present when **outputs** is on)
+- **start** (CV output; present when **outputs** is on)
+- **stop** (CV output; present when **outputs** is on)
+- **reset out** (CV output; present when **outputs** is on)
 
 [Back to packages](README.md#the-good)
