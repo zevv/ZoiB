@@ -24,10 +24,10 @@ BASE_OBJS := $(call objects,$(PACKAGE),$(addprefix $(system)/zbase/,$(sources)))
 BOOTSTRAP := $(call objects,$(PACKAGE),$(addprefix $(system)/zbase/,$(bootstrap)))
 
 # Asset users share the runtime filesystem, not the SDMIDI protocol.
-MODULE_ADAPTER := $(PACKAGE)/$(module)/sd_module.o
-GRAPH_ADAPTERS := $(addprefix $(PACKAGE)/$(module)/,sd_time.o sd_clock.o sd_history.o)
+MODULE_ADAPTER := $(PACKAGE)/$(module)/import_module.o
+GRAPH_ADAPTERS := $(addprefix $(PACKAGE)/$(module)/,import_time.o import_clock.o import_history.o)
 MODULE_GRAPH := $(PACKAGE)/$(module)/libzgraph.a
-ASSET := $(PACKAGE)/$(module)/sd_asset.o
+ASSET := $(PACKAGE)/$(module)/import_asset.o
 include firmware/packages/module/Makefile
 
 PACKAGE_CODE := $(MONITOR) $(PANEL) $(SDMIDI) $(PATCHMID) $(SRAM) $(POWF) $(UNITY) $(BASE_OBJS) \

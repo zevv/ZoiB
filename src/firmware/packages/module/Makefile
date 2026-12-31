@@ -16,8 +16,9 @@ $(ASM_OBJS): $(PACKAGE)/%.o: %.S $(B)/config build/module.mk firmware/packages/m
 	$(call step,AS,$<) bfin-elf-gcc $(module_flags) -MMD -MP -c $< -o $@
 -include $(ASM_OBJS:.o=.d)
 
-$(MODULE_GRAPH): $(GRAPH_ADAPTERS)
-	$(call step,AR) bfin-elf-ar rcs $@ $^
+$(MODULE_GRAPH): $(GRAPH_ADAPTERS) firmware/packages/Makefile
+	rm -f $@
+	$(call step,AR) bfin-elf-ar rcs $@ $(GRAPH_ADAPTERS)
 
 # Validate the complete module, not individual translation units.
 $(MODULE_ELFS:.elf=.ok): $(PROXY_OBJS) $(ABI) build/zmods.py build/syms.py build/image.py build/module.mk firmware/packages/module/Makefile
