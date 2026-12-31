@@ -44,9 +44,10 @@ zoib_result live_init(struct live_bridge *b, int fid, const int *opts, size_t co
     b->fault.store(ZOIB_OK, std::memory_order_relaxed);
     b->bad_rate.store(0, std::memory_order_relaxed);
 
-    /* The bridge runs one module, not a Transport graph. */
+    /* The bridge runs one module, not a graph with shared block time. */
     const Fid id = (Fid)fid;
-    if (id == Fid::Transport || id == Fid::SyncLfo || id == Fid::SyncGate) {
+    if (id == Fid::Transport || id == Fid::SyncLfo || id == Fid::SyncGate ||
+        id == Fid::Buffer || id == Fid::Head) {
         return ZOIB_ENOTSUP;
     }
     if (zhost_block_size() != ZOIA_BLOCK) {

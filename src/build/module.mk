@@ -42,8 +42,8 @@ ifeq ($(assets),yes)
 asset_obj := $(ASSET)
 endif
 
-# The time archive must be last. Only referenced wrappers introduce imports.
-$(elf): $(MODULE_ADAPTER) $(core) $(aux) $(asm) $(asset_obj) $(MODULE_TIME) | $(elf:.elf=.ok)
+# The graph archive must be last. Only referenced wrappers introduce imports.
+$(elf): $(MODULE_ADAPTER) $(core) $(aux) $(asm) $(asset_obj) $(MODULE_GRAPH) | $(elf:.elf=.ok)
 $(elf:.elf=.ok): $(core) $(asm) $(aux) $(asset_obj)
 $(elf:.elf=.ok): private dsp := $(core) $(asm)
 $(elf:.elf=.ok): private support := $(aux) $(asset_obj)

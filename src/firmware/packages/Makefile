@@ -25,14 +25,14 @@ BOOTSTRAP := $(call objects,$(PACKAGE),$(addprefix $(system)/zbase/,$(bootstrap)
 
 # Asset users share the runtime filesystem, not the SDMIDI protocol.
 MODULE_ADAPTER := $(PACKAGE)/$(module)/sd_module.o
-TIME_ADAPTER := $(PACKAGE)/$(module)/sd_time.o $(PACKAGE)/$(module)/sd_clock.o
-MODULE_TIME := $(PACKAGE)/$(module)/libztime.a
+GRAPH_ADAPTERS := $(addprefix $(PACKAGE)/$(module)/,sd_time.o sd_clock.o sd_history.o)
+MODULE_GRAPH := $(PACKAGE)/$(module)/libzgraph.a
 ASSET := $(PACKAGE)/$(module)/sd_asset.o
 include firmware/packages/module/Makefile
 
 PACKAGE_CODE := $(MONITOR) $(PANEL) $(SDMIDI) $(PATCHMID) $(SRAM) $(POWF) $(UNITY) $(BASE_OBJS) \
                 $(MODULE_OBJS) $(ADAPTER_OBJS) $(ASSET)
-PACKAGE_OBJS := $(PACKAGE_CODE) $(BOOTSTRAP) $(MODULE_ADAPTER) $(TIME_ADAPTER)
+PACKAGE_OBJS := $(PACKAGE_CODE) $(BOOTSTRAP) $(MODULE_ADAPTER) $(GRAPH_ADAPTERS)
 # Only ZPK inputs have their writable tail zeroed by the loader. Retain the
 # interface types and prevent jump tables from introducing ABS32 in TEXT.
 $(PACKAGE_OBJS): private BFIN_CFLAGS += -fzero-initialized-in-bss -gdwarf-4

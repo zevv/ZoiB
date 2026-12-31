@@ -45,6 +45,7 @@ endef
 
 # One line per runner. Modules on the native host; the IR cooker and the Conv engine.
 $(eval $(call host-test,modules,../test/modules.cc,$(TEST_FW),$(TEST_ZHOST) -lm))
+$(eval $(call host-test,history,../test/history.cc,$(TEST_FW),$(TEST_ZHOST)))
 $(eval $(call host-test,ir,../test/ir.cc host/libzoib/ir.cc,$(TEST_SDK),-lm))
 $(eval $(call host-test,conv,../test/conv.cc ../test/conv-cache.cc,$(TEST_FW) -Ifirmware/lib -Ifirmware/packages/module/conv,-lm,../test/conv.cc:-fsanitize=thread))
 # SDK and CLI.

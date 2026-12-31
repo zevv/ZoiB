@@ -16,7 +16,7 @@ $(ASM_OBJS): $(PACKAGE)/%.o: %.S $(B)/config build/module.mk firmware/packages/m
 	$(call step,AS,$<) bfin-elf-gcc $(module_flags) -MMD -MP -c $< -o $@
 -include $(ASM_OBJS:.o=.d)
 
-$(MODULE_TIME): $(TIME_ADAPTER)
+$(MODULE_GRAPH): $(GRAPH_ADAPTERS)
 	$(call step,AR) bfin-elf-ar rcs $@ $^
 
 # Validate the complete module, not individual translation units.

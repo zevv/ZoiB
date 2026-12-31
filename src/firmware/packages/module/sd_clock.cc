@@ -1,4 +1,4 @@
-/* Only MIDI clock consumers pull this member from libztime. */
+/* Only MIDI clock consumers pull this member from libzgraph. */
 #include "zmod_api.h"
 #include "zpackage.h"
 

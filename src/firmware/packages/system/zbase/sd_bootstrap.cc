@@ -2,6 +2,7 @@
 
 #include "zbase_private.h"
 #include "zasset_api.h"
+#include "zhistory.h"
 #include "zfs.h"
 #include "zpackage.h"
 #include "zsched.h"
@@ -34,6 +35,7 @@ struct zbase_exports {
     struct zoib_ZLOOKUP_v3 lookup;
     struct zoib_ZCLOCK_v2 clock;
     struct zoib_ASSET_v2 asset;
+    struct zoib_ZHISTORY_v2 history;
 };
 zbase_exports zoib_exports ZOIB_EXPORTS = {
     .zmod = {
@@ -67,5 +69,11 @@ zbase_exports zoib_exports ZOIB_EXPORTS = {
         .codec = zasset_codec,
         .name = zasset_name,
         .browsing = zasset_browsing,
+    },
+    .history = {
+        .attach = zhistory_attach,
+        .detach = zhistory_detach,
+        .publish = zhistory_publish,
+        .read = zhistory_read,
     },
 };

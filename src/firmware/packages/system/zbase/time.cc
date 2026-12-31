@@ -151,6 +151,13 @@ zoib_result zmod_time_enter(struct ztime_cursor *cursor, enum ztime_dispatch *di
 }
 
 
+ztime_block zbase_time_block(bool previous)
+{
+    const auto *r = time_reg();
+    if (!r || (previous && !r->continuous)) return {};
+    return previous ? ztime_prev(r->block) : r->block;
+}
+
 /* Publisher ownership */
 
 static inline void set_link(struct ztime_publisher **link, struct ztime_publisher *publisher)
