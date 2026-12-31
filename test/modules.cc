@@ -176,24 +176,29 @@ static enum greatest_test_res lfo_run(const int *opts, size_t n, SyncLfoJack jac
     PASS();
 }
 
-/* A quarter-cycle offset adds 0x20000000 to the saw. The trigger moves
- * with the wrap of the shifted saw: none at the start. */
+/* The phase knob at its center is no shift: the trigger fires as without
+ * the option. At 0xa000 the offset is 2 (0.625 - 0.5) = a quarter cycle,
+ * 0x20000000 on the saw. The trigger moves with the wrap of the shifted saw. */
 TEST phase_offset_shifts_the_saw_and_the_trigger(void)
 {
-    static int32_t saw[1000], shifted[1000], trigger[1000];
+    static int32_t saw[1000], shifted[1000], centered[1000], trigger[1000];
     const int plain[] = {0, 0, 0, 0, 0, 0, 0};
     const int offset[] = {0, 0, 0, 0, 0, 1, 0};
     const int pulse[] = {0, 0, 0, 3, 0, 1, 0};
     CHECK_CALL(lfo_run(plain, 7, SyncLfoJack::Out, 0, 1000, saw));
-    CHECK_CALL(lfo_run(offset, 7, SyncLfoJack::Phase, 16384, 1000, shifted));
-    CHECK_CALL(lfo_run(pulse, 7, SyncLfoJack::Phase, 16384, 1000, trigger));
-    unsigned fires = 0;
+    CHECK_CALL(lfo_run(offset, 7, SyncLfoJack::Phase, 0xa000, 1000, shifted));
+    CHECK_CALL(lfo_run(pulse, 7, SyncLfoJack::Out, 0, 1000, centered));
+    CHECK_CALL(lfo_run(pulse, 7, SyncLfoJack::Phase, 0xa000, 1000, trigger));
+    unsigned centered_fires = 0, fires = 0;
     for (unsigned b = 1; b < 1000; ++b) {
+        ASSERT_EQ_FMT(saw[b] < saw[b - 1] ? INT32_MAX : 0, centered[b], "%" PRId32);
         ASSERT_EQ_FMT((saw[b] + 0x20000000) & INT32_MAX, shifted[b], "%" PRId32);
         ASSERT_EQ_FMT(shifted[b] < shifted[b - 1] ? INT32_MAX : 0, trigger[b], "%" PRId32);
+        centered_fires += centered[b] != 0;
         fires += trigger[b] != 0;
     }
     ASSERT_EQ(0, trigger[0]);
+    ASSERT_EQ(1u, centered_fires);
     ASSERT_EQ(1u, fires);
     PASS();
 }
@@ -217,13 +222,14 @@ TEST swing_follows_the_stock_curve(void)
     PASS();
 }
 
-/* An offset change that wraps the shifted phase does not fire. */
+/* An offset change that wraps the shifted phase does not fire. The knob
+ * goes from 0 (no shift) to 0xf000 (7/8 cycle) at about 0.15 cycle. */
 TEST phase_offset_change_does_not_fire(void)
 {
     int32_t cv[100];
     const int pulse[] = {0, 0, 0, 3, 0, 1, 0};
     CHECK_CALL(lfo_run(pulse, 7, SyncLfoJack::Phase, 0, 100, cv));
-    ASSERT_RC(ZOIB_OK, zhost_write_knob(lfo, (int)SyncLfoJack::Phase, 57344));
+    ASSERT_RC(ZOIB_OK, zhost_write_knob(lfo, (int)SyncLfoJack::Phase, 0xf000));
     CHECK_CALL(run(100, cv));
     for (unsigned b = 0; b < 100; ++b) ASSERT_EQ_FMT(0, cv[b], "%" PRId32);
     PASS();

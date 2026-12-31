@@ -33,27 +33,39 @@ static void sync_fmt(zjack_t *jack, int32_t value, char *buf)
     ztime_info(ztime_label(buf, id), rv, status, t ? t->bpm : 0);
 }
 
-#define SWING_CENTER 32768
+#define KNOB_CENTER 32768
 
-/* An absent jack has no item. */
+/* An absent jack has no item. Phase and swing are neutral at the center. */
 static void sync_init(zinst_t *inst, const uint8_t *opts)
 {
     zmod_jack_at(inst, (int)Jack::Output)->fmt = sync_fmt;
+    if (opts[(int)Option::PhaseInput])
+        zmod_jack_at(inst, (int)Jack::Phase)->knob = KNOB_CENTER;
     if (opts[(int)Option::SwingControl])
-        zmod_jack_at(inst, (int)Jack::Swing)->knob = SWING_CENTER;
+        zmod_jack_at(inst, (int)Jack::Swing)->knob = KNOB_CENTER;
     zmod_alloc_state(inst, ZALLOC_FAST, sizeof(struct ztime_track));
 }
 
 
 /* Grid phase to waveform */
 
-#define PHASE_HALF  0x40000000u    /* half a cycle in Q31 */
-#define CV_HIGH     0x7fffffffu
+#define PHASE_QUARTER 0x20000000u  /* a quarter cycle in Q31 */
+#define PHASE_HALF    0x40000000u
+#define PHASE_MASK    0x7fffffffu
+#define CV_HIGH       0x7fffffffu
 
-/* The sine table takes a 16-bit phase and returns a bipolar sample. */
+/* Stock phase input: 2 (u - 0.5) cycles for control u, so the center is no
+ * shift. Modulo one cycle the -1 vanishes and 2 u is the control doubled. */
+static uint32_t phase_offset(int32_t control)
+{
+    return ((uint32_t)control << 1) & PHASE_MASK;
+}
+
+/* The sine table takes a 16-bit phase and returns a bipolar sample. A
+ * quarter cycle ahead starts the sine at its peak, falling, as stock. */
 static uint32_t sine_cv(uint32_t phase)
 {
-    const int32_t sample = zmod_sine(phase >> 15);
+    const int32_t sample = zmod_sine(((phase + PHASE_QUARTER) & PHASE_MASK) >> 15);
     return ((uint32_t)sample ^ 0x80000000u) >> 1;
 }
 
@@ -87,8 +99,8 @@ static void sync_process(zinst_t *inst)
     }
 
     unsigned id = ZTIME_ID(inst->opt[(int)Option::Id]);
-    int32_t phase = inst->opt[(int)Option::PhaseInput] ? zmod_control(inst, (int)Jack::Phase) : 0;
-    uint32_t offset = phase < 0 ? 0 : (uint32_t)phase;
+    uint32_t offset = inst->opt[(int)Option::PhaseInput]
+                          ? phase_offset(zmod_control(inst, (int)Jack::Phase)) : 0;
     ztime_sample sample;
     auto grid = ztime_grid_read(t, id, rv, (Note)inst->opt[(int)Option::Note],
                                 (inst->opt[(int)Option::Mul] & 7u) + 1,
@@ -101,8 +113,9 @@ static void sync_process(zinst_t *inst)
 
         switch ((Wave)inst->opt[(int)Option::Wave]) {
         case Wave::Triangle:
-            /* Doubling the exact peak would set the sign bit. */
-            cv = grid.phase < PHASE_HALF ? grid.phase : 0x80000000u - grid.phase;
+            /* Peak at the start, zero at half a cycle, as stock. Doubling
+             * the exact peak would set the sign bit. */
+            cv = grid.phase < PHASE_HALF ? PHASE_HALF - grid.phase : grid.phase - PHASE_HALF;
             cv = cv == PHASE_HALF ? CV_HIGH : cv << 1;
             break;
         case Wave::Square:
