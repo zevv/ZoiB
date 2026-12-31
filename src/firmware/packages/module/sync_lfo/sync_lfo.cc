@@ -136,7 +136,7 @@ static constexpr zmod_jackdef sync_lfo_jacks[] = {
 };
 
 static constexpr zmod_spec sync_lfo = {
-    .fid = ZTIME_SYNC_LFO_FID,
+    .fid = Fid::SyncLfo,
     .quality = Quality::Good,
     .name = "Sync LFO",
     .category = ModuleCategory::Cv,

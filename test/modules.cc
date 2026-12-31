@@ -6,9 +6,9 @@
 #include <string.h>
 #include "test.h"
 #include "module.h"
+#include "zfid.h"
 
-/* FIDs and jacks, as in the module sources. */
-enum class Module { Repitch = 2, Transport = 3, SyncLfo = 4, Iq = 15, SyncGate = 16 };
+/* Jacks, as in the module sources. */
 enum class RepitchJack { In, Shift, Out };
 enum class TransportJack { Tempo, Run, Reset };
 enum class SyncLfoJack { Out };
@@ -38,7 +38,7 @@ static int32_t in[SECOND], out[SECOND];
 
 static enum greatest_test_res shift(int32_t cv)
 {
-    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::Repitch, nullptr, 0, &pitch));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Fid::Repitch, nullptr, 0, &pitch));
     ASSERT_RC(ZOIB_OK, zhost_write_cv(pitch, (int)RepitchJack::Shift, cv));
     CHECK_CALL(process(pitch, SECOND, {{ (int)RepitchJack::In, in }}, {{ (int)RepitchJack::Out, out }}));
     PASS();
@@ -104,15 +104,15 @@ static enum greatest_test_res run(unsigned blocks, int32_t *cv)
 
 static enum greatest_test_res create_timeline(void)
 {
-    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::Transport, nullptr, 0, &transport));
-    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::SyncLfo, nullptr, 0, &lfo));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Fid::Transport, nullptr, 0, &transport));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Fid::SyncLfo, nullptr, 0, &lfo));
     PASS();
 }
 
 TEST sync_lfo_without_transport_is_zero(void)
 {
     int32_t cv[100];
-    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::SyncLfo, nullptr, 0, &lfo));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Fid::SyncLfo, nullptr, 0, &lfo));
     CHECK_CALL(run(100, cv));
     for (unsigned b = 0; b < 100; ++b) ASSERT_EQ_FMT(0, cv[b], "%" PRId32);
     PASS();
@@ -192,10 +192,10 @@ static greatest_test_res timeline(TestNote grid, TestNote duration, int count_in
     int meter[] = {seven ? 6 : 3, seven ? 2 : 1, 5};
     int wave[] = {(int)(grid == TestNote::Immediate ? TestNote::Quarter : grid), 0, 0, 3, 5};
     int opts[] = {5, (int)grid, (int)duration, count_index};
-    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::Transport, meter, 3, &transport));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Fid::Transport, meter, 3, &transport));
     ASSERT_RC(ZOIB_OK, zhost_write_knob(transport, (int)TransportJack::Tempo, 65535));
-    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::SyncLfo, wave, 5, &lfo));
-    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::SyncGate, opts, 4, &gate));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Fid::SyncLfo, wave, 5, &lfo));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Fid::SyncGate, opts, 4, &gate));
     CHECK_CALL(blocks(2, 0, 0));
     PASS();
 }
@@ -406,7 +406,7 @@ static enum greatest_test_res impulse(unsigned k)
     zinst_t *iq;
     memset(x, 0, sizeof x);
     x[START] = levels[k];
-    ASSERT_RC(ZOIB_OK, zhost_create((int)Module::Iq, nullptr, 0, &iq));
+    ASSERT_RC(ZOIB_OK, zhost_create((int)Fid::Iq, nullptr, 0, &iq));
     enum greatest_test_res res = process(iq, IMPULSE, {{ (int)IqJack::In, x }},
                                          {{ (int)IqJack::I, i[k] }, { (int)IqJack::Q, q[k] }});
     zhost_destroy(iq);

@@ -99,7 +99,7 @@ static constexpr zmod_jackdef iq_jacks[] = {
 };
 
 static constexpr zmod_spec iq = {
-    .fid = 15,
+    .fid = Fid::Iq,
     .quality = Quality::Bad,
     .name = "I/Q",
     .category = ModuleCategory::Audio,

@@ -29,6 +29,7 @@
 #include "ztypes.h"
 #include "zmod_variant.h"
 #include "zpackage.h"
+#include "zfid.h"
 
 #define ZMOD_MAX_OPTS   7
 #define ZMOD_ID_BYTE    7       /* opt[7] = raw function id */
@@ -148,7 +149,7 @@ struct zmod_table {
 };
 
 struct zmod_spec {
-    uint32_t fid;
+    Fid fid;
     Quality quality;
     const char *name;
     ModuleCategory category;
@@ -205,7 +206,7 @@ consteval unsigned zmod_values(const char *const (&)[N])
  * loads through the proxy descriptor (zbase/proxy.cc). size is the bytes it
  * writes (struct zmod.private_size). */
 #define ZMOD_REGISTER_EDITOR(c, label, special, pick, codec, size) \
-    static_assert((c).options.count <= ZMOD_MAX_OPTS && (c).fid <= ZMOD_MAX_FID); \
+    static_assert((c).options.count <= ZMOD_MAX_OPTS && (uint32_t)(c).fid <= ZMOD_MAX_FID); \
     ZOIB_QUALITY((c).quality); \
     extern const struct zmod zmod_rec_##c; \
     static const char *c##_v_opt_name(int o) { return zmod_opt_name(&zmod_rec_##c, o); } \
@@ -226,7 +227,7 @@ consteval unsigned zmod_values(const char *const (&)[N])
             .cb = { (void *)special, (void *)pick, 0, 0, 0, (void *)zmod_free, \
                     (void *)codec }, .help = (c).help, \
         }, \
-        .magic = ZMOD_MAGIC, .fid = (c).fid, \
+        .magic = ZMOD_MAGIC, .fid = (uint32_t)(c).fid, \
         .nopts = (c).options.count, .opts = (c).options.items, \
         .jacks = (c).jacks.items, .njacks = (c).jacks.count, \
         .callbacks = (c).callbacks, .private_size = (size), \

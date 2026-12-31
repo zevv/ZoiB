@@ -521,7 +521,7 @@ static constexpr zmod_jackdef transport_jacks[] = {
 };
 
 static constexpr zmod_spec transport = {
-    .fid = ZTIME_TRANSPORT_FID,
+    .fid = Fid::Transport,
     .quality = Quality::Good,
     .name = "Transport",
     .category = ModuleCategory::Cv,

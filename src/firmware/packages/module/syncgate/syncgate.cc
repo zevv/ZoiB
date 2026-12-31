@@ -150,7 +150,7 @@ static constexpr zmod_jackdef jacks[] = {
 };
 
 static constexpr zmod_spec syncgate = {
-    .fid = ZTIME_SYNC_GATE_FID,
+    .fid = Fid::SyncGate,
     .quality = Quality::Ugly,
     .name = "Sync Gate",
     .category = ModuleCategory::Cv,

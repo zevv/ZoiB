@@ -95,7 +95,7 @@ static constexpr zmod_jackdef conv_jacks[] = {
 };
 
 static constexpr zmod_spec conv = {
-    .fid = 9,
+    .fid = Fid::Conv,
     .quality = Quality::Ugly,
     .name = "IR Room",
     .category = ModuleCategory::Effect,

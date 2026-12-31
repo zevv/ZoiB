@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "bridge.h"
-#include "ztime.h"
+#include "zfid.h"
 
 static int32_t to_q31(float f)
 {
@@ -45,7 +45,8 @@ zoib_result live_init(struct live_bridge *b, int fid, const int *opts, size_t co
     b->bad_rate.store(0, std::memory_order_relaxed);
 
     /* The bridge runs one module, not a Transport graph. */
-    if (fid == ZTIME_TRANSPORT_FID || fid == ZTIME_SYNC_LFO_FID || fid == ZTIME_SYNC_GATE_FID) {
+    const Fid id = (Fid)fid;
+    if (id == Fid::Transport || id == Fid::SyncLfo || id == Fid::SyncGate) {
         return ZOIB_ENOTSUP;
     }
     if (zhost_block_size() != ZOIA_BLOCK) {

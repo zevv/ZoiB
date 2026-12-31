@@ -72,7 +72,7 @@ static constexpr zmod_jackdef nam_jacks[] = {
 };
 
 static constexpr zmod_spec nam = {
-    .fid = 14,
+    .fid = Fid::Nam,
     .quality = Quality::Bad,
     .name = "NAM", .category = ModuleCategory::Effect,
     .help = "Mono A2 Lite. Select a model in /ZOIB.",

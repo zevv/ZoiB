@@ -747,7 +747,7 @@ static constexpr zmod_jackdef repitch_jacks[] = {
 };
 
 static constexpr zmod_spec repitch = {
-    .fid = 2,
+    .fid = Fid::Repitch,
     .quality = Quality::Good,
     .name = "Repitch",
     .category = ModuleCategory::Effect,

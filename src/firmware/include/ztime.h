@@ -17,9 +17,6 @@
                             "I", "J", "K", "L", "M", "N", "O", "P") }
 #define ZTIME_ID(value) ((value) & (ZTIME_IDS - 1u))
 
-/* Raw saved function ids (opt[7]), not slots in the time registry. */
-constexpr int ZTIME_TRANSPORT_FID = 3, ZTIME_SYNC_LFO_FID = 4, ZTIME_SYNC_GATE_FID = 16;
-
 struct ztime_block { uint32_t lo, hi; };
 struct ztime_position {
     uint32_t quarter, quarter_tick;
