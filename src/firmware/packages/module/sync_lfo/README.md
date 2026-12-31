@@ -12,5 +12,7 @@ with respect to the transport time beat, so for example you can make the LFO
 make 7 cycles for every 3 transport cycles for your grooviest polyrythm
 cravings.
 
+This module has phase and shape options similar to the stock LFO.
+
 Set the output wave shape to 'trigger' for a single-block trigger pulse to
 drive and sync other modules like your loopers, samplers, sequencers, etc.

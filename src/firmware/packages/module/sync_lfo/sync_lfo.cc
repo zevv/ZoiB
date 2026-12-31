@@ -8,13 +8,14 @@
 
 #include "zmod_io.h"
 #include "ztime_grid.h"
+#include "zdiv.h"
 
 
 /* Panel */
 
 namespace {
-enum class Jack { Output };
-enum class Option { Note, Mul, Div, Wave, Id };
+enum class Jack { Phase, Swing, Output };
+enum class Option { Note, Mul, Div, Wave, Id, PhaseInput, SwingControl };
 }
 
 enum class Wave : uint8_t { Saw, Triangle, Square, Trigger, Sine };
@@ -32,11 +33,14 @@ static void sync_fmt(zjack_t *jack, int32_t value, char *buf)
     ztime_info(ztime_label(buf, id), rv, status, t ? t->bpm : 0);
 }
 
+#define SWING_CENTER 32768
+
+/* An absent jack has no item. */
 static void sync_init(zinst_t *inst, const uint8_t *opts)
 {
-    (void)opts;
-
     zmod_jack_at(inst, (int)Jack::Output)->fmt = sync_fmt;
+    if (opts[(int)Option::SwingControl])
+        zmod_jack_at(inst, (int)Jack::Swing)->knob = SWING_CENTER;
     zmod_alloc_state(inst, ZALLOC_FAST, sizeof(struct ztime_track));
 }
 
@@ -51,6 +55,21 @@ static uint32_t sine_cv(uint32_t phase)
 {
     const int32_t sample = zmod_sine(phase >> 15);
     return ((uint32_t)sample ^ 0x80000000u) >> 1;
+}
+
+/* Stock LFO swing (0x22cb4): two segments through the knee (0xffff - s, s)
+ * on a 16-bit phase. s = 0x8000 is about the identity. */
+static uint32_t swing(uint32_t phase, int32_t control)
+{
+    const unsigned s = control < 0 ? 0 : (unsigned)control >> 15;
+    const unsigned x = phase >> 15, k = 0xffff - s;
+    unsigned w;
+
+    if (x < k)
+        w = zudiv(x * s, k);
+    else
+        w = s ? s + zudiv((x - k) * (0xffff - s), s) : 0xffff;
+    return w << 15;
 }
 
 static void sync_process(zinst_t *inst)
@@ -68,13 +87,18 @@ static void sync_process(zinst_t *inst)
     }
 
     unsigned id = ZTIME_ID(inst->opt[(int)Option::Id]);
+    int32_t phase = inst->opt[(int)Option::PhaseInput] ? zmod_control(inst, (int)Jack::Phase) : 0;
+    uint32_t offset = phase < 0 ? 0 : (uint32_t)phase;
     ztime_sample sample;
     auto grid = ztime_grid_read(t, id, rv, (Note)inst->opt[(int)Option::Note],
                                 (inst->opt[(int)Option::Mul] & 7u) + 1,
-                                (inst->opt[(int)Option::Div] & 7u) + 1, sample);
+                                (inst->opt[(int)Option::Div] & 7u) + 1, offset, sample);
     uint32_t cv = 0;
 
     if (grid.status == ZTIME_MATCH) {
+        if (inst->opt[(int)Option::SwingControl])
+            grid.phase = swing(grid.phase, zmod_control(inst, (int)Jack::Swing));
+
         switch ((Wave)inst->opt[(int)Option::Wave]) {
         case Wave::Triangle:
             /* Doubling the exact peak would set the sign bit. */
@@ -126,9 +150,23 @@ static constexpr zmod_opt sync_lfo_options[] = {
     },
 
     [(int)Option::Id] = ZTIME_TRANSPORT_OPTION,
+
+    [(int)Option::PhaseInput] = {
+        .name = "phase input",
+        .help = 0,
+        ZMOD_VALUES(0, "off", "on"),
+    },
+
+    [(int)Option::SwingControl] = {
+        .name = "swing control",
+        .help = 0,
+        ZMOD_VALUES(0, "off", "on"),
+    },
 };
 
 static constexpr zmod_jackdef sync_lfo_jacks[] = {
+    [(int)Jack::Phase] = ZMOD_CV_IN(.when = (int)Option::PhaseInput, .mask = 2, .name = "phase", .help = ""),
+    [(int)Jack::Swing] = ZMOD_CV_IN(.when = (int)Option::SwingControl, .mask = 2, .name = "swing", .help = ""),
     [(int)Jack::Output] = ZMOD_CV_OUT(
         .name = "out",
         .help = "Unipolar CV. Continuous waves hold phase while stopped; trigger stays low. Zero without valid time.",

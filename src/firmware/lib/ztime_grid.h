@@ -105,10 +105,14 @@ static inline ztime_unit ztime_note_position(const ztime_position *p, Note note,
 
 /* The first valid sample gives phase, but edges require adjacent samples
  * from the same owner, name and grid. Loss and reset compare with the last
- * matching block, adjacent or not. Call only on a new dispatch. */
+ * matching block, adjacent or not. Call only on a new dispatch.
+ * offset (Q31, one cycle full scale) shifts the returned phase. The track
+ * keeps the raw phase and an edge applies the current offset to both
+ * samples, so an offset change alone never fires. */
 static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, unsigned id,
                                                       zoib_result rv, Note note, unsigned mul,
-                                                      unsigned div, ztime_sample &sample)
+                                                      unsigned div, uint32_t offset,
+                                                      ztime_sample &sample)
 {
     const struct ztime_position *p = &sample.position;
     struct ztime_grid_sample grid = { .status = ZTIME_NONE };
@@ -128,7 +132,8 @@ static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, un
     }
     ztime_unit unit = ztime_note_position(p, note, div);
     grid.tick = unit.tick;
-    grid.phase = ztime_phase(unit.whole, unit.tick, unit.width, mul, div);
+    uint32_t raw = ztime_phase(unit.whole, unit.tick, unit.width, mul, div);
+    grid.phase = (raw + offset) & 0x7fffffffu;
     bool same_owner = same_id && t->owner == sample.owner;
     bool adjacent = same_owner && ztime_equal(ztime_prev(sample.block), t->previous) &&
                     t->note == note && t->mul == mul && t->div == div;
@@ -140,9 +145,9 @@ static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, un
          * over two blocks apart even through a meter change; a phase
          * decrease detects exactly one crossing. */
         if (p->reset != t->reset || !t->running)
-            grid.fire = !(p->quarter | p->quarter_tick);
+            grid.fire = !(p->quarter | p->quarter_tick) && !offset;
         else
-            grid.fire = grid.phase < t->phase;
+            grid.fire = grid.phase < ((t->phase + offset) & 0x7fffffffu);
     }
     t->previous = sample.block;
     t->running = (uint8_t)p->running;
@@ -150,7 +155,7 @@ static inline struct ztime_grid_sample ztime_grid_read(struct ztime_track *t, un
     t->note = note;
     t->mul = (uint8_t)mul;
     t->div = (uint8_t)div;
-    t->phase = grid.phase;
+    t->phase = raw;
     t->bpm = p->bpm;
     t->owner = sample.owner;
     return grid;
