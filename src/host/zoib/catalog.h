@@ -12,6 +12,5 @@ enum class Color {
 Color class_color(const zoibpatch_type *);
 const char *color_name(unsigned color);
 
-int knob_value(const zoibpatch_module *, const zoib_type *, const zoib_parameter *,
-               const char *, uint32_t *);
+int knob_value(const zoibpatch_jack &, const char *, uint32_t *);
 #endif

@@ -1,5 +1,5 @@
 /* Host interpretation of module types, independent of the command language. */
-#include "zoibpatch.h"
+#include "catalog.hh"
 #include "zpatchmeta.h"
 #include "zpatchoptions.h"
 #include <math.h>
@@ -183,12 +183,12 @@ const zoibpatch_type *zoibpatch_catalogue(size_t *count)
     return reference.types;
 }
 
-const zoibpatch_type *zoibpatch_match(const zoib_type *type)
+const zoibpatch_type *zoibpatch::match(const zoib_type &type)
 {
-    auto *s = type ? zoibpatch_reference(type->code) : nullptr;
-    if (!s || strcmp(s->name, type->name.text) || s->count != type->count) return nullptr;
+    auto *s = zoibpatch_reference(type.code);
+    if (!s || strcmp(s->name, type.name.text) || s->count != type.count) return nullptr;
     for (unsigned i = 0; i < s->count; ++i) {
-        auto &o = type->options[i];
+        auto &o = type.options[i];
         auto &a = s->options[i];
         if (strcmp(o.name.text, a.name) || o.count != a.count) return nullptr;
         if (!o.named) {
@@ -236,45 +236,17 @@ zoib_result zoibpatch_preview_edit(const zoibpatch_type *type, const zoib_node *
     return zoibpatch_preview(type, opts, out);
 }
 
-static const zoibpatch_type *live_layout(const zoibpatch_module *m, const zoib_type *type, zoibpatch_layout &layout)
+zoibpatch_jack zoibpatch::knob(const zoibpatch_layout &layout, const zoib_parameter &param)
 {
-    auto *s = zoibpatch_match(type);
-    if (!m || !s || m->node.code != s->code || (m->jack_count && !m->jacks) ||
-        zoibpatch_preview(s, m->node.options, &layout) || m->jack_count != layout.jack_count) return nullptr;
-    for (unsigned i = 0; i < layout.jack_count; ++i) {
-        auto &j = m->jacks[i];
-        auto &p = layout.jacks[i];
-        if (j.port.page != m->node.page || j.port.key != m->node.key || j.port.jack != p.index ||
-            j.input != p.input || j.audio != p.audio || strcmp(j.name.text, p.name)) return nullptr;
-    }
-    return s;
-}
-
-const zoibpatch_type *zoibpatch_match_module(const zoibpatch_module *m, const zoib_type *type)
-{
-    zoibpatch_layout layout;
-    return live_layout(m, type, layout);
-}
-
-zoib_result zoibpatch_resolve(const zoibpatch_module *m, const zoib_type *type,
-                              const zoib_parameter *param, zoibpatch_jack *out)
-{
-    if (!param || !out || param->address.cable) return ZOIB_EINVAL;
-    auto port = param->address.first;
-    if (m && (m->node.page != port.page || m->node.key != port.key)) return ZOIB_EINVAL;
-    static constexpr port_spec unknown{nullptr, 0, 1, 0, 0};
-    *out = descriptor(unknown);
-    out->index = port.jack;
-    zoibpatch_layout layout;
-    if (!live_layout(m, type, layout)) return ZOIB_OK;
-    // PARAMS labels are limited to 15 bytes; GRAPH above checked the full name.
+    auto index = param.address.first.jack;
+    // PARAMS labels are limited to 15 bytes; GRAPH checked the full name.
     for (const auto &p : std::span(layout.jacks, layout.jack_count)) {
-        if (p.index == port.jack && p.input && !p.audio && !strncmp(p.name, param->jack.text, 15)) {
-            *out = p;
-            break;
-        }
+        if (p.index == index && p.input && !p.audio && !strncmp(p.name, param.jack.text, 15)) return p;
     }
-    return ZOIB_OK;
+    static constexpr port_spec unknown{nullptr, 0, 1, 0, 0};
+    auto raw = descriptor(unknown);
+    raw.index = index;
+    return raw;
 }
 
 zoib_result zoibpatch_encode(const zoibpatch_jack *j, zoibpatch_unit unit, double value, uint16_t *raw)

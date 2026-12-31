@@ -1,6 +1,7 @@
 /* libzoibpatch: module reference and a live view of the patch.
  *
- * Only poll and inventory reads talk to the box. Make changes with libzoib,
+ * Poll reads the patch. Describe and resolve use the lazy inventory.
+ * Make changes with libzoib,
  * using the revision and raw values you saw. Poll again to see what took.
  * Nothing here sends an edit, guesses a module ID or retries a write.
  *
@@ -18,7 +19,6 @@ extern "C" {
 /* Check both library versions before passing any records. */
 #define ZOIBPATCH_ABI_VERSION 1u
 ZOIB_API unsigned zoibpatch_abi_version(void);
-struct zoibpatch_module;
 
 /* Module reference
  * ======================================================================== */
@@ -39,16 +39,10 @@ struct zoibpatch_type {
     enum zoibpatch_group group;
 };
 
-/* Catalogue returns an array of *count types. For a live type use match,
- * not a lookup by code. NULL means unknown or the descriptors disagree.
- * You can still use the ports and raw values reported by libzoib. */
+/* Offline reference. Catalogue returns *count types. Reference returns
+ * NULL for an unknown code. For a live instance use zoibpatch_describe. */
 ZOIB_API const struct zoibpatch_type *zoibpatch_catalogue(size_t *count);
 ZOIB_API const struct zoibpatch_type *zoibpatch_reference(unsigned code);
-ZOIB_API const struct zoibpatch_type *zoibpatch_match(const struct zoib_type *);
-/* Existing instances can outlive a package replacement. Also check the
- * actual ports and options before interpreting a live module. */
-ZOIB_API const struct zoibpatch_type *zoibpatch_match_module(const struct zoibpatch_module *,
-                                                            const struct zoib_type *);
 
 /* Module layout and knob values
  * ======================================================================== */
@@ -89,14 +83,6 @@ ZOIB_API zoib_result zoibpatch_preview(const struct zoibpatch_type *,
  * defaults if node is NULL. No placement, connection or resource checks. */
 ZOIB_API zoib_result zoibpatch_preview_edit(const struct zoibpatch_type *, const struct zoib_node *,
                                             const struct zoib_edit *, struct zoibpatch_layout *out);
-
-/* Resolve one live knob, not a cable. Supply its module and the type from
- * zoib_patch_types(). Check the type, options, file index and jack name.
- * Don't rely on the module name: the user can change it. If the type or
- * jack is unknown only CV and percent are available. In that case name
- * is NULL and initial is unknown. Pass NULL for a missing module or type. */
-ZOIB_API zoib_result zoibpatch_resolve(const struct zoibpatch_module *, const struct zoib_type *,
-                                       const struct zoib_parameter *, struct zoibpatch_jack *out);
 
 /* Base knob only, without incoming CV. Supply a jack from preview or
  * resolve. ZOIB_ENOTSUP: no such conversion. ZOIB_EINVAL: value out of
@@ -168,6 +154,22 @@ enum zoibpatch_fetch { ZOIBPATCH_CACHED, ZOIBPATCH_RELOAD };
 ZOIB_API zoib_result zoibpatch_inventory_read(zoibpatch_model *, enum zoibpatch_fetch,
                                               const struct zoibpatch_inventory **out);
 ZOIB_API const struct zoibpatch_available *zoibpatch_lookup(const struct zoibpatch_inventory *, unsigned code);
+
+/* Pass a module or knob from this model's current view. Both calls fetch
+ * the inventory on first use. A failed read is an error, not a mismatch.
+ * type is borrowed from the inventory, NULL if no longer installed.
+ * layout is empty (layout.type == NULL) unless the installed type, options
+ * and actual ports agree with the reference. Instances can outlive installs. */
+struct zoibpatch_description {
+    const struct zoib_type *type;
+    struct zoibpatch_layout layout;
+};
+ZOIB_API zoib_result zoibpatch_describe(zoibpatch_model *, const struct zoibpatch_module *,
+                                        struct zoibpatch_description *out);
+/* Not a cable. An unrecognized knob has no name or known default and
+ * accepts only CV and percent in addition to raw values. */
+ZOIB_API zoib_result zoibpatch_resolve(zoibpatch_model *, const struct zoib_parameter *,
+                                       struct zoibpatch_jack *out);
 
 /* Poll once. Fetch the graph and parameters only when needed. Set refresh
  * to ZOIBPATCH_REFRESH_VALUES to reread display text too. Changes may be

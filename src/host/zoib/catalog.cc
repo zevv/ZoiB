@@ -64,11 +64,8 @@ void print_layout(const zoibpatch_layout &layout)
     printf("footprint %u%s\n", layout.cells, layout.cells > 40 ? " exceeds page" : "");
 }
 
-int knob_value(const zoibpatch_module *m, const zoib_type *type, const zoib_parameter *p,
-               const char *text, uint32_t *value)
+int knob_value(const zoibpatch_jack &jack, const char *text, uint32_t *value)
 {
-    zoibpatch_jack jack;
-    if (zoibpatch_resolve(m, type, p, &jack)) return 0;
     auto encode = [&](zoibpatch_unit unit, double n) {
         uint16_t raw;
         if (zoibpatch_encode(&jack, unit, n, &raw)) return false;

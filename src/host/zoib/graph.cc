@@ -165,6 +165,21 @@ static uint16_t type_code(const zoibpatch_inventory *inventory, const char *name
     return found;
 }
 
+static zoib_result select_type(editor *e, const zoibpatch_module *m, const char *name,
+                               zoibpatch_description &out, const char **problem)
+{
+    if (m) {
+        if (auto rc = zoibpatch_describe(e->model, m, &out)) return rc;
+        return out.type ? ZOIB_OK : ZOIB_EMODULE;
+    }
+    const zoibpatch_inventory *inventory;
+    if (auto rc = zoibpatch_inventory_read(e->model, ZOIBPATCH_CACHED, &inventory)) return rc;
+    auto *entry = zoibpatch_lookup(inventory, type_code(inventory, name));
+    if (!entry) INVALID("unknown or ambiguous type");
+    out = {.type = &entry->type};
+    return entry->reference ? zoibpatch_preview(entry->reference, nullptr, &out.layout) : ZOIB_OK;
+}
+
 static const char *choice(const zoib_type *t, const zoibpatch_type *s, unsigned i, unsigned j)
 {
     if (s) {
@@ -507,52 +522,38 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
         print_snapshot(e);
         return ZOIB_OK;
     }
-    const zoibpatch_inventory *inventory;
     if (!strcmp(cmd, "types")) {
-        zoib_result rc = zoibpatch_inventory_read(e->model, ZOIBPATCH_CACHED, &inventory);
-        if (rc != ZOIB_OK) {
-            return rc;
+        if (n == 1) {
+            const zoibpatch_inventory *inventory;
+            if (auto rc = zoibpatch_inventory_read(e->model, ZOIBPATCH_CACHED, &inventory)) return rc;
+            puts("begin types");
+            for (const auto &t : std::span(inventory->items, inventory->count))
+                show_type(t.type.code, t.reference, &t.type);
+            puts("end");
+            return ZOIB_OK;
         }
-        struct zoib_port pos;
+        zoib_port pos;
         const zoibpatch_module *m = nullptr;
-        if (n > 1 && args[1][0] == '@' && !(m = module(e, args[1], &pos))) {
-            INVALID("unknown module");
-        }
-        const zoibpatch_available *one = nullptr;
-        if (n > 1) {
-            one = zoibpatch_lookup(inventory, m ? m->node.code : type_code(inventory, args[1]));
-            if (!one) {
-                if (m) {
-                    return ZOIB_EMODULE;
-                }
-                INVALID("unknown or ambiguous type");
+        if (args[1][0] == '@' && !(m = module(e, args[1], &pos))) INVALID("unknown module");
+        zoibpatch_description one;
+        if (auto rc = select_type(e, m, args[1], one, problem)) return rc;
+        auto *s = one.layout.type;
+        if (n > 2) {
+            if (!s) return ZOIB_ENOTSUP;
+            zoib_edit edit{};
+            for (int i = 2; i < n; ++i) {
+                if (!setting(one.type, s, &edit, args[i])) INVALID("invalid or duplicate option");
             }
+            if (auto rc = zoibpatch_preview_edit(s, m ? &m->node : nullptr, &edit, &one.layout)) return rc;
         }
-        auto *s = m ? zoibpatch_match_module(m, &one->type) : one ? one->reference : nullptr;
-        zoib_edit edit{};
-        if (n > 2 && !s) {
-            return ZOIB_ENOTSUP;
-        }
-        for (int i = 2; i < n; ++i) {
-            if (!setting(&one->type, s, &edit, args[i])) {
-                INVALID("invalid or duplicate option");
-            }
-        }
-        zoibpatch_layout layout;
-        if (s && (rc = zoibpatch_preview_edit(s, m ? &m->node : nullptr, &edit, &layout))) return rc;
         puts("begin types");
-        if (one) show_type(one->type.code, s, &one->type);
-        else for (const auto &t : std::span(inventory->items, inventory->count))
-            show_type(t.type.code, t.reference, &t.type);
-        if (one && (e->features & ZOIB_PATCH_COLOR)) {
+        show_type(one.type->code, s, one.type);
+        if (e->features & ZOIB_PATCH_COLOR) {
             unsigned color = m ? m->node.color : (unsigned)class_color(s);
             printf("color %u %s\n", color, color_name(color) ? color_name(color) : "unknown");
         }
-        if (s) {
-            print_layout(layout);
-        } else if (one) {
-            puts("layout unavailable");
-        }
+        if (s) print_layout(one.layout);
+        else puts("layout unavailable");
         puts("end");
         return ZOIB_OK;
     }
@@ -579,10 +580,9 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                     INVALID("expected 0..11200 or -100..+12dB");
                 }
             } else {
-                if (auto rc = zoibpatch_inventory_read(e->model, ZOIBPATCH_CACHED, &inventory)) return rc;
-                const auto *m = zoibpatch_owner(e->view, p->address.first);
-                const auto *entry = m ? zoibpatch_lookup(inventory, m->node.code) : nullptr;
-                if (!knob_value(m, entry ? &entry->type : nullptr, p, args[2], &value)) {
+                zoibpatch_jack jack;
+                if (auto rc = zoibpatch_resolve(e->model, p, &jack)) return rc;
+                if (!knob_value(jack, args[2], &value)) {
                     INVALID("expected 0..65535, 0..1cv, 0..100% or jack units");
                 }
             }
@@ -652,19 +652,12 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
             }
         }
         if (op == ZOIB_INSERT || op == ZOIB_CONFIGURE) {
-            zoib_result rc = zoibpatch_inventory_read(e->model, ZOIBPATCH_CACHED, &inventory);
-            if (rc != ZOIB_OK) return rc;
             int insert = op == ZOIB_INSERT, colored = 0;
-            auto *entry = zoibpatch_lookup(inventory, insert ? type_code(inventory, args[2]) : m->node.code);
-            if (!entry) {
-                if (!insert) {
-                    return ZOIB_EMODULE;
-                }
-                INVALID("unknown or ambiguous type");
-            }
-            auto *t = &entry->type;
+            zoibpatch_description one;
+            if (auto rc = select_type(e, m, args[2], one, problem)) return rc;
+            auto *t = one.type;
+            auto *s = one.layout.type;
             if (insert) edit.code = t->code;
-            auto *s = insert ? entry->reference : zoibpatch_match_module(m, t);
             for (int i = insert ? 3 : 2; i < n; ++i) {
                 if (!strncasecmp(args[i], "color=", 6)) {
                     uint32_t color;
@@ -687,12 +680,10 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                 if (!s) {
                     return ZOIB_ENOTSUP;
                 }
-                zoibpatch_layout layout;
-                if (auto failure = zoibpatch_preview_edit(s, nullptr, &edit, &layout)) return failure;
-                rc = place(e, &edit.first, layout.cells, 0);
-                if (rc != ZOIB_OK) {
-                    return rc;
+                if (edit.mask) {
+                    if (auto rc = zoibpatch_preview_edit(s, nullptr, &edit, &one.layout)) return rc;
                 }
+                if (auto rc = place(e, &edit.first, one.layout.cells, 0)) return rc;
             }
         }
     }

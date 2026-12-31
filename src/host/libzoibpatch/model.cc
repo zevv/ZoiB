@@ -1,5 +1,5 @@
 /* One published view. The SDK owns the downloads only during the visits. */
-#include "zoibpatch.h"
+#include "catalog.hh"
 #include "../records.hh"
 #include <algorithm>
 #include <new>
@@ -143,7 +143,7 @@ zoib_result zoibpatch_inventory_read(zoibpatch_model *m, zoibpatch_fetch fetch, 
         m->inventory = {};
         m->available = {};
         auto visit = [](void *ctx, const zoib_type *type) {
-            zoibpatch_available entry{*type, zoibpatch_match(type)};
+            zoibpatch_available entry{*type, zoibpatch::match(*type)};
             return static_cast<zoibpatch_model *>(ctx)->available.append({&entry, 1});
         };
         if (auto rc = zoib_patch_types(m->patch, visit, m)) return rc;
@@ -189,6 +189,48 @@ const zoib_parameter *zoibpatch_parameter(const zoibpatch_view *v, const zoib_ad
         return zoib::order(p.address, key) < 0;
     });
     return it != params.end() && !zoib::order(it->address, *a) ? &*it : nullptr;
+}
+
+static bool match_module(const zoibpatch_module &module, const zoibpatch_layout &layout)
+{
+    if (module.jack_count != layout.jack_count) return false;
+    for (unsigned i = 0; i < layout.jack_count; ++i) {
+        auto &j = module.jacks[i];
+        auto &p = layout.jacks[i];
+        if (j.port.jack != p.index || j.input != p.input || j.audio != p.audio || strcmp(j.name.text, p.name))
+            return false;
+    }
+    return true;
+}
+
+zoib_result zoibpatch_describe(zoibpatch_model *m, const zoibpatch_module *module, zoibpatch_description *out)
+{
+    if (!m || !module || !out) return ZOIB_EINVAL;
+    if (m->reset) return ZOIB_EREVISION;
+    if (zoibpatch_find(&m->view, module->node.id) != module) return ZOIB_EINVAL;
+    const zoibpatch_inventory *inventory;
+    if (auto rc = zoibpatch_inventory_read(m, ZOIBPATCH_CACHED, &inventory)) return rc;
+    auto *entry = zoibpatch_lookup(inventory, module->node.code);
+    *out = {.type = entry ? &entry->type : nullptr};
+    if (!entry || !entry->reference) return ZOIB_OK;
+    auto rc = zoibpatch_preview(entry->reference, module->node.options, &out->layout);
+    if (rc == ZOIB_EOPTIONS) return ZOIB_OK;
+    if (rc) return rc;
+    if (!match_module(*module, out->layout)) out->layout = {};
+    return ZOIB_OK;
+}
+
+zoib_result zoibpatch_resolve(zoibpatch_model *m, const zoib_parameter *param, zoibpatch_jack *out)
+{
+    if (!m || !param || !out || param->address.cable) return ZOIB_EINVAL;
+    if (m->reset) return ZOIB_EREVISION;
+    if (zoibpatch_parameter(&m->view, &param->address) != param) return ZOIB_EINVAL;
+    zoibpatch_description description{};
+    if (auto *module = zoibpatch_owner(&m->view, param->address.first)) {
+        if (auto rc = zoibpatch_describe(m, module, &description)) return rc;
+    }
+    *out = zoibpatch::knob(description.layout, *param);
+    return ZOIB_OK;
 }
 
 zoib_result zoibpatch_poll(zoibpatch_model *m, zoibpatch_refresh refresh,
