@@ -14,12 +14,12 @@ WIN_FLAGS := -O2 -Wall -Wextra -Werror -Ishared -Ihost/libzoib/include -Ihost/li
              $(CLI_INCLUDES) -Ihost/zoib/windows
 WIN_LINK := -static -s -Wl,--no-insert-timestamp -lwinmm
 
-$(eval $(call host-group,windows,$(WIN_SRC) $(SDK_SRC),$(WIN_FLAGS),$(WIN_LINK)))
+$(eval $(call host-group,windows,$(WIN_SRC) $(PATCH_SRC) $(SDK_SRC),$(WIN_FLAGS) $(PATCH_INCLUDES),$(WIN_LINK)))
 $(WIN_BUILD)/config $(windows_objs): private override HOSTCC := $(WIN_CC)
 $(WIN_BUILD)/config $(windows_objs): private override HOSTCXX := $(WIN_CROSS)g++
 $(WIN_BUILD)/config: private override HOSTLDFLAGS :=
 $(windows_objs): host/windows.mk
-$(WIN_BUILD)/host/zoib/catalog.o: $(NATIVE)/native.inc
+$(WIN_BUILD)/host/libzoibpatch/catalog.o: $(NATIVE)/native.inc
 -include $(windows_objs:.o=.d)
 
 $(WIN_CLI): $(windows_objs) $(WIN_ZLIB)

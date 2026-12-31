@@ -84,7 +84,7 @@ static int position(const char *s, struct zoib_port *pos, int destination)
     return 1;
 }
 
-static const struct zoib_node *module(const struct topology *g, const char *s, struct zoib_port *pos)
+static const zoibpatch_module *module(const editor *g, const char *s, zoib_port *pos)
 {
     uint32_t id = 0;
     if (*s == '@') {
@@ -95,11 +95,12 @@ static const struct zoib_node *module(const struct topology *g, const char *s, s
         return nullptr;
     }
     const auto *m = id ? g->find(id) : g->owner(*pos);
-    if (m) *pos = {m->page, m->key, 0};
+    if (!m) return nullptr;
+    *pos = {m->node.page, m->node.key, 0};
     return m;
 }
 
-static int port(const struct topology *g, char *s, struct zoib_port *result)
+static int port(const editor *g, char *s, zoib_port *result)
 {
     char *sep = *s == '@' ? strpbrk(s, ":.") : strrchr(s, ':');
     if (!sep) {
@@ -108,13 +109,13 @@ static int port(const struct topology *g, char *s, struct zoib_port *result)
     int label = *sep == '.';
     *sep++ = 0;
     uint32_t jack = 0;
-    if (!module(g, s, result) || (!label && !patch_number(sep, 127, &jack))) {
+    auto *m = module(g, s, result);
+    if (!m || (!label && !patch_number(sep, 127, &jack))) {
         return 0;
     }
     unsigned matches = 0;
-    for (const auto &j : g->jacks.view()) {
-        if (j.port.page == result->page && j.port.key == result->key &&
-            (label ? named(j.name.text, sep) : j.port.jack == jack)) {
+    for (auto &j : std::span(m->jacks, m->jack_count)) {
+        if (label ? named(j.name.text, sep) : j.port.jack == jack) {
             *result = j.port;
             ++matches;
         }
@@ -122,9 +123,10 @@ static int port(const struct topology *g, char *s, struct zoib_port *result)
     return matches == 1;
 }
 
-static const zoib_jack *jack_at(const topology *g, zoib_port p)
+static const zoib_jack *jack_at(const editor *e, zoib_port p)
 {
-    for (const auto &j : g->jacks.view()) if (!memcmp(&j.port, &p, sizeof p)) return &j;
+    auto *m = e->owner(p);
+    if (m) for (auto &j : std::span(m->jacks, m->jack_count)) if (j.port.jack == p.jack) return &j;
     return nullptr;
 }
 
@@ -135,14 +137,14 @@ static const struct zoib_parameter *parameter(const struct editor *e, char *s)
     if (slash) {
         *slash++ = 0;
         a.cable = 1;
-        if (!port(&e->graph, slash, &a.second)) {
+        if (!port(e, slash, &a.second)) {
             return nullptr;
         }
     }
-    if (!port(&e->graph, s, &a.first)) {
+    if (!port(e, s, &a.first)) {
         return nullptr;
     }
-    for (const auto &p : e->params.view()) if (!zoib::order(p.address, a)) return &p;
+    for (const auto &p : e->params()) if (!zoib::order(p.address, a)) return &p;
     return nullptr;
 }
 
@@ -177,21 +179,20 @@ static uint16_t type_code(const struct editor *e, const char *name)
     }
     uint16_t found = TYPE_CODE_LIMIT;
     auto types = e ? e->types->view() : std::span<const zoib_type>{};
-    size_t count = e ? types.size() : TYPE_CODE_LIMIT;
+    size_t count = types.size();
+    const auto *builtins = e ? nullptr : zoibpatch_catalogue(&count);
     for (size_t i = 0; i < count; ++i) {
-        const struct module_spec *s = e ? nullptr : known_spec(i);
-        const char *label = e ? types[i].name.text : s ? s->name : nullptr;
-        if (label && named(label, name)) {
+        if (named(e ? types[i].name.text : builtins[i].name, name)) {
             if (found != TYPE_CODE_LIMIT) {
                 return TYPE_CODE_LIMIT;
             }
-            found = e ? types[i].code : i;
+            found = e ? types[i].code : builtins[i].code;
         }
     }
     return found;
 }
 
-static const char *choice(const struct zoib_type *t, const struct module_spec *s, unsigned i, unsigned j)
+static const char *choice(const zoib_type *t, const zoibpatch_type *s, unsigned i, unsigned j)
 {
     if (s) {
         return s->options[i].labels[j];
@@ -200,9 +201,8 @@ static const char *choice(const struct zoib_type *t, const struct module_spec *s
     return o->named ? o->choices[j].text : nullptr;
 }
 
-/* Use a known layout offline or after module_spec() matched the live type.
- * Otherwise keep the pedal's own labels and numeric ranges. */
-static void show_type(unsigned code, const struct module_spec *s, const struct zoib_type *t)
+/* Fall back to the pedal's labels and numeric ranges for unknown types. */
+static void show_type(unsigned code, const zoibpatch_type *s, const zoib_type *t)
 {
     printf("type %u ", code);
     print_label(s ? s->name : t->name.text);
@@ -246,7 +246,7 @@ static int palette(const struct zoib_type *t, const char *name, int insert, uint
     return 0;
 }
 
-static int setting(const struct zoib_type *t, const struct module_spec *s, struct zoib_edit *edit, char *arg)
+static int setting(const zoib_type *t, const zoibpatch_type *s, zoib_edit *edit, char *arg)
 {
     char *eq = strchr(arg, '=');
     if (!eq || eq == arg || !eq[1]) {
@@ -297,7 +297,8 @@ zoib_result patch_guide(const struct editor *e, int n, char **args, const char *
     const struct patch_verb *verb = n ? patch_verb(args[0]) : nullptr;
     int commands = n && !strcmp(args[0], "commands");
     int list = n && !strcmp(args[0], "modules");
-    const struct module_spec *s = nullptr;
+    const zoibpatch_type *s = nullptr;
+    zoibpatch_layout layout;
     zoib_edit edit{};
     if (text || verb || commands || list) {
         if (n != 1) {
@@ -314,6 +315,7 @@ zoib_result patch_guide(const struct editor *e, int n, char **args, const char *
                 INVALID("invalid or duplicate option");
             }
         }
+        if (auto rc = preview(s, &edit, &layout)) return rc;
     }
     if (e) {
         puts("begin help");
@@ -334,17 +336,16 @@ zoib_result patch_guide(const struct editor *e, int n, char **args, const char *
         }
         if (list) {
             puts("zoib help patch TYPE [OPTION=VALUE ...] or help TYPE in session. ZoiB types start at 256.");
-            for (unsigned i = 0; i < TYPE_CODE_LIMIT; ++i) {
-                const struct module_spec *item = known_spec(i);
-                if (item) {
-                    printf("type %u ", i);
-                    print_label(item->name);
-                    putchar('\n');
-                }
+            size_t count;
+            auto *items = zoibpatch_catalogue(&count);
+            for (auto &item : std::span(items, count)) {
+                printf("type %u ", item.code);
+                print_label(item.name);
+                putchar('\n');
             }
         } else {
             show_type(edit.code, s, nullptr);
-            preview(s, &edit, 1);
+            print_layout(layout);
             if (s->help) {
                 puts(s->help);
             }
@@ -362,60 +363,11 @@ zoib_result patch_guide(const struct editor *e, int n, char **args, const char *
     return ZOIB_OK;
 }
 
-static unsigned width(const struct topology *g, const struct zoib_node *m)
+static zoib_result place(const editor *e, zoib_port *pos, unsigned need, uint32_t omit)
 {
-    unsigned n = 0;
-    for (const auto &jack : g->jacks.view()) {
-        auto p = jack.port;
-        if (p.page == m->page && p.key == m->key) {
-            ++n;
-        }
-    }
-    return n ? n : 1;
-}
-
-/* Match PATCHMID's packed row-major cells, not the sparse file jack indices.
- * Report imported overlaps rather than silently showing one occupant. */
-static zoib_result layout(const struct topology *g, unsigned page, const struct zoib_node *skip, uint32_t cells[40])
-{
-    for (const auto &node : g->nodes.view()) {
-        const auto *m = &node;
-        if (m == skip || m->page != page) {
-            continue;
-        }
-        unsigned end = m->key + width(g, m);
-        if (end > 40) {
-            return ZOIB_EPLACEMENT;
-        }
-        for (unsigned k = m->key; k < end; ++k) {
-            if (cells[k]) {
-                return ZOIB_EPLACEMENT;
-            }
-            cells[k] = m->id;
-        }
-    }
-    return ZOIB_OK;
-}
-
-static zoib_result place(const struct topology *g, struct zoib_port *pos, unsigned need, const struct zoib_node *skip)
-{
-    uint32_t cells[40]{};
-    zoib_result rc = layout(g, pos->page, skip, cells);
-    if (rc != ZOIB_OK) {
-        return rc;
-    }
-    if (!need) {
-        return ZOIB_EPLACEMENT;
-    }
-    unsigned free = 0;
-    for (unsigned k = 0; k < 40; ++k) {
-        free = cells[k] ? 0 : free + 1;
-        if (free == need) {
-            pos->key = k + 1 - need;
-            return ZOIB_OK;
-        }
-    }
-    return ZOIB_EPLACEMENT;
+    zoibpatch_grid grid;
+    if (auto rc = zoibpatch_grid_read(e->view, pos->page, omit, &grid)) return rc;
+    return zoibpatch_place(&grid, need, &pos->key);
 }
 
 static void node_row(const struct zoib_node *m)
@@ -425,9 +377,9 @@ static void node_row(const struct zoib_node *m)
     putchar('\n');
 }
 
-static void grid(const struct topology *g, unsigned page, const uint32_t cells[40])
+static void grid(const editor *e, unsigned page, const uint32_t cells[40])
 {
-    printf("begin grid %u %u\n", page, g->revision);
+    printf("begin grid %u %u\n", page, e->view->observed.revision);
     for (unsigned k = 0; k < 40; ++k) {
         if (!(k % 8)) {
             printf("%2u:", k);
@@ -443,7 +395,7 @@ static void grid(const struct topology *g, unsigned page, const uint32_t cells[4
             putchar('\n');
         }
     }
-    for (const auto &m : g->nodes.view()) if (m.page == page) node_row(&m);
+    for (auto &m : e->modules()) if (m.node.page == page) node_row(&m.node);
     puts("end");
 }
 
@@ -452,18 +404,17 @@ static void grid(const struct topology *g, unsigned page, const uint32_t cells[4
  * not the graph download (gain changes do not advance the revision). */
 static zoib_result flow(const struct editor *e)
 {
-    const struct topology *g = &e->graph;
-    printf("begin flow %u\n", g->revision);
-    for (const auto &m : g->nodes.view()) node_row(&m);
+    printf("begin flow %u\n", e->view->observed.revision);
+    for (auto &m : e->modules()) node_row(&m.node);
     const struct zoib_jack *last = nullptr;
-    for (const auto &param : e->params.view()) {
+    for (const auto &param : e->params()) {
         const auto *p = &param;
         if (!p->address.cable) {
             continue;
         }
         struct zoib_port a = p->address.first, b = p->address.second;
-        const struct zoib_node *src = g->owner(a), *dst = g->owner(b);
-        const struct zoib_jack *j = jack_at(g, a);
+        auto *src = e->owner(a), *dst = e->owner(b);
+        const struct zoib_jack *j = jack_at(e, a);
         if (!src || !dst || !j) {
             return ferror(stdout) ? ZOIB_EIO : ZOIB_EBADMSG;
         }
@@ -471,10 +422,10 @@ static zoib_result flow(const struct editor *e)
             if (last) {
                 putchar('\n');
             }
-            printf("%s @%u:%u ->", j->audio ? "audio" : "cv", src->id, a.jack);
+            printf("%s @%u:%u ->", j->audio ? "audio" : "cv", src->node.id, a.jack);
             last = j;
         }
-        printf(" @%u:%u", dst->id, b.jack);
+        printf(" @%u:%u", dst->node.id, b.jack);
         if (p->value != 10000) {
             printf("(%+.2fdB)", ((int)p->value - 10000) / 100.0);
         }
@@ -491,10 +442,10 @@ static zoib_result sample_cv(struct editor *e, int n, char **args, const char **
     struct zoib_port pos;
     uint32_t count = 1;
     if ((n != 2 && n != 3) || (n == 3 && (!patch_number(args[2], 16, &count) || !count)) ||
-        !port(&e->graph, args[1], &pos)) {
+        !port(e, args[1], &pos)) {
         INVALID("cv PORT [1..16]");
     }
-    const struct zoib_jack *j = jack_at(&e->graph, pos);
+    const struct zoib_jack *j = jack_at(e, pos);
     if (!j || j->audio) {
         INVALID("expected a CV input or output");
     }
@@ -504,7 +455,7 @@ static zoib_result sample_cv(struct editor *e, int n, char **args, const char **
     struct zoib_cv sample;
     int32_t low = INT32_MAX, high = INT32_MIN;
     for (uint32_t i = 0; i < count; ++i) {
-        zoib_result rc = zoib_patch_cv(e->patch, &pos, e->graph.revision, &sample);
+        zoib_result rc = zoib_patch_cv(e->patch, &pos, e->view->observed.revision, &sample);
         if (rc != ZOIB_OK) {
             return rc;
         }
@@ -564,18 +515,19 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
         return sample_cv(e, n, args, problem);
     }
     if (!strcmp(cmd, "grid")) {
-        uint32_t page = e->observed.page, cells[40]{};
+        uint32_t page = e->view->observed.page;
+        zoibpatch_grid page_grid;
         if (n > 2 || (n == 2 && !patch_number(args[1], 63, &page))) {
             INVALID("grid PAGE (0..63)");
         }
         if (page > 63) {
             return ZOIB_EINVAL;
         }
-        zoib_result rc = layout(&e->graph, page, nullptr, cells);
+        zoib_result rc = zoibpatch_grid_read(e->view, page, 0, &page_grid);
         if (rc != ZOIB_OK) {
             return rc;
         }
-        grid(&e->graph, page, cells);
+        grid(e, page, page_grid.cells);
         return ZOIB_OK;
     }
     if (n == 1 && !strcmp(cmd, "show")) {
@@ -588,13 +540,13 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
             return rc;
         }
         struct zoib_port pos;
-        const struct zoib_node *m = nullptr;
-        if (n > 1 && args[1][0] == '@' && !(m = module(&e->graph, args[1], &pos))) {
+        const zoibpatch_module *m = nullptr;
+        if (n > 1 && args[1][0] == '@' && !(m = module(e, args[1], &pos))) {
             INVALID("unknown module");
         }
         const struct zoib_type *one = nullptr;
         if (n > 1) {
-            one = type_by_code(e, m ? m->code : type_code(e, args[1]));
+            one = type_by_code(e, m ? m->node.code : type_code(e, args[1]));
             if (!one) {
                 if (m) {
                     return ZOIB_EMODULE;
@@ -602,7 +554,7 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                 INVALID("unknown or ambiguous type");
             }
         }
-        const struct module_spec *s = one ? module_spec(one) : nullptr;
+        auto *s = one ? zoibpatch_match(one) : nullptr;
         zoib_edit edit{};
         if (one) edit.code = one->code;
         if (n > 2 && !s) {
@@ -618,23 +570,25 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                 if (edit.mask & (1u << i)) {
                     continue;
                 }
-                if (m->options[i] >= s->options[i].count) {
+                if (m->node.options[i] >= s->options[i].count) {
                     return ZOIB_EOPTIONS;
                 }
-                edit.options[i] = m->options[i];
+                edit.options[i] = m->node.options[i];
                 edit.mask |= 1u << i;
             }
         }
+        zoibpatch_layout layout;
+        if (s && (rc = preview(s, &edit, &layout))) return rc;
         puts("begin types");
         for (const auto &t : e->types->view()) {
-            if (!one || one == &t) show_type(t.code, one ? s : module_spec(&t), &t);
+            if (!one || one == &t) show_type(t.code, one ? s : zoibpatch_match(&t), &t);
         }
         if (one && (e->features & ZOIB_PATCH_COLOR)) {
-            unsigned color = m ? m->color : (unsigned)class_color(one);
+            unsigned color = m ? m->node.color : (unsigned)class_color(one);
             printf("color %u %s\n", color, color_name(color) ? color_name(color) : "unknown");
         }
         if (s) {
-            preview(s, &edit, 1);
+            print_layout(layout);
         } else if (one) {
             puts("layout unavailable");
         }
@@ -668,14 +622,14 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                 if (rc != ZOIB_OK) {
                     return rc;
                 }
-                const auto *m = e->graph.owner(p->address.first);
-                const auto *type = m ? type_by_code(e, m->code) : nullptr;
+                const auto *m = e->owner(p->address.first);
+                const auto *type = m ? type_by_code(e, m->node.code) : nullptr;
                 if (!knob_value(m, type, p, args[2], &value)) {
                     INVALID("expected 0..65535, 0..1cv, 0..100% or jack units");
                 }
             }
         }
-        return zoib_patch_set_at(e->patch, &p->address, value, old, e->graph.revision);
+        return zoib_patch_set_at(e->patch, &p->address, value, old, e->view->observed.revision);
     }
 
     static const char *const names[] = { "insert", "delete", "move", "configure", "connect", "disconnect" };
@@ -686,7 +640,7 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
     if (op > ZOIB_DISCONNECT) {
         INVALID("unknown command");
     }
-    struct zoib_edit edit = { .revision = e->graph.revision, .operation = op };
+    struct zoib_edit edit = { .revision = e->view->observed.revision, .operation = op };
     if (n >= 3 && !strcmp(args[n - 2], "--if-revision")) {
         uint32_t revision;
         if (!patch_number(args[n - 1], UINT32_MAX, &revision) || !revision) {
@@ -699,7 +653,7 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
     }
     if (op == ZOIB_CONNECT || op == ZOIB_DISCONNECT) {
         if ((n != 3 && !(op == ZOIB_CONNECT && n == 4)) ||
-            !port(&e->graph, args[1], &edit.first) || !port(&e->graph, args[2], &edit.second)) {
+            !port(e, args[1], &edit.first) || !port(e, args[2], &edit.second)) {
             INVALID("connect SOURCE TARGET [GAIN] | disconnect SOURCE TARGET");
         }
         if (n == 4) {
@@ -717,13 +671,13 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
         if (op == ZOIB_DELETE ? n != 2 : op == ZOIB_MOVE ? n != 3 : n < 3) {
             INVALID("wrong argument count");
         }
-        const struct zoib_node *m = nullptr;
+        const zoibpatch_module *m = nullptr;
         if (op == ZOIB_INSERT) {
             if (!position(args[1], &edit.first, 1)) {
                 INVALID("invalid destination page:key");
             }
         } else {
-            m = module(&e->graph, args[1], &edit.first);
+            m = module(e, args[1], &edit.first);
             if (!m) {
                 INVALID("unknown module");
             }
@@ -733,7 +687,7 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                 INVALID("invalid destination page:key");
             }
             if (edit.second.key == 40) {
-                zoib_result rc = place(&e->graph, &edit.second, width(&e->graph, m), m);
+                zoib_result rc = place(e, &edit.second, m->jack_count ? m->jack_count : 1, m->node.id);
                 if (rc != ZOIB_OK) {
                     return rc;
                 }
@@ -745,7 +699,7 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                 return rc;
             }
             int insert = op == ZOIB_INSERT, colored = 0;
-            const struct zoib_type *t = type_by_code(e, insert ? type_code(e, args[2]) : m->code);
+            const struct zoib_type *t = type_by_code(e, insert ? type_code(e, args[2]) : m->node.code);
             if (!t) {
                 if (!insert) {
                     return ZOIB_EMODULE;
@@ -755,7 +709,7 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
             if (insert) {
                 edit.code = t->code;
             }
-            const struct module_spec *s = module_spec(t);
+            auto *s = zoibpatch_match(t);
             for (int i = insert ? 3 : 2; i < n; ++i) {
                 if (!strncasecmp(args[i], "color=", 6)) {
                     uint32_t color;
@@ -778,7 +732,9 @@ zoib_result patch_command(struct editor *e, int n, char **args, const char **pro
                 if (!s) {
                     return ZOIB_ENOTSUP;
                 }
-                rc = place(&e->graph, &edit.first, preview(s, &edit, 0), nullptr);
+                zoibpatch_layout layout;
+                if (auto failure = preview(s, &edit, &layout)) return failure;
+                rc = place(e, &edit.first, layout.cells, 0);
                 if (rc != ZOIB_OK) {
                     return rc;
                 }

@@ -1,0 +1,210 @@
+/* One published view. The SDK owns the downloads only during the visits. */
+#include "zoibpatch.h"
+#include "../records.hh"
+#include <new>
+
+using zoib::records;
+
+namespace {
+struct topology {
+    records<zoibpatch_module> modules;
+    zoib::storage<zoib_jack> jacks;
+    uint32_t revision = 0;
+};
+
+zoib_result copy_graph(void *ctx, const zoib_graph *g)
+{
+    auto &dst = *static_cast<topology *>(ctx);
+    if ((g->node_count && !g->nodes) || (g->jack_count && !g->jacks)) return ZOIB_EBADMSG;
+    dst.revision = g->revision;
+    // The SDK identifies the owner by page and key, not by array order.
+    if (g->jack_count) {
+        dst.jacks = zoib::allocate<zoib_jack>(g->jack_count);
+        if (!dst.jacks) return ZOIB_ENOMEM;
+    }
+    size_t i = 0;
+    for (const auto &node : std::span(g->nodes, g->node_count)) {
+        size_t first = i;
+        for (auto &j : std::span(g->jacks, g->jack_count)) {
+            if (j.port.page != node.page || j.port.key != node.key) continue;
+            if (i == g->jack_count) return ZOIB_EBADMSG;
+            dst.jacks[i++] = j;
+        }
+        zoibpatch_module m{node, i - first, i == first ? nullptr : &dst.jacks[first]};
+        if (auto rc = dst.modules.append({&m, 1})) return rc;
+    }
+    return i == g->jack_count ? ZOIB_OK : ZOIB_EBADMSG;
+}
+
+zoib_result collect(void *ctx, const zoib_parameter *p)
+{
+    return static_cast<records<zoib_parameter> *>(ctx)->append({p, 1});
+}
+
+bool same(const zoibpatch_module &a, const zoibpatch_module &b)
+{
+    auto &x = a.node, &y = b.node;
+    if (x.page != y.page || x.key != y.key || x.code != y.code || x.color != y.color ||
+        strcmp(x.name.text, y.name.text) || memcmp(x.options, y.options, sizeof x.options) ||
+        a.jack_count != b.jack_count) return false;
+    for (size_t i = 0; i < a.jack_count; ++i) {
+        auto &j = a.jacks[i], &k = b.jacks[i];
+        if (j.port.jack != k.port.jack || j.input != k.input || j.audio != k.audio ||
+            strcmp(j.name.text, k.name.text)) return false;
+    }
+    return true;
+}
+
+bool same(const zoib_parameter &a, const zoib_parameter &b)
+{
+    // Display text may follow modulation with no change in knob position.
+    return a.value == b.value && !strcmp(a.module.text, b.module.text) && !strcmp(a.jack.text, b.jack.text) &&
+           !strcmp(a.target_module.text, b.target_module.text) && !strcmp(a.target_jack.text, b.target_jack.text);
+}
+
+const zoibpatch_module *find(const topology &t, uint32_t id)
+{
+    for (auto &m : t.modules.view()) if (m.node.id == id) return &m;
+    return nullptr;
+}
+
+struct delta {
+    records<uint32_t> ids;
+    records<const zoibpatch_module *> modules;
+    records<zoibpatch_change> params;
+
+    zoib_result compare(const topology &old, const topology &now)
+    {
+        for (auto &m : old.modules.view()) {
+            if (find(now, m.node.id)) continue;
+            if (auto rc = ids.append({&m.node.id, 1})) return rc;
+        }
+        for (auto &m : now.modules.view()) {
+            auto *prev = find(old, m.node.id);
+            if (prev && same(*prev, m)) continue;
+            auto *p = &m;
+            if (auto rc = modules.append({&p, 1})) return rc;
+        }
+        return ZOIB_OK;
+    }
+
+    zoib_result compare(std::span<const zoib_parameter> old, std::span<const zoib_parameter> now)
+    {
+        size_t i = 0, j = 0;
+        while (i < old.size() || j < now.size()) {
+            int cmp = i == old.size() ? 1 : j == now.size() ? -1 : zoib::order(old[i].address, now[j].address);
+            if (cmp || !same(old[i], now[j])) {
+                zoibpatch_change change = cmp < 0 ? zoibpatch_change{old[i].address, nullptr}
+                                                  : zoibpatch_change{now[j].address, &now[j]};
+                if (auto rc = params.append({&change, 1})) return rc;
+            }
+            if (cmp <= 0) ++i;
+            if (cmp >= 0) ++j;
+        }
+        return ZOIB_OK;
+    }
+};
+} // namespace
+
+struct zoibpatch_model {
+    zoib_patch *patch;
+    topology graph;
+    records<zoib_parameter> values;
+    delta changes;
+    zoibpatch_view view{};
+    bool reset = true, resample = false;
+};
+
+zoib_result zoibpatch_create(zoib_patch *patch, zoibpatch_model **out)
+{
+    if (!patch || !out) return ZOIB_EINVAL;
+    void *p = malloc(sizeof(zoibpatch_model));
+    if (!p) return ZOIB_ENOMEM;
+    *out = new (p) zoibpatch_model{.patch = patch};
+    return ZOIB_OK;
+}
+
+void zoibpatch_destroy(zoibpatch_model *m)
+{
+    if (m) m->~zoibpatch_model();
+    free(m);
+}
+
+zoib_result zoibpatch_poll(zoibpatch_model *m, zoibpatch_refresh refresh,
+                           const zoibpatch_view **view, zoibpatch_changes *changes)
+{
+    if (!m || !view || (refresh != ZOIBPATCH_POLL && refresh != ZOIBPATCH_REFRESH_VALUES)) return ZOIB_EINVAL;
+    const bool reset = std::exchange(m->reset, true); // any failed read breaks the delta chain
+    const auto &last = m->view.observed;
+    zoib_observation o{}, check{};
+    if (auto rc = zoib_patch_observe(m->patch, &o)) return rc;
+    bool graph = reset || o.revision != last.revision;
+    bool params = graph || refresh == ZOIBPATCH_REFRESH_VALUES || m->resample || o.values != last.values;
+    topology next;
+    records<zoib_parameter> values;
+    if (graph) {
+        if (auto rc = zoib_patch_graph(m->patch, copy_graph, &next)) return rc;
+    }
+    if (params) {
+        if (auto rc = zoib_patch_params(m->patch, collect, &values)) return rc;
+        if (auto rc = zoib_patch_observe(m->patch, &check)) return rc;
+        if (o.revision != check.revision || (graph && o.revision != next.revision)) return ZOIB_EREVISION;
+        if (check.dsp_tenths > o.dsp_tenths) {
+            o.dsp_tenths = check.dsp_tenths;
+            o.dsp_source = check.dsp_source;
+        }
+    }
+    m->changes = {};
+    if (changes) {
+        auto &d = m->changes;
+        if (!reset && graph) {
+            if (auto rc = d.compare(m->graph, next)) return rc;
+        }
+        if (!reset && params) {
+            if (auto rc = d.compare(m->values.view(), values.view())) return rc;
+        }
+        bool focus = o.slot != last.slot || o.page != last.page || o.selected != last.selected ||
+                     memcmp(&o.focus, &last.focus, sizeof o.focus);
+        *changes = {reset, focus, d.ids.view().size(), d.modules.view().size(), d.params.view().size(),
+                    d.ids.view().data(), d.modules.view().data(), d.params.view().data()};
+    }
+    if (graph) m->graph = std::move(next);
+    if (params) m->values = std::move(values);
+    m->resample = params && o.values != check.values;
+    auto modules = m->graph.modules.view();
+    m->view = {o, modules.size(), m->values.view().size(), modules.data(), m->values.view().data()};
+    m->reset = false;
+    *view = &m->view;
+    return ZOIB_OK;
+}
+
+zoib_result zoibpatch_grid_read(const zoibpatch_view *view, unsigned page, uint32_t omit, zoibpatch_grid *out)
+{
+    if (!view || !out || page >= 64 || (view->module_count && !view->modules)) return ZOIB_EINVAL;
+    *out = {};
+    for (auto &m : std::span(view->modules, view->module_count)) {
+        if (m.node.page != page || m.node.id == omit) continue;
+        size_t width = m.jack_count ? m.jack_count : 1;
+        if (m.node.key >= 40 || width > 40u - m.node.key) return ZOIB_EPLACEMENT;
+        for (size_t i = 0; i < width; ++i) {
+            auto &cell = out->cells[m.node.key + i];
+            if (cell) return ZOIB_EPLACEMENT;
+            cell = m.node.id;
+        }
+    }
+    return ZOIB_OK;
+}
+
+zoib_result zoibpatch_place(const zoibpatch_grid *grid, unsigned cells, uint8_t *key)
+{
+    if (!grid || !key || !cells) return ZOIB_EINVAL;
+    unsigned run = 0;
+    for (unsigned i = 0; i < 40; ++i) {
+        run = grid->cells[i] ? 0 : run + 1;
+        if (run == cells) {
+            *key = i + 1 - cells;
+            return ZOIB_OK;
+        }
+    }
+    return ZOIB_EPLACEMENT;
+}

@@ -1,9 +1,11 @@
 # Linux SDK and CLI share control objects. Both use the system zlib.
-.PHONY: linux libzoib zoib native
+.PHONY: linux libzoib libzoibpatch zoib native
 # Fixed paths: clean removes these outputs.
 override CLI := ../out/zoib
 override SDK := ../out/sdk
-override SDK_FILES := $(SDK)/lib/libzoib.so $(SDK)/include/zoib.h $(SDK)/include/zoib_result.h
+override BASE_FILES := $(SDK)/lib/libzoib.so $(SDK)/include/zoib.h $(SDK)/include/zoib_result.h
+override PATCH_FILES := $(SDK)/lib/libzoibpatch.so $(SDK)/include/zoibpatch.h
+override SDK_FILES := $(BASE_FILES) $(PATCH_FILES)
 HOSTCC ?= cc
 HOSTCXX ?= c++
 HOSTCFLAGS ?= -O2 -Wall -Wextra -Werror
@@ -15,7 +17,9 @@ DSP_FLAGS := $(HOST_FLAGS) -DZOIB_HOST -Ifirmware/include -Ifirmware/native
 include host/libzoib/Makefile
 SDK_DIST := host/libzoib/Makefile shared/Makefile $(SDK_MAP) $(SDK_SRC) $(SDK_HEADERS)
 include host/zoib/Makefile
-CLI_INCLUDES := -Ihost/zoib -I$(FW_DIR) -DZOIB_FW_VERSION=0x$(FW_VERSION) -I$(NATIVE)
+PATCH_SRC := host/libzoibpatch/catalog.cc host/libzoibpatch/model.cc
+PATCH_INCLUDES := -Ihost/libzoibpatch/include -I$(FW_DIR) -DZOIB_FW_VERSION=0x$(FW_VERSION) -I$(NATIVE)
+CLI_INCLUDES := -Ihost/zoib -Ihost/libzoibpatch/include
 include firmware/native/Makefile
 NATIVE_CORE := $(addprefix firmware/native/,$(sources)) $(PROXY_SRC)
 DSP_SRC := $(NATIVE_CORE) $(NATIVE_SRCS)
@@ -45,10 +49,11 @@ $$($(1)_objs): .obj/host/$(1)/config Makefile host/Makefile
 # end host group
 endef
 $(eval $(call host-group,sdk,$(SDK_SRC),$(SDK_FLAGS) -Ihost/libzoib -fvisibility=hidden -ffunction-sections -fPIC))
+$(eval $(call host-group,patchsdk,$(PATCH_SRC),$(SDK_FLAGS) $(PATCH_INCLUDES) -fvisibility=hidden -fPIC))
 $(eval $(call host-group,native,$(DSP_SRC),$(DSP_FLAGS) -Ifirmware/lib -fPIC -fvisibility=hidden))
 $(eval $(call host-group,cli,$(CLI_SRC),$(SDK_FLAGS) $(CLI_INCLUDES) -Ihost/zoib/linux -DZOIB_JACK $$(JACK_CFLAGS),$(CLI_LIBS)))
 $(eval $(call host-group,live,$(LIVE_SRC),$(DSP_FLAGS) -Ihost/zoib/linux $$(JACK_CFLAGS)))
--include $(sdk_objs:.o=.d) $(native_objs:.o=.d) $(cli_objs:.o=.d) $(live_objs:.o=.d)
+-include $(patchsdk_objs:.o=.d) $(sdk_objs:.o=.d) $(native_objs:.o=.d) $(cli_objs:.o=.d) $(live_objs:.o=.d)
 include host/windows.mk
 include host/test.mk
 
@@ -56,9 +61,14 @@ $(SDK)/lib/libzoib.so: $(sdk_objs) $(SDK_MAP)
 	mkdir -p $(@D)
 	$(call step,HOSTLD) $(HOSTCC) $(SDK_LINK) $(sdk_objs) $(HOSTLDFLAGS) -lz -lm -o $@
 
+$(SDK)/lib/libzoibpatch.so: $(patchsdk_objs) $(SDK)/lib/libzoib.so
+	mkdir -p $(@D)
+	$(call step,HOSTLD) $(HOSTCC) -shared -Wl,-z,defs $(patchsdk_objs) $(HOSTLDFLAGS) -L$(SDK)/lib -lzoib -lm -Wl,-rpath,'$$ORIGIN' -o $@
+
+$(SDK)/include/zoibpatch.h: host/libzoibpatch/include/zoibpatch.h
 $(SDK)/include/zoib.h: host/libzoib/include/zoib.h
 $(SDK)/include/zoib_result.h: shared/zoib_result.h
-$(SDK)/include/zoib.h $(SDK)/include/zoib_result.h: | check-dirs
+$(SDK)/include/zoib.h $(SDK)/include/zoib_result.h $(SDK)/include/zoibpatch.h: | check-dirs
 	mkdir -p $(@D)
 	$(call step,COPY) cp $< $@
 
@@ -80,13 +90,14 @@ $(NATIVE)/native.inc: $(NATIVE)/libzhost.so build/catalog.py build/package_docs.
 	$(call step,GEN) $(PYTHON) build/catalog.py $< $(NATIVE_READMES) > $@.new
 	mv $@.new $@
 
-.obj/host/cli/host/zoib/catalog.o: $(NATIVE)/native.inc
-$(CLI): $(cli_objs) $(sdk_objs) $(live_objs) $(DSP_OBJS)
+.obj/host/patchsdk/host/libzoibpatch/catalog.o: $(NATIVE)/native.inc
+$(CLI): $(cli_objs) $(patchsdk_objs) $(sdk_objs) $(live_objs) $(DSP_OBJS)
 	mkdir -p $(@D)
 	$(call step,HOSTLD) $(HOSTCC) $^ $(HOSTLDFLAGS) $(CLI_LIBS) -Wl,-z,now -s -o $@
 
-linux: libzoib zoib
-libzoib: $(SDK_FILES)
+linux: libzoibpatch zoib
+libzoib: $(BASE_FILES)
+libzoibpatch: $(SDK_FILES)
 zoib: $(CLI)
 native: $(NATIVE)/libzhost.so
 

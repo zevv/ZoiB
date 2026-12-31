@@ -10,6 +10,7 @@ TEST_FW := -DZOIB_HOST -Ifirmware/include -Ifirmware/native
 TEST_SDK := -Ihost/libzoib -Ihost/libzoib/include
 # Files in the library column are prerequisites; the link uses only its flags.
 TEST_ZOIB := $(SDK)/lib/libzoib.so -L$(SDK)/lib -lzoib -Wl,-rpath,$(abspath $(SDK)/lib)
+TEST_PATCH := $(SDK)/lib/libzoibpatch.so -L$(SDK)/lib -lzoibpatch -Wl,-rpath,$(abspath $(SDK)/lib)
 TEST_GC := -Wl,--gc-sections
 TEST_ZHOST := $(NATIVE)/libzhost.so -L$(NATIVE) -lzhost -Wl,-rpath,$(abspath $(NATIVE))
 
@@ -49,6 +50,8 @@ $(eval $(call host-test,ir,../test/ir.cc host/libzoib/ir.cc,$(TEST_SDK),-lm))
 $(eval $(call host-test,conv,../test/conv.cc ../test/conv-cache.cc,$(TEST_FW) -Ifirmware/lib -Ifirmware/packages/module/conv,-lm,../test/conv.cc:-fsanitize=thread))
 # SDK and CLI.
 $(eval $(call host-test,clock,../test/clock.cc,$(TEST_SDK),$(TEST_ZOIB)))
+# Export the three fake libzoib reads to the real patch library.
+$(eval $(call host-test,patchmodel,../test/patchmodel.cc,-Ihost/libzoibpatch/include -Ihost/libzoib/include,$(TEST_PATCH) -rdynamic))
 $(eval $(call host-test,graph,../test/graph.cc host/libzoib/patch/graph.cc,$(TEST_SDK) -Ihost/libzoib/patch,))
 $(eval $(call host-test,display,../test/display.cc host/libzoib/panel.cc host/libzoib/display.cc host/libzoib/render.cc host/zoib/display.cc host/zoib/render.cc,$(TEST_FW) $(TEST_SDK),))
 $(eval $(call host-test,metrics,../test/metrics.cc host/libzoib/session.cc host/libzoib/metrics.cc shared/wire/zlink.cc shared/zpk/zpk.cc,$(TEST_FW) $(TEST_SDK) -ffunction-sections,$(TEST_GC) -lz))
