@@ -4,7 +4,7 @@
 
 **Bad** · `extras/unity.zpk`
 
-Skip audio gain multiplications for cables set to 1.0x gain.
+Performance tweak: Skip audio gain math for cables set to 1.0x gain.
 
 Every audio connection between modules has a configurable gain, and the Zoia
 firmware does all the math to multiply the audio signal with this gain for

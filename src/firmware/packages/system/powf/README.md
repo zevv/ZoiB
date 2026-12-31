@@ -1,6 +1,6 @@
 # powf
 
-This package puts a simple cache on the `powf()` implementation.
+Performance tweak: memoization for the `powf()` system call
 
 The blackfin doesn't do native floating point, so every `powf()` call is a lot
 of work done by the soft float implementation of the C library. A lot of CV

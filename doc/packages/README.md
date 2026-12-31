@@ -33,8 +33,8 @@ Work in progress, might or might not work for you. Expect these to change or bre
 
 ### System
 
-- [powf](powf.md) — This package puts a simple cache on the `powf()` implementation.
-- [Unity](unity.md) — Skip audio gain multiplications for cables set to 1.0x gain.
+- [powf](powf.md) — Performance tweak: memoization for the `powf()` system call
+- [Unity](unity.md) — Performance tweak: Skip audio gain math for cables set to 1.0x gain.
 
 ### Services
 
@@ -55,6 +55,6 @@ Experiments and work in progress, but might not build, might not work, might eat
 
 ### System
 
-- [SRAM](sram.md) — Increase fast memory heap size
+- [SRAM](sram.md) — Performance tweak: Increase fast memory heap size
 
 [Documentation](../README.md)
