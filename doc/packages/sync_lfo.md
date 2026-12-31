@@ -18,6 +18,8 @@ with respect to the transport time beat, so for example you can make the LFO
 make 7 cycles for every 3 transport cycles for your grooviest polyrythm
 cravings.
 
+This module has phase and shape options similar to the stock LFO.
+
 Set the output wave shape to 'trigger' for a single-block trigger pulse to
 drive and sync other modules like your loopers, samplers, sequencers, etc.
 
@@ -28,9 +30,13 @@ drive and sync other modules like your loopers, samplers, sequencers, etc.
 - **div:** 1 (default), 2, 3, 4, 5, 6, 7, 8 — Span in the selected note or bar units.
 - **wave:** saw (default), triangle, square, trigger, sine — Unipolar saw, triangle, square (50% duty), one-block trigger, or sine.
 - **transport:** A (default), B, C, D, E, F, G, H, I, J, K, L, M, N, O, P — Named Transport A to P. Use the same ID on master and readers; one master per ID.
+- **phase input:** off (default), on
+- **swing control:** off (default), on
 
 ## Jacks
 
+- **phase** (CV input; present when **phase input** is on)
+- **swing** (CV input; present when **swing control** is on)
 - **out** (CV output) — Unipolar CV. Continuous waves hold phase while stopped; trigger stays low. Zero without valid time.
 
 [Back to packages](README.md#the-good)
