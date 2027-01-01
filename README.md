@@ -5,7 +5,7 @@ over the box: custom modules, device control through MIDI, anything goes. DSP
 usage and memory is the only limit. It brings goodies like :
 
 - Repitch, an alternative pitch shifter
-- Various optimizations of the firmware, reducing DSP load
+- Various optimizations, reducing DSP load up to 50% for stock patches.
 - Transport + Sync LFO + Sync Gate for precision time distribution
 - Delay Buffer and Head for building massive multi-head delay effects
 - NAM: Neural Amp Modeler v2 Lite amps/pedals/gear modeler module
