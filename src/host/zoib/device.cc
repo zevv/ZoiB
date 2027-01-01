@@ -12,11 +12,10 @@ device::~device()
 static zoib_result invoke(const invocation *cmd, const zoib_io &io, const stream &transport)
 {
     const auto *c = cmd->path.command;
-    auto service = cmd->path.parent ? cmd->path.parent->service : c->service;
     device d;
     zoib_result rc = zoib_create(&io, cmd->timeout, cmd->attempts, &d.session);
     if (rc == ZOIB_OK) {
-        switch (service) {
+        switch (cmd->path.family()->service) {
         case Service::Session: break;
         case Service::SdCard: rc = zoib_sd_create(d.session, &d.sd); break;
         case Service::LivePatch: rc = zoib_patch_create(d.session, &d.patch); break;

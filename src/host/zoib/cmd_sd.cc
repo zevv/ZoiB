@@ -84,40 +84,46 @@ static zoib_result erase(struct device *d, const struct invocation *cmd)
 }
 
 static const char notes[] = "names up to 63 ASCII characters; reply timeout <= 0.5 s";
+static constexpr struct operand card_name = {
+    .name = "<name>", .summary = "Filename in /ZOIB on the SD card, without the path.", .parse = sd_name,
+};
+static const struct operand card_file[] = { card_name, {0} };
+static const struct operand get_args[] = {
+    card_name,
+    { .name = "<file>", .summary = "Local destination path. Must not already exist." },
+    {0}
+};
 static const struct command children[] = {
     {
         .name = "ls",
-        .summary = "filenames and sizes",
-        .detail = notes,
+        .summary = "list SD filenames and sizes",
         .connected = list,
     },
     {
         .name = "stat",
-        .summary = "file size",
-        .detail = notes,
-        .operands = (const struct operand[]){ { .name = "<name>", .parse = sd_name }, {0} },
+        .summary = "show SD file size",
+        .operands = card_file,
         .connected = info,
     },
     {
         .name = "get",
-        .summary = "SD file to local file",
-        .detail = notes,
-        .operands = (const struct operand[]){ { .name = "<name>", .parse = sd_name }, { .name = "<file>" }, {0} },
+        .summary = "copy an SD file to a local file",
+        .operands = get_args,
         .connected = get,
     },
     {
         .name = "put",
-        .summary = "local file to SD file",
-        .detail = notes,
+        .summary = "copy a local file to the SD card",
         .operands = (const struct operand[]){
-          { .name = "<file>" }, { .name = "<name>", .optional = 1, .parse = sd_name }, {0} },
+            { .name = "<file>", .summary = "Local source file." },
+            { .name = "<name>", .summary = "Filename in /ZOIB (default: local filename). Overwrites any existing file.",
+              .optional = 1, .parse = sd_name }, {0} },
         .connected = put,
     },
     {
         .name = "rm",
         .summary = "delete SD file",
-        .detail = notes,
-        .operands = (const struct operand[]){ { .name = "<name>", .parse = sd_name }, {0} },
+        .operands = card_file,
         .connected = erase,
     },
     {0}
@@ -125,7 +131,7 @@ static const struct command children[] = {
 
 extern const struct command cmd_sd = {
     .name = "sd",
-    .summary = "SD files in /zoib",
+    .summary = "SD files in /ZOIB",
     .notes = notes,
     .children = children,
     .size = sizeof(struct sd_args),

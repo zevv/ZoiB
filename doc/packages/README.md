@@ -2,7 +2,7 @@
 
 # ZoiB packages
 
-To install a Bad or Ugly package, copy it from `extras/` into `/ZOIB/` on the SD card.
+To load a Bad or Ugly package at startup, copy it from `extras/` into `/ZOIB/` on the SD card.
 
 ## The Good
 
@@ -20,7 +20,7 @@ These are good enough for daily use, should more-or-less stable, recommended.
 
 ### Services
 
-- [Monitor](monitor.md) — Routes ZoiB MIDI requests, reports device status and installs packages over MIDI.
+- [Monitor](monitor.md) — Routes ZoiB MIDI requests, reports device status and loads packages into RAM over MIDI.
 
 ## The Bad
 

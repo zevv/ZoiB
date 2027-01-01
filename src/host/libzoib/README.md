@@ -3,7 +3,7 @@
 The `libzoib` library is the translation layer between software running on your
 PC and the ZoiB firmware inside the Zoia pedal. ZoiB adds an extension to the
 Zoia MIDI protocol running on the pedal, and dispatches messages to and from
-the installed packages.
+the loaded packages.
 
 ## Interfacing
 

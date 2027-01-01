@@ -10,7 +10,6 @@ static zoib_result ping(struct device *d, const struct invocation *cmd)
 
 extern const struct command cmd_ping = {
     .name = "ping",
-    .summary = "monitor request and reply",
-    .brief = "monitor connectivity",
+    .summary = "check MONITOR connectivity",
     .connected = ping,
 };

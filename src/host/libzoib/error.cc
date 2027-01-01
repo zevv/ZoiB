@@ -30,7 +30,7 @@ const char *zoib_strerror(zoib_result error)
     case ZOIB_ELIMIT: return "limit exceeded";
     case ZOIB_EQUARANTINED: return "SD service quarantined; reboot required";
     case ZOIB_ETICKET: return "stale transfer, job or file ticket";
-    case ZOIB_EMODULE: return "unknown module or required custom function not installed";
+    case ZOIB_EMODULE: return "unknown module or required custom function not loaded";
     case ZOIB_EOPTIONS: return "incompatible module options or knobs";
     case ZOIB_EWIRING: return "invalid wiring or star";
     case ZOIB_ECAPTURE: return "cannot capture live graph";

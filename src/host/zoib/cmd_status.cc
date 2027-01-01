@@ -29,6 +29,7 @@ static zoib_result status(struct device *d, const struct invocation *cmd)
 
 extern const struct command cmd_status = {
     .name = "status",
-    .summary = "firmware, counters and active packages",
+    .summary = "show firmware, counters and active packages",
+    .brief = "show firmware, counters and packages",
     .connected = status,
 };

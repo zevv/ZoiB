@@ -7,7 +7,7 @@
 - Unzip the release and copy the contents of `sdcard/` to the root of your
   SD card. You should see `eezo0541.bin` and the `zoib/` folder at the root.
 
-- Reboot your Zoia, this will install the patched firmware. After booting, ZoiB
+- Reboot your Zoia to flash the patched firmware. After booting, ZoiB
   will load all other packages from SD card into memory.
 
 - Hold shift while hitting one of the empty buttons on the grid  (the top row
@@ -93,9 +93,9 @@ This part of the doc tries to explain how to use this stuff. It's not too hard
 and should be more or less safe.
 
 
-### Installation
+### Setup
 
-Initial installation is two parts: flash your Zoai with the updated firmware, and
+Initial setup is two parts: flash your Zoai with the updated firmware, and
 copy the ZoiB files on your SD card so the firmware can find them.
 
 - The first step works just the same as the stock firmware: copy the firmware

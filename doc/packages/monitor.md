@@ -4,6 +4,6 @@
 
 **Good** · `sdcard/zoib/monitor.zpk`
 
-Routes ZoiB MIDI requests, reports device status and installs packages over MIDI.
+Routes ZoiB MIDI requests, reports device status and loads packages into RAM over MIDI.
 
 [Back to packages](README.md#the-good)

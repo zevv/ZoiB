@@ -57,16 +57,17 @@ static int run(const struct invocation *cmd)
 static const struct command children[] = {
     {
         .name = "list",
-        .summary = "function IDs, options and jacks",
+        .summary = "list function IDs, options and jacks",
         .run = list,
     },
     {
         .name = "run",
-        .summary = "single module at 48 kHz",
+        .summary = "run a single module at 48 kHz",
         .detail = "stdin: knob <index>=<n>, quit",
         .todo = "TODO: FID and index selection",
         .options = options,
-        .operands = (const struct operand[]){ { .name = "<fid>", .parse = fid }, {0} },
+        .operands = (const struct operand[]){
+            { .name = "<fid>", .summary = "Numeric module function ID from zoib live list.", .parse = fid }, {0} },
         .run = run,
     },
     {0}

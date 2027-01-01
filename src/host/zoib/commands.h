@@ -30,7 +30,7 @@ struct option {
  * last; repeat is the maximum count. nullptr parse accepts nonempty text.
  * Omitted optional operands call parse with index == argc for defaulting. */
 struct operand {
-    const char *name;
+    const char *name, *summary;
     int optional, repeat;
     int (*parse)(struct invocation *, int index);
 };
@@ -38,7 +38,8 @@ struct operand {
 enum class Audience { Regular, Developer, Hidden };
 enum class Service { Session, SdCard, LivePatch };
 struct command {
-    const char *name, *summary, *brief;
+    const char *name, *summary, *brief; /* Optional shorter summary for command lists. */
+    /* Namespace notes apply to each child. Detail is local to terminal help. */
     const char *notes, *detail, *todo;
     Audience audience;
     const struct option *options;
@@ -56,8 +57,9 @@ struct command {
 };
 
 struct path {
-    const struct command *parent; /* nullptr except for a subcommand. */
+    const struct command *parent; /* nullptr for a one-word command. */
     const struct command *command;
+    const struct command *family() const { return parent ? parent : command; }
 };
 
 struct invocation {

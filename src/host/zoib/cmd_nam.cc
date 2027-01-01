@@ -12,19 +12,20 @@ static int compile(const struct invocation *cmd)
 
 static const char notes[] =
     "48 kHz A2-Lite or a container with one Lite model. \n"
-    "Copy the result to \\ZOIB on your SD card.";
+    "Copy the result to /ZOIB on your SD card.";
 static const struct command children[] = {
     {
         .name = "compile",
         .summary = "prepare a new A2-Lite file for SD",
-        .detail = notes,
         .operands = (const struct operand[]){
-          { .name = "<capture.nam>" }, { .name = "<file.ZNA>", .parse = filename }, {0} },
+            { .name = "<capture.nam>", .summary = "Path to the local Neural Amp Modeler capture." },
+            { .name = "<file.ZNA>", .summary = "New local output file with a .ZNA extension.", .parse = filename },
+            {0} },
         .run = compile,
     },
     {0}
 };
 
 extern const struct command cmd_nam = {
-    .name = "nam", .summary = "compile A2-Lite model", .notes = notes, .children = children,
+    .name = "nam", .summary = "A2-Lite models", .notes = notes, .children = children,
 };

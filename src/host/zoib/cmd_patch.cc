@@ -38,18 +38,21 @@ static zoib_result put(struct device *d, const struct invocation *cmd)
     return zoib_patch_put(d->patch, data.bytes.get(), data.size);
 }
 
-static const struct operand file[] = { { .name = "<file>" }, {0} };
 static const struct command children[] = {
     {
         .name = "get",
         .summary = "live patch to local 32768-byte file; overwrites target",
-        .operands = file,
+        .brief = "copy live patch to file; overwrites it",
+        .operands = (const struct operand[]){
+            { .name = "<file>", .summary = "Local output path. Includes unsaved edits." }, {0} },
         .connected = get,
     },
     {
         .name = "put",
         .summary = "trusted 32768-byte file to live patch; unsaved edits discarded, not saved",
-        .operands = file,
+        .brief = "replace live patch; unsaved edits lost",
+        .operands = (const struct operand[]){
+            { .name = "<file>", .summary = "Local ZOIA patch in SD card format (.bin)." }, {0} },
         .connected = put,
     },
     {0}
@@ -57,9 +60,9 @@ static const struct command children[] = {
 
 extern const struct command cmd_patch = {
     .name = "patch",
-    .summary = "stdin: commands; stdout: patch events",
-    .brief = "live editing and transfer; see zoib help patch for the editor and modules",
-    .notes = "Offline: zoib help patch commands",
+    .summary = "edit the live patch",
+    .notes = "stdin: commands; stdout: patch events\n"
+             "Offline: zoib help patch commands",
     .children = children,
     .topic = topic,
     .service = Service::LivePatch,

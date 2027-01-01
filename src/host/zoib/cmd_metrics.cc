@@ -16,7 +16,8 @@ static zoib_result metrics(struct device *d, const struct invocation *cmd)
 
 extern const struct command cmd_metrics = {
     .name = "metrics",
-    .summary = "package metrics",
-    .operands = (const struct operand[]){ { .name = "<filter>", .optional = 1 }, {0} },
+    .summary = "show package metrics",
+    .operands = (const struct operand[]){
+        { .name = "<filter>", .summary = "Case-insensitive substring of PACKAGE.name.", .optional = 1 }, {0} },
     .connected = metrics,
 };

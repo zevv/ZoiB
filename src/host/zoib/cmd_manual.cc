@@ -7,11 +7,7 @@ static int run(const struct invocation *cmd)
         diagnose(cmd->path.command->name, ZOIB_EINVAL);
         return 1;
     }
-    printf("## SYNOPSIS\n\n    %s\n    %s\n", root_usage, help_usage);
-    option_help(stdout, { nullptr, &cmd_help }, Layout::Markdown);
-    section(global_title);
-    option_help(stdout, { nullptr, &cmd_zoib }, Layout::Markdown);
-    all_commands(Layout::Markdown);
+    manual(stdout);
     return 0;
 }
 

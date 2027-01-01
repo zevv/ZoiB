@@ -1,11 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "result.h"
-#include "usage.h"
+#include "commands.h"
 #include "platform.h"
 #include <stdlib.h>
-
-const char root_usage[] = "zoib <command> [options] [args]";
-const char global_title[] = "Global options";
 
 static int device(struct invocation *cmd, const struct option *o, const char *value)
 {
@@ -57,19 +54,19 @@ static const struct option options[] = {
     { .name = "--timeout", .arg = "<seconds>", .summary = "Reply timeout", .fallback = "0.5",
       .alias = "-t",
       .lo = 1, .hi = 60000, .scale = 1000, .parse = timeout },
-    { .name = "--help", .arg = nullptr, .summary = "show help",
+    { .name = "--help", .arg = nullptr, .summary = "Show help",
       .alias = "-h", .help = HelpMode::Help },
     { .name = "--verbose", .arg = nullptr, .summary = "MIDI byte trace on stderr",
       .alias = "-v", .parse = verbose },
     {0}
 };
 
-extern const struct command cmd_ping, cmd_status, cmd_reset, cmd_install, cmd_metrics;
+extern const struct command cmd_ping, cmd_status, cmd_reset, cmd_metrics, cmd_pkg;
 extern const struct command cmd_midi, cmd_sd, cmd_panel, cmd_patch, cmd_nam, cmd_ir, cmd_live, cmd_manual;
 
 extern const struct command cmd_zoib = { .name = "zoib", .options = options };
 const struct command *const commands[] = {
-    &cmd_ping, &cmd_status, &cmd_reset, &cmd_install, &cmd_metrics,
+    &cmd_ping, &cmd_status, &cmd_reset, &cmd_metrics, &cmd_pkg,
     &cmd_midi, &cmd_sd, &cmd_panel, &cmd_patch, &cmd_nam, &cmd_ir,
 #ifdef ZOIB_JACK
     &cmd_live,

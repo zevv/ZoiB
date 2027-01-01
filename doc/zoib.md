@@ -8,10 +8,13 @@
 
 ## SYNOPSIS
 
-    zoib <command> [options] [args]
-    zoib help [options] [<command> [<subcommand>]]
+    zoib <command> [options] [<argument>...]
+    zoib help [<command>]
+    zoib help -a
 
-* `-a, --all`: show complete help for all commands
+## HELP OPTIONS
+
+* `-a, --all`: List all commands
 
 ## GLOBAL OPTIONS
 
@@ -19,28 +22,37 @@
 * `-c, --channel <n>`: Panel MIDI channel, 1..16 (default: 1)
 * `--tries <n>`: Total attempts, 1..1000 (default: 5)
 * `-t, --timeout <seconds>`: Reply timeout, 0.001..60 (default: 0.5)
-* `-h, --help`: show help
+* `-h, --help`: Show help
 * `-v, --verbose`: MIDI byte trace on stderr
 
 ## COMMANDS
 
-* `zoib ping [options]`: monitor request and reply
+* `zoib ping [options]`: check MONITOR connectivity
 
-* `zoib status [options]`: firmware, counters and active packages
+* `zoib status [options]`: show firmware, counters and active packages
 
-* `zoib reset [options]`
+* `zoib reset [options]`: reboot; unsaved edits and packages loaded into RAM are lost
 
 <!-- TODO: reset effects and risks -->
 
-* `zoib install [options] <file>...`: install a .zpk file into RAM
+* `zoib metrics [options] [<filter>]`: show package metrics
 
-ZPKs are the apps of the ZoiB system; these can be put on your ZoiA
-either by placing them on SD card in the \\zoib directory, or by using
-the \`zoib install\` command. Note that installing this way only copies
-the files on your device until the next reboot. For a permanent install
-copy the files on SD instead.
+  * `[<filter>]`: Case-insensitive substring of PACKAGE.name.
 
-* `zoib metrics [options] [<filter>]`: package metrics
+### zoib pkg
+
+ZoiB packages
+
+* `zoib pkg info [options] <file>`: inspect a local .zpk file
+
+  * `<file>`: Path to a local .zpk file. No pedal required.
+
+* `zoib pkg load [options] <file>...`: load .zpk files into RAM
+
+  * `<file>...`: Local .zpk files in load order, dependencies first.
+
+Packages loaded into RAM are lost on reboot. To load them at startup,
+copy the .zpk files to /ZOIB on the SD card.
 
 ### zoib midi
 
@@ -49,79 +61,115 @@ MIDI ports
 Raw MIDI uses the first listed device unless --dev or ZOIB_DEV is set.
 JACK device order: pedal output, pedal input
 
-* `zoib midi list [options] [raw|jack]`: MIDI sources and destinations (default: raw)
+* `zoib midi list [options] [raw|jack]`: list MIDI sources and destinations
+
+  * `[raw|jack]`: MIDI backend (default: raw).
 
 ### zoib sd
 
-SD files in /zoib
+SD files in /ZOIB
 
 names up to 63 ASCII characters; reply timeout \<= 0.5 s
 
-* `zoib sd ls [options]`: filenames and sizes
+* `zoib sd ls [options]`: list SD filenames and sizes
 
-* `zoib sd stat [options] <name>`: file size
+* `zoib sd stat [options] <name>`: show SD file size
 
-* `zoib sd get [options] <name> <file>`: SD file to local file
+  * `<name>`: Filename in /ZOIB on the SD card, without the path.
 
-* `zoib sd put [options] <file> [<name>]`: local file to SD file
+* `zoib sd get [options] <name> <file>`: copy an SD file to a local file
+
+  * `<name>`: Filename in /ZOIB on the SD card, without the path.
+  * `<file>`: Local destination path. Must not already exist.
+
+* `zoib sd put [options] <file> [<name>]`: copy a local file to the SD card
+
+  * `<file>`: Local source file.
+  * `[<name>]`: Filename in /ZOIB (default: local filename). Overwrites any existing file.
 
 * `zoib sd rm [options] <name>`: delete SD file
+
+  * `<name>`: Filename in /ZOIB on the SD card, without the path.
 
 ### zoib panel
 
 front panel
 
-* `zoib panel display [options]`
+* `zoib panel display [options]`: show or stream the pedal display
 
   * `-f, --format braille`: snapshot (default)
   * `-f, --format y4m`: stream, 10 fps
 
 <!-- TODO: display requirements, output and player example -->
 
-* `zoib panel state [options]`: LEDs and handlers (requires panel.zpk)
+* `zoib panel state [options]`: show LEDs and handlers (requires panel.zpk)
 
-* `zoib panel press [options] <key>...`: chord press, reverse-order release
+* `zoib panel press [options] <key>...`: press keys and release in reverse order
 
-keys: 0..39, shift, back, page-left, page-right, encoder-push, stomp-left, stomp-middle, stomp-right
+  * `<key>...`: Distinct grid keys (0..39) or named controls.
+
+keys: 0..39, shift, back, page-left, page-right, encoder-push,
+      stomp-left, stomp-middle, stomp-right
 gestures: unacknowledged MIDI CC; shift precedes other keys
 
-* `zoib panel down [options] <key>`: key held until 'up'
+* `zoib panel down [options] <key>`: hold a key until 'panel up'
 
-* `zoib panel up [options] <key>`: key release
+  * `<key>`: Grid key (0..39) or named control such as shift.
 
-* `zoib panel turn [options] <detents>`: encoder rotation (-64..63)
+* `zoib panel up [options] <key>`: release a key
 
-* `zoib panel stomp [options] left|middle|right`: footswitch press and release
+  * `<key>`: Grid key (0..39) or named control such as shift.
 
-* `zoib panel bypass [options] engage|bypass|toggle`: bypass state change
+* `zoib panel turn [options] <detents>`: turn the encoder (-64..63)
+
+  * `<detents>`: Encoder steps. Negative turns counterclockwise.
+
+* `zoib panel stomp [options] left|middle|right`: press and release a footswitch
+
+  * `left|middle|right`: Choose one footswitch by position.
+
+* `zoib panel bypass [options] engage|bypass|toggle`: set or toggle bypass
+
+  * `engage|bypass|toggle`: Turn the effect on, off, or reverse its state.
 
 ### zoib patch
 
-* `zoib patch [options]`: stdin: commands; stdout: patch events
+* `zoib patch [options]`: edit the live patch
 
+stdin: commands; stdout: patch events
 Offline: zoib help patch commands
 
 * `zoib patch get [options] <file>`: live patch to local 32768-byte file; overwrites target
 
+  * `<file>`: Local output path. Includes unsaved edits.
+
 * `zoib patch put [options] <file>`: trusted 32768-byte file to live patch; unsaved edits discarded, not saved
+
+  * `<file>`: Local ZOIA patch in SD card format (.bin).
 
 ### zoib nam
 
-compile A2-Lite model
+A2-Lite models
 
 48 kHz A2-Lite or a container with one Lite model.
-Copy the result to \\ZOIB on your SD card.
+Copy the result to /ZOIB on your SD card.
 
 * `zoib nam compile [options] <capture.nam> <file.ZNA>`: prepare a new A2-Lite file for SD
 
+  * `<capture.nam>`: Path to the local Neural Amp Modeler capture.
+  * `<file.ZNA>`: New local output file with a .ZNA extension.
+
 ### zoib ir
 
-compile impulse response
+impulse responses
 
 8-192 kHz WAV, max 30 sec.
-Copy the result to \\ZOIB on your SD card.
+Copy the result to /ZOIB on your SD card.
 
 * `zoib ir compile [options] <impulse.wav> <file.ZIR>`: prepare a new IR file for SD
+
+  * `<impulse.wav>`: Path to the local WAV impulse response.
+  * `<file.ZIR>`: New local output file with a .ZIR extension.
 
 ## DEVELOPER COMMANDS
 
@@ -129,9 +177,11 @@ Copy the result to \\ZOIB on your SD card.
 
 native DSP modules
 
-* `zoib live list [options]`: function IDs, options and jacks
+* `zoib live list [options]`: list function IDs, options and jacks
 
-* `zoib live run [options] <fid>`: single module at 48 kHz
+* `zoib live run [options] <fid>`: run a single module at 48 kHz
+
+  * `<fid>`: Numeric module function ID from zoib live list.
 
   * `-b, --backend <name>`: Audio backend (default: jack)
   * `-n, --name <name>`: Audio client name

@@ -47,6 +47,14 @@ static const struct option *lookup(const struct command *scope, const char *word
     return nullptr;
 }
 
+/* Help modifies the target path instead of consuming it as operands. */
+static HelpMode help_token(const struct invocation *cmd, const char *word)
+{
+    if (!cmd->argc && !has_help(cmd->help, HelpMode::Help) && !strcmp(word, cmd_help.name)) return HelpMode::Help;
+    if (cmd->path.command == &cmd_zoib && !strcmp(word, "--help-all")) return HelpMode::HelpAll;
+    return HelpMode::Execute;
+}
+
 static const struct option *find_option(const struct invocation *cmd, const char *word)
 {
     const struct option *o = lookup(&cmd_zoib, word);
@@ -170,13 +178,14 @@ static int valid_command(const struct command *parent, const struct command *c)
     if (parent && parent != &cmd_zoib &&
         (c->children || c->size || c->per_token || c->check || c->service != Service::Session)) return 0;
     if (child_at(c, 0) ? c->operands != nullptr : !executable(c)) return 0;
+    if (parent && c->audience != Audience::Hidden && (!c->summary || !*c->summary)) return 0;
     for (const struct operand *a = c->operands; a && a->name; ++a) {
-        if (!*a->name || a->repeat < 0 || ((a->repeat || a->optional) && a[1].name)) return 0;
+        if (!*a->name || !a->summary || !*a->summary) return 0;
+        if (a->repeat < 0 || ((a->repeat || a->optional) && a[1].name)) return 0;
     }
     if (c->options) {
-        struct invocation cmd = { .path = { parent, c } };
-        const struct command *group = parent && parent != &cmd_zoib ? parent : c;
-        if (!storage(&cmd, group, 1)) return 0;
+        struct invocation cmd = { .path = { parent == &cmd_zoib ? nullptr : parent, c } };
+        if (!storage(&cmd, cmd.path.family(), 1)) return 0;
         if (!valid_options(c, &cmd)) return 0;
     }
     const struct command *sub;
@@ -200,7 +209,7 @@ static int parse(struct parser *p, int argc, char **argv)
     struct invocation *cmd = &p->cmd;
     cmd->path.command = &cmd_zoib;
     cmd->argv = argv;
-    auto invalid = [&] { describe(stderr, &cmd->path); return 2; };
+    auto invalid = [&] { describe(stderr, cmd->path); return 2; };
     int literal = 0, help_at = 0;
     for (int i = 0; i < argc; ++i) {
         const char *word = argv[i];
@@ -245,14 +254,14 @@ static int parse(struct parser *p, int argc, char **argv)
     if (cmd->help != HelpMode::Execute && cmd->argc && c->topic) return c->topic(cmd->argc, cmd->argv);
     if (cmd->argc && child_at(c, 0)) {
         if (c == &cmd_zoib) fprintf(stderr, "error: unknown command '%s'\n", cmd->argv[0]);
-        else fprintf(stderr, "error: unknown %s command '%s'\n", c->name, cmd->argv[0]);
+        else fprintf(stderr, "error: unknown command '%s %s'\n", c->name, cmd->argv[0]);
         return invalid();
     }
     if (cmd->help != HelpMode::Execute || !executable(c)) {
         if (cmd->argc > help_at) return invalid();
         return cmd_help.run(cmd);
     }
-    const struct command *group = cmd->path.parent ? cmd->path.parent : c;
+    const struct command *group = cmd->path.family();
     if (!defaults(p, &cmd_zoib) || !defaults(p, c) ||
         (group->check && !group->check(cmd)) || !operands(cmd)) return invalid();
     return c->connected ? device_run(cmd) : c->run(cmd);

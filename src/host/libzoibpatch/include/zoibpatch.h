@@ -140,7 +140,7 @@ ZOIB_API void zoibpatch_destroy(zoibpatch_model *);
 
 /* Lazy session inventory. Each entry is reported by the pedal; reference
  * is NULL for an unknown or incompatible type. The snapshot is borrowed
- * until a reload or destroy. Reload after installing packages. Polling the
+ * until a reload or destroy. Reload after loading packages. Polling the
  * graph does not detect registry changes. A failed reload drops the cache. */
 struct zoibpatch_available {
     struct zoib_type type;
@@ -157,9 +157,9 @@ ZOIB_API const struct zoibpatch_available *zoibpatch_lookup(const struct zoibpat
 
 /* Pass a module or knob from this model's current view. Both calls fetch
  * the inventory on first use. A failed read is an error, not a mismatch.
- * type is borrowed from the inventory, NULL if no longer installed.
- * layout is empty (layout.type == NULL) unless the installed type, options
- * and actual ports agree with the reference. Instances can outlive installs. */
+ * type is borrowed from the inventory, NULL if no longer registered.
+ * layout is empty (layout.type == NULL) unless the registered type, options
+ * and actual ports agree with the reference. Instances can outlive a registry entry. */
 struct zoibpatch_description {
     const struct zoib_type *type;
     struct zoibpatch_layout layout;

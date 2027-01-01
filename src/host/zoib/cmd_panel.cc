@@ -79,7 +79,8 @@ static zoib_result state(struct device *d, const struct invocation *cmd)
 }
 
 static const char key_notes[] =
-    "keys: 0..39, shift, back, page-left, page-right, encoder-push, stomp-left, stomp-middle, stomp-right\n"
+    "keys: 0..39, shift, back, page-left, page-right, encoder-push,\n"
+    "      stomp-left, stomp-middle, stomp-right\n"
     "gestures: unacknowledged MIDI CC; shift precedes other keys";
 
 static int key_code(const char *text, uint8_t *out)
@@ -166,56 +167,67 @@ static zoib_result bypass(struct device *d, const struct invocation *cmd)
     return zoib_panel_bypass(d->session, cmd->channel, args->bypass);
 }
 
-static const struct operand one_key[] = { { .name = "<key>", .parse = key }, {0} };
+static const struct operand one_key[] = {
+    { .name = "<key>", .summary = "Grid key (0..39) or named control such as shift.", .parse = key }, {0}
+};
 static const struct command children[] = {
     {
         .name = "display",
+        .summary = "show or stream the pedal display",
         .todo = "TODO: display requirements, output and player example",
         .options = display_options,
         .connected = display,
     },
     {
         .name = "state",
-        .summary = "LEDs and handlers (requires panel.zpk)",
+        .summary = "show LEDs and handlers (requires panel.zpk)",
+        .brief = "show LEDs and handlers (panel.zpk)",
         .connected = state,
     },
     {
         .name = "press",
-        .summary = "chord press, reverse-order release",
+        .summary = "press keys and release in reverse order",
         .notes = key_notes,
-        .operands = (const struct operand[]){ { .name = "<key>", .repeat = MAX_KEYS, .parse = key }, {0} },
+        .operands = (const struct operand[]){
+            { .name = "<key>", .summary = "Distinct grid keys (0..39) or named controls.",
+              .repeat = MAX_KEYS, .parse = key }, {0} },
         .connected = press,
     },
     {
         .name = "down",
-        .summary = "key held until 'up'",
+        .summary = "hold a key until 'panel up'",
         .detail = key_notes,
         .operands = one_key,
         .connected = down,
     },
     {
         .name = "up",
-        .summary = "key release",
+        .summary = "release a key",
         .detail = key_notes,
         .operands = one_key,
         .connected = up,
     },
     {
         .name = "turn",
-        .summary = "encoder rotation (-64..63)",
-        .operands = (const struct operand[]){ { .name = "<detents>", .parse = detents }, {0} },
+        .summary = "turn the encoder (-64..63)",
+        .operands = (const struct operand[]){
+            { .name = "<detents>", .summary = "Encoder steps. Negative turns counterclockwise.",
+              .parse = detents }, {0} },
         .connected = turn,
     },
     {
         .name = "stomp",
-        .summary = "footswitch press and release",
-        .operands = (const struct operand[]){ { .name = "left|middle|right", .parse = stomp }, {0} },
+        .summary = "press and release a footswitch",
+        .operands = (const struct operand[]){
+            { .name = "left|middle|right", .summary = "Choose one footswitch by position.", .parse = stomp }, {0} },
         .connected = press,
     },
     {
         .name = "bypass",
-        .summary = "bypass state change",
-        .operands = (const struct operand[]){ { .name = "engage|bypass|toggle", .parse = mode }, {0} },
+        .summary = "set or toggle bypass",
+        .operands = (const struct operand[]){
+            { .name = "engage|bypass|toggle", .summary = "Turn the effect on, off, or reverse its state.",
+              .parse = mode }, {0} },
         .connected = bypass,
     },
     {0}

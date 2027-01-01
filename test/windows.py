@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     help_text = run(cli, '--help')
     assert b'winmm:INPUT_ID,OUTPUT_ID' in help_text and b'raw port' not in help_text
+    index = run(cli, 'help', '-a')
+    assert b'midi list [winmm]' in index and b'Developer commands:' not in index
     assert b'[winmm]' in run(cli, 'midi', 'list', '-h')
     assert b'--format' in run(cli, 'panel', 'display', '-f', 'y4m', '-h')
     assert b'JACK' not in run(cli, 'help', 'patch', 'session')

@@ -97,7 +97,7 @@ ZOIB_API const char *zoib_strerror(zoib_result error);
  * ZOIB_EVERSION means the two ends disagree on its protocol. */
 ZOIB_API zoib_result zoib_ping(zoib_session *);
 
-/* Reboot the box. Unsaved edits and packages installed in RAM are lost.
+/* Reboot the box. Unsaved edits and packages loaded into RAM are lost.
  * Sends the reset once, then polls MONITOR after acknowledgement. A timeout
  * doesn't mean the box didn't reset. Check before sending another one. */
 ZOIB_API zoib_result zoib_reset(zoib_session *);
@@ -144,7 +144,18 @@ struct zoib_install_item { enum zoib_action action; struct zoib_live_package pac
 /* Offline metadata and checksum check. Doesn't try to place or run it. */
 ZOIB_API zoib_result zoib_pkg_info(const struct zoib_blob *, struct zoib_package_info *);
 
-/* Install in RAM, not on the card. Load dependencies first. A matching
+struct zoib_pkg_interface {
+    zoib_string name;
+    uint16_t version, slots;
+    int provided; /* nonzero for an export, zero for a requirement */
+};
+typedef zoib_result (*zoib_pkg_interface_fn)(void *, const struct zoib_pkg_interface *);
+/* Same check, then visit the declared interfaces in file order. Optional
+ * visit receives a borrowed record. Its first error stops inspection. */
+ZOIB_API zoib_result zoib_pkg_info_with_interfaces(const struct zoib_blob *, struct zoib_package_info *,
+                                                   zoib_pkg_interface_fn visit, void *context);
+
+/* Load into RAM, not onto the card. Load dependencies first. A matching
  * active package gives ZOIB_UNCHANGED without uploading the file. Otherwise
  * expect ZOIB_LOADED or ZOIB_REPLACED. All three return the active record.
  * ZOIB_ERESIDENT: package built for a different resident.

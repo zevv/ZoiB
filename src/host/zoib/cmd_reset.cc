@@ -9,6 +9,8 @@ static zoib_result reset(struct device *d, const struct invocation *cmd)
 
 extern const struct command cmd_reset = {
     .name = "reset",
+    .summary = "reboot; unsaved edits and packages loaded into RAM are lost",
+    .brief = "reboot; unsaved edits are lost",
     .todo = "TODO: reset effects and risks",
     .connected = reset,
 };

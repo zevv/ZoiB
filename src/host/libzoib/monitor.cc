@@ -180,7 +180,7 @@ zoib_result zoib_packages(zoib_session *s, zoib_package_fn visit, void *context)
 
 struct plan {
     struct zoib_package_info info;
-    bool provider;
+    struct zpk_contract contract;
 };
 
 static zoib_result inspect(const struct zoib_blob *blob, struct plan *plan)
@@ -217,21 +217,32 @@ static zoib_result inspect(const struct zoib_blob *blob, struct plan *plan)
     info->crc = crc32(0, p, n);
     info->fixups = m.nfix;
     info->hooks = m.nhook;
-    plan->provider = m.contract.provides || m.nhook;
+    plan->contract = m.contract;
+    return ZOIB_OK;
+}
+
+zoib_result zoib_pkg_info_with_interfaces(const zoib_blob *blob, zoib_package_info *out,
+                                         zoib_pkg_interface_fn visit, void *context)
+{
+    if (!out) return ZOIB_EINVAL;
+    struct plan plan{};
+    if (auto rc = inspect(blob, &plan)) return rc;
+    const auto &c = plan.contract;
+    unsigned count = c.provides + c.imports;
+    for (unsigned i = 0; visit && i < count; ++i) {
+        zpk_interface id;
+        zpk_interface_at(c.interfaces, i, &id);
+        zoib_pkg_interface item{.version = id.version, .slots = id.slots, .provided = i < c.provides};
+        to_string(&item.name, id.name.text, sizeof id.name.text);
+        if (auto rc = visit(context, &item)) return rc;
+    }
+    *out = plan.info;
     return ZOIB_OK;
 }
 
 zoib_result zoib_pkg_info(const struct zoib_blob *blob, struct zoib_package_info *out)
 {
-    if (!out) {
-        return ZOIB_EINVAL;
-    }
-    struct plan plan{};
-    zoib_result rv = inspect(blob, &plan);
-    if (rv == ZOIB_OK) {
-        *out = plan.info;
-    }
-    return rv;
+    return zoib_pkg_info_with_interfaces(blob, out, nullptr, nullptr);
 }
 
 static bool matches(const struct zoib_live_package *a, const struct zoib_package_info *p)
@@ -336,7 +347,7 @@ zoib_result zoib_pkg_install(zoib_session *s, const struct zoib_blob *blob,
             *out = { .action = ZOIB_UNCHANGED, .package = a };
             return ZOIB_OK;
         }
-        if (plan.provider) {
+        if (plan.contract.provides || p->hooks) {
             return ZOIB_EREBOOT;
         }
     }
