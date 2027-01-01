@@ -13,7 +13,16 @@ MIDI interfaces or platform specifics.
 To talk to ZoiB on the pedal, link your app to `libzoib` and implement the MIDI
 `send` and `receive` functions for your platform, instantiate a `zoib_session`
 with `zoib_create()`, and then call the functions in the lib to do the actual
-work to talk to the pedal.
+work to talk to the pedal. Calls into libzoib will dispatch your MIDI send and
+receive functions, and return only when done. Retries and timeouts apply, so a
+call can take up to a few hundred ms worst case, if that's a problem you might
+want to consider moving communication off your main thread.
+
+The current protocol is strictly sync: the host sends a request, the pedal
+responds. Things that require continues watching of the pedal state (remote
+display, live patching etc) do this with a periodic poll. Future versions might
+add an unsollicited or async extension to the protocol when the polling
+overhead becomes a bottleneck.
 
 ## ZoiB package APIs
 
