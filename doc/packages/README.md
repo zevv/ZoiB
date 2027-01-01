@@ -34,7 +34,6 @@ Work in progress, might or might not work for you. Expect these to change or bre
 ### System
 
 - [powf](powf.md) — Performance tweak: memoization for the `powf()` system call
-- [Unity](unity.md) — Performance tweak: Skip audio gain math for cables set to 1.0x gain.
 
 ### Services
 
@@ -55,6 +54,7 @@ Experiments and work in progress, but might not build, might not work, might eat
 
 ### System
 
+- [Plan](plan.md) — Performance tweak: optimize the audio graph traversal
 - [SRAM](sram.md) — Performance tweak: Increase fast memory heap size
 
 [Documentation](../README.md)

@@ -75,9 +75,8 @@ BOOTSTRAP = Target('ZBASE', 'system', Role.BOOTSTRAP)
 PATCHMID = Target('PATCHMID', 'service', Role.PATCHMID)
 SRAM = Target('SRAM', 'system', Role.SERVICE)
 POWF = Target('POWF', 'system', Role.SERVICE)
-UNITY = Target('UNITY', 'system', Role.SERVICE)
 PLAN = Target('PLAN', 'system', Role.SERVICE)
-SERVICE_TARGETS = (MONITOR, PANEL, SDMIDI, PATCHMID, SRAM, POWF, UNITY, PLAN)
+SERVICE_TARGETS = (MONITOR, PANEL, SDMIDI, PATCHMID, SRAM, POWF, PLAN)
 # DEBUG is deferred; its name must not be re-used by a module.
 _RESERVED_MODULE_NAMES = {'BOOTSTRAP', 'DEBUG', BOOTSTRAP.name, *(s.name for s in SERVICE_TARGETS)}
 
@@ -142,7 +141,7 @@ def check_target(pkg: Package, target: Target) -> zmods.Module | None:
         raise ValueError(f'{target.filename}: instance metrics outside a module spec')
     if role is Role.MODULE:
         return zmods.validate_module(pkg)
-    if pkg.metadata.init is None and target not in (POWF, UNITY, PLAN):
+    if pkg.metadata.init is None and target not in (POWF, PLAN):
         raise ValueError(f'{target.filename}: requires zoib_init')
     if role in (Role.MONITOR, Role.BOOTSTRAP):
         if not manifest.provides:
@@ -174,8 +173,8 @@ def check_target(pkg: Package, target: Target) -> zmods.Module | None:
         sites.add((base.FIRMWARE['fw_disconnect'], HookKind.JUMP))
         if {(h.site, h.kind) for h in pkg.hooks} != sites:
             raise ValueError('PLAN requires the mixer, maintenance and all invalidation hooks')
-    elif target in (UNITY, POWF, SRAM):
-        name = {UNITY: 'fw_hook_audio_gain', POWF: 'fw_powf', SRAM: 'fw_hook_heap_full'}[target]
+    elif target in (POWF, SRAM):
+        name = {POWF: 'fw_powf', SRAM: 'fw_hook_heap_full'}[target]
         jump = HookKind.JUMP_IF if target == SRAM else HookKind.JUMP
         required = {(base.FIRMWARE[name], jump, base.layout.JUMP_GUARDS[name])}
         if target == POWF:

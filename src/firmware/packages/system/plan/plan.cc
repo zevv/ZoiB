@@ -26,7 +26,6 @@ ZMETRIC_VAR(steps, plan_size);
 static unsigned compile(zlist_t *head)
 {
     unsigned n = 0;
-    bool spill = false;
     for (; head; head = head->next) {
         auto *g = (Group *)head->item;
         if (n == capacity || !g || !g->dst || !g->sources || g->dst->type > ZJACK_AUDIO)
@@ -39,12 +38,11 @@ static unsigned compile(zlist_t *head)
                 return bypass;
             // Zero target means pending deletion. Only stock advances ramps.
             if (!w->target || w->current != w->target) return 0;
-            spill |= (unsigned)w < 0x04000000;
             plan[n++].in = {w->src, w->target};
             ++out.count;
         }
     }
-    return spill ? n : bypass;
+    return n ? n : bypass;
 }
 
 static inline int32_t scale(int32_t x, int32_t gain)
