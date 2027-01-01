@@ -15,6 +15,7 @@ SCRATCH = {'base': 0x00ee0000, 'limit': 0x00ef0000}
 
 # Mid-function jumps replay the displaced instructions in package bridges.
 JUMP_GUARDS = {
+    'fw_disconnect': 0xe964e109,       # P1.L = lo(fw_stack_limit)
     'fw_hook_audio_gain': 0xa0c30c01,  # CC = R1 == 0; R3 = [P0 + 12]
     'fw_powf': 0x000ce800,             # LINK 0x30
     'fw_hook_heap_full': 0x0000e801,   # UNLINK; NOP
