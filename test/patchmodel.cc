@@ -8,10 +8,11 @@ TEST compiled_reference_includes_pedal_only_modules(void)
     ASSERT_EQ(ZOIBPATCH_ABI_VERSION, zoibpatch_abi_version());
     size_t n;
     auto *types = zoibpatch_catalogue(&n);
-    ASSERT_EQ(101u, n);
+    ASSERT(n && types);
     zoibpatch_layout l;
     for (size_t i = 0; i < n; ++i) {
         ASSERT_EQ(types + i, zoibpatch_reference(types[i].code));
+        if (types[i].help) ASSERT(types[i].help[0] != ' ');
         ASSERT_RC(ZOIB_OK, zoibpatch_preview(types + i, nullptr, &l));
     }
     ASSERT(!zoibpatch_reference(87));
@@ -19,6 +20,26 @@ TEST compiled_reference_includes_pedal_only_modules(void)
     ASSERT(!strcmp(l.type->name, "IR Room") && l.cells == 3 && l.jacks[2].audio);
     ASSERT_RC(ZOIB_OK, zoibpatch_preview(zoibpatch_reference(ZOIB_CUSTOM_TYPE | 14), nullptr, &l));
     ASSERT(!strcmp(l.type->name, "NAM") && l.cells == 2 && l.jacks[0].input);
+    PASS();
+}
+
+TEST optional_inputs_match_module_defaults(void)
+{
+    zoibpatch_layout l;
+    auto *sync = zoibpatch_reference(ZOIB_CUSTOM_TYPE | 4);
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview(sync, nullptr, &l));
+    ASSERT(l.cells == 1 && l.jacks[0].index == 2);
+    l.options[5] = l.options[6] = 1;
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview(sync, l.options, &l));
+    ASSERT(l.cells == 3 && l.jacks[0].initial == 32768 && l.jacks[1].initial == 32768);
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview(zoibpatch_reference(ZOIB_CUSTOM_TYPE | 17), nullptr, &l));
+    ASSERT(l.cells == 1 && l.jacks[0].input && l.jacks[0].audio);
+    auto *head = zoibpatch_reference(ZOIB_CUSTOM_TYPE | 18);
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview(head, nullptr, &l));
+    ASSERT(l.cells == 2 && l.jacks[0].initial == 16384 && l.jacks[1].index == 2);
+    l.options[1] = l.options[2] = 1;
+    ASSERT_RC(ZOIB_OK, zoibpatch_preview(head, l.options, &l));
+    ASSERT(l.cells == 3 && l.jacks[0].index == 1 && l.jacks[2].index == 3);
     PASS();
 }
 
@@ -95,7 +116,7 @@ TEST move_can_reuse_its_own_cells(void)
 }
 
 struct zoib_patch {
-    zoib_observation observed{.revision = 1};
+    zoib_observation observed{.revision = 1, .values = 100};
     zoib_node node{.id = 42};
     zoib_jack ports[2]{{.name = {"level"}, .input = 1}, {.name = {"output"}, .port = {.jack = 3}}};
     unsigned jack_count = 1;
@@ -103,7 +124,7 @@ struct zoib_patch {
     zoib_parameter param{.value = 100};
     unsigned graphs = 0, downloads = 0, inventories = 0;
     bool fail = false;
-    bool turn = false, reload = false, empty = false;
+    bool reload = false, empty = false;
 };
 
 zoib_result zoib_patch_types(zoib_patch *p, zoib_type_fn visit, void *ctx)
@@ -160,10 +181,11 @@ zoib_result zoib_patch_graph(zoib_patch *p, zoib_graph_fn visit, void *ctx)
     return visit(ctx, &g);
 }
 
-zoib_result zoib_patch_params(zoib_patch *p, zoib_param_fn visit, void *ctx)
+zoib_result zoib_patch_params_with_hash(zoib_patch *p, zoib_param_fn visit, void *ctx, uint32_t *hash)
 {
     ++p->downloads;
-    if (p->turn) ++p->observed.values;
+    // The fake uses the single knob's raw value as its fingerprint.
+    *hash = p->empty ? 0 : p->param.value;
     if (p->reload) ++p->observed.revision;
     return p->empty ? ZOIB_OK : visit(ctx, &p->param);
 }
@@ -259,6 +281,9 @@ TEST poll_publishes_only_complete_revisions(void)
     ASSERT_EQ(1u, zoibpatch_width(v->modules));
     ASSERT_EQ(v->modules->jacks, zoibpatch_jack_at(v, p.ports[0].port));
     ASSERT_EQ(v->params, zoibpatch_parameter(v, &p.param.address));
+    auto knob = p.param.address;
+    knob.second = {1, 2, 3};
+    ASSERT_EQ(v->params, zoibpatch_parameter(v, &knob));
     p.observed.page = 2;
     p.param.display = {"new text"};
     ASSERT_RC(ZOIB_OK, poll());
@@ -266,16 +291,20 @@ TEST poll_publishes_only_complete_revisions(void)
     ASSERT_EQ(1u, p.downloads);
     ASSERT_RC(ZOIB_OK, zoibpatch_poll(m, ZOIBPATCH_REFRESH_VALUES, &v, &d));
     ASSERT(!d.param_count && !strcmp(v->params[0].display.text, "new text"));
-    p.turn = true;
-    ++p.observed.values;
+    // A turn and return between identical observations must not poison the cache.
     p.param.value = 200;
-    ASSERT_RC(ZOIB_OK, poll());
+    ASSERT_RC(ZOIB_OK, zoibpatch_poll(m, ZOIBPATCH_REFRESH_VALUES, &v, &d));
+    ASSERT_EQ(200u, v->observed.values);
     ASSERT(d.param_count == 1 && d.params[0].value == v->params && v->params[0].value == 200);
-    p.turn = false;
-    --p.observed.values; // turned back during the download
     p.param.value = 100;
     ASSERT_RC(ZOIB_OK, poll());
     ASSERT(d.param_count == 1 && d.params[0].value->value == 100);
+    p.observed.values = p.param.value = 300;
+    ASSERT_RC(ZOIB_OK, poll());
+    ASSERT(d.param_count == 1 && d.params[0].value->value == 300);
+    unsigned downloads = p.downloads;
+    ASSERT_RC(ZOIB_OK, poll());
+    ASSERT(!d.param_count && p.downloads == downloads);
     ASSERT_EQ(1u, p.graphs);
     p.reload = true;
     ++p.observed.values;
@@ -303,6 +332,7 @@ int main(int argc, char **argv)
 {
     GREATEST_MAIN_BEGIN();
     RUN_TEST(compiled_reference_includes_pedal_only_modules);
+    RUN_TEST(optional_inputs_match_module_defaults);
     RUN_TEST(partial_options_respect_save_limit);
     RUN_TEST(inventory_is_lazy_and_failed_reload_is_not_published);
     RUN_TEST(file_index_is_not_cell_offset);

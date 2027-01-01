@@ -10,11 +10,11 @@
 #include "zoib.h"
 
 namespace zoib {
-// SDK snapshot ordering and the CLI merge must agree.
+// Sorting, delta comparison and address lookup share the same identity.
 inline int order(const zoib_address &a, const zoib_address &b) {
     if (int n = std::memcmp(&a.first, &b.first, sizeof a.first)) return n;
     if (a.cable != b.cable) return a.cable - b.cable;
-    return std::memcmp(&a.second, &b.second, sizeof a.second);
+    return a.cable ? std::memcmp(&a.second, &b.second, sizeof a.second) : 0;
 }
 
 // SDK snapshots consist of plain records. Keep allocation failure reportable

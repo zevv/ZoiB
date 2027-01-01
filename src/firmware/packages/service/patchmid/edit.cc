@@ -6,6 +6,7 @@
 #include "lists.hh"
 #include "bfin.hh"
 #include "zpatchoptions.h"
+#include "wire/patchmid.h"
 
 ZOIB_ASSERT(ZPATCH_OPTIONS == ZOIA_NOPTS, patch_options);
 
@@ -151,7 +152,7 @@ static zoib_result scan(const struct zpatch_visitor *v, void *ctx, word *revisio
     word h = 2166136261u ^ fw_current_slot();
     zjack_t *focus = 0;
     if (obs) {
-        obs->values = 2166136261u;
+        obs->values = ZPM_VALUES_SEED;
         obs->slot = fw_current_slot();
         obs->page = fw_ui_page();
         obs->selected = fw_screen_turn == fw_jack_turn;
@@ -211,7 +212,7 @@ static zoib_result scan(const struct zpatch_visitor *v, void *ctx, word *revisio
             }
 
             if (obs && item->dir == ZJACK_IN && item->type == ZJACK_CV) {
-                obs->values = mix(obs->values, &item->knob, sizeof item->knob);
+                obs->values = zpm_hash_value(obs->values, item->knob, false);
             }
             if (!v && item != focus) {
                 continue;
@@ -259,7 +260,7 @@ static zoib_result scan(const struct zpatch_visitor *v, void *ctx, word *revisio
         const uint8_t ports[] = { a.page, a.key, a.jack, b.page, b.key, b.jack };
         h = mix(h, ports, sizeof ports);
         if (obs) {
-            obs->values = mix(obs->values, &c->strength, sizeof c->strength);
+            obs->values = zpm_hash_value(obs->values, c->strength, true);
         }
         if (v) {
             zoib_result r = v->wire(a, b, c->strength, ctx);

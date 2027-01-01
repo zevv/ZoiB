@@ -97,6 +97,8 @@ fw_edit_active                 0x00040854  int @(void)
 fw_edit_leave                  0x000351e8  void @(void)
 fw_patch_load_module           0x000402e4  unsigned @(zinst_t **, unsigned *, uint8_t *)
 fw_graph_tick                  0x0002d510  void @(void)
+fw_cable_maintain              0x0002b3e8  int @(zlist_t **groups)
+fw_cable_pass                  0x0002be08  void @(zlist_t **groups)
 fw_load_state                  0x01128938  volatile unsigned @
 fw_current_slot                0x00080b14  unsigned @(void)
 fw_patch_name                  0x0007c6b8  const char *@(unsigned slot, int live)
@@ -145,10 +147,6 @@ fw_dsp_extra                   0x01001fd8  void (*volatile @)(void)
 fw_dsp_twi_raise               0x000212dc  void @(void)
 fw_powf                        0x00088ac4  float @(float x, float y)
 fw_powf_resume                 0x00088ac8  const uint16_t @[1]
-fw_audio_next_source           0x0002be50  const uint16_t @[1]
-fw_hook_audio_gain             0x0002be74  const uint32_t @[1]
-fw_audio_gain_resume           0x0002be78  const uint16_t @[1]
-fw_audio_next_destination      0x0002bf10  const uint16_t @[1]
 fw_browser_state               0x0111ae04  unsigned @[8]
 fw_browser_level               0x0106c8c0  int @
 fw_edit_state                  0x0106caa4  zedit_t @

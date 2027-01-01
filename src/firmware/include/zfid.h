@@ -24,6 +24,8 @@ enum class Fid : uint32_t {
     Nam = 14,
     Iq = 15,
     SyncGate = 16,
+    Buffer = 17,
+    Head = 18,
 };
 
 #endif

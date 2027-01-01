@@ -7,6 +7,7 @@
 #ifndef ZPM_PROTOCOL_H
 #define ZPM_PROTOCOL_H
 #include "zchunk.h"
+#include "zint.h"
 #define ZPM_SERVICE 0x32
 #define ZPM_PROTO 3
 #define ZPM_DONE 0
@@ -21,6 +22,19 @@ enum class PatchOp : unsigned {
     Observe = 17, GuardedSet, Features, SampleCv
 };
 #define ZPM_OBSERVE_DSP 1 /* optional request byte: append meter u16 and block cycles u32 */
+
+/* OBSERVE fingerprints in PARAMS traversal order, before host sorting.
+ * Knobs are u16le, cable strengths u32le (even though PARAMS sends u16). */
+constexpr uint32_t ZPM_VALUES_SEED = 2166136261u;
+constexpr uint32_t zpm_hash_value(uint32_t hash, uint32_t value, bool cable)
+{
+    for (unsigned i = 0; i < (cable ? 4u : 2u); ++i) {
+        hash = (hash ^ (value & 255u)) * 16777619u;
+        value >>= 8;
+    }
+    return hash;
+}
+
 /* Type codes are u16le; sizes below exclude labels and optional fields. */
 #define ZPM_TYPE_SIZE 3u
 #define ZPM_OPTIONS 8u /* option bytes in node and EDIT records */

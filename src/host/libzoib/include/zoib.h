@@ -373,6 +373,8 @@ ZOIB_API zoib_result zoib_patch_observe(zoib_patch *, struct zoib_observation *)
  * graph, check its revision again afterwards. These are separate reads. */
 typedef zoib_result (*zoib_param_fn)(void *, const struct zoib_parameter *);
 ZOIB_API zoib_result zoib_patch_params(zoib_patch *, zoib_param_fn, void *);
+/* Same visit, also returning the snapshot's zoib_observation.values fingerprint. */
+ZOIB_API zoib_result zoib_patch_params_with_hash(zoib_patch *, zoib_param_fn, void *, uint32_t *values);
 
 /* PATCHMID: module catalogue and live graph */
 

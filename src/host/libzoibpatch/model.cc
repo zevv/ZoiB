@@ -113,7 +113,7 @@ struct zoibpatch_model {
     records<zoib_parameter> values;
     delta changes;
     zoibpatch_view view{};
-    bool reset = true, resample = false;
+    bool reset = true;
     records<zoibpatch_available, 2 * ZOIB_CUSTOM_TYPE> available;
     zoibpatch_inventory inventory{};
     bool loaded = false;
@@ -242,14 +242,16 @@ zoib_result zoibpatch_poll(zoibpatch_model *m, zoibpatch_refresh refresh,
     zoib_observation o{}, check{};
     if (auto rc = zoib_patch_observe(m->patch, &o)) return rc;
     bool graph = reset || o.revision != last.revision;
-    bool params = graph || refresh == ZOIBPATCH_REFRESH_VALUES || m->resample || o.values != last.values;
+    bool params = graph || refresh == ZOIBPATCH_REFRESH_VALUES || o.values != last.values;
     topology next;
     records<zoib_parameter> values;
     if (graph) {
         if (auto rc = zoib_patch_graph(m->patch, copy_graph, &next)) return rc;
     }
     if (params) {
-        if (auto rc = zoib_patch_params(m->patch, collect, &values)) return rc;
+        // Cache the downloaded values' fingerprint, not either observation:
+        // a turn and return can leave both observations equal but the snapshot different.
+        if (auto rc = zoib_patch_params_with_hash(m->patch, collect, &values, &o.values)) return rc;
         if (auto rc = zoib_patch_observe(m->patch, &check)) return rc;
         if (o.revision != check.revision || (graph && o.revision != next.revision)) return ZOIB_EREVISION;
         if (check.dsp_tenths > o.dsp_tenths) {
@@ -273,7 +275,6 @@ zoib_result zoibpatch_poll(zoibpatch_model *m, zoibpatch_refresh refresh,
     }
     if (graph) m->graph = std::move(next);
     if (params) m->values = std::move(values);
-    m->resample = params && o.values != check.values;
     auto modules = m->graph.modules.view();
     m->view = {o, modules.size(), m->values.view().size(), modules.data(), m->values.view().data()};
     m->reset = false;

@@ -93,7 +93,7 @@ static void gate_process(zinst_t *inst)
     ztime_sample sample;
     const ztime_position &p = sample.position;
     auto grid = ztime_grid_read(&s->track, id, rv, quantize == IMMEDIATE ? Note::Quarter : (Note)quantize,
-                                1, 1, sample);
+                                1, 1, 0, sample);
     bool high = zgate_high(inst, (int)Jack::Request);
     bool edge = zgate_trigger_read(&s->request, high);
     bool changed = s->quantize != quantize || s->count != count || (count && s->note != note);

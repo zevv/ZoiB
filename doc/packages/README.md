@@ -33,8 +33,7 @@ Work in progress, might or might not work for you. Expect these to change or bre
 
 ### System
 
-- [powf](powf.md) — This package puts a simple cache on the `powf()` implementation.
-- [Unity](unity.md) — Skip audio gain multiplications for cables set to 1.0x gain.
+- [powf](powf.md) — Performance tweak: memoization for the `powf()` system call
 
 ### Services
 
@@ -48,11 +47,14 @@ Experiments and work in progress, but might not build, might not work, might eat
 
 ### Modules
 
+- [Buffer](buffer.md) — Audio ringbuffer for multihead delays.
+- [Head](head.md) — Delay buffer reader head.
 - [IR Room](conv.md) — Mono to stereo wet. Select an IR in /ZOIB
 - [Sync Gate](syncgate.md) — Start and stop a gate in sync with the Transport time
 
 ### System
 
-- [SRAM](sram.md) — Increase fast memory heap size
+- [Plan](plan.md) — Performance tweak: optimize the audio graph traversal
+- [SRAM](sram.md) — Performance tweak: Increase fast memory heap size
 
 [Documentation](../README.md)

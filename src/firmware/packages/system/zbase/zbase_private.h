@@ -43,6 +43,8 @@ struct ztime_registry;
 unsigned zbase_time_size(void);
 zoib_result zbase_time_bind(struct ztime_registry *r);
 zoib_result zbase_time_init(void);
+/* After time_enter, get the current serial or its continuous predecessor. */
+ztime_block zbase_time_block(bool previous);
 void zbase_clock_block(void);
 void zbase_clock_release(uint32_t owner);
 #ifdef ZOIB_HOST

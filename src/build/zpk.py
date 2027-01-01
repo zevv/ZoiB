@@ -75,8 +75,8 @@ BOOTSTRAP = Target('ZBASE', 'system', Role.BOOTSTRAP)
 PATCHMID = Target('PATCHMID', 'service', Role.PATCHMID)
 SRAM = Target('SRAM', 'system', Role.SERVICE)
 POWF = Target('POWF', 'system', Role.SERVICE)
-UNITY = Target('UNITY', 'system', Role.SERVICE)
-SERVICE_TARGETS = (MONITOR, PANEL, SDMIDI, PATCHMID, SRAM, POWF, UNITY)
+PLAN = Target('PLAN', 'system', Role.SERVICE)
+SERVICE_TARGETS = (MONITOR, PANEL, SDMIDI, PATCHMID, SRAM, POWF, PLAN)
 # DEBUG is deferred; its name must not be re-used by a module.
 _RESERVED_MODULE_NAMES = {'BOOTSTRAP', 'DEBUG', BOOTSTRAP.name, *(s.name for s in SERVICE_TARGETS)}
 
@@ -141,7 +141,7 @@ def check_target(pkg: Package, target: Target) -> zmods.Module | None:
         raise ValueError(f'{target.filename}: instance metrics outside a module spec')
     if role is Role.MODULE:
         return zmods.validate_module(pkg)
-    if pkg.metadata.init is None and target not in (POWF, UNITY):
+    if pkg.metadata.init is None and target not in (POWF, PLAN):
         raise ValueError(f'{target.filename}: requires zoib_init')
     if role in (Role.MONITOR, Role.BOOTSTRAP):
         if not manifest.provides:
@@ -166,8 +166,15 @@ def check_target(pkg: Package, target: Target) -> zmods.Module | None:
                 pkg.hooks[0].site != base.FIRMWARE['fw_hook_i2c_first'] or
                 pkg.hooks[0].expected != base.FIRMWARE['fw_i2c_start']):
             raise ValueError('PANEL requires the guarded first I2C transfer CALL')
-    elif target in (UNITY, POWF, SRAM):
-        name = {UNITY: 'fw_hook_audio_gain', POWF: 'fw_powf', SRAM: 'fw_hook_heap_full'}[target]
+    elif target == PLAN:
+        sites = {(base.FIRMWARE[name], HookKind.ENTRY) for name in (
+            'fw_cable_pass', 'fw_cable_maintain', 'fw_clear_graph', 'fw_insert_wire',
+            'fw_jack_delete', 'fw_set_strength')}
+        sites.add((base.FIRMWARE['fw_disconnect'], HookKind.JUMP))
+        if {(h.site, h.kind) for h in pkg.hooks} != sites:
+            raise ValueError('PLAN requires the mixer, maintenance and all invalidation hooks')
+    elif target in (POWF, SRAM):
+        name = {POWF: 'fw_powf', SRAM: 'fw_hook_heap_full'}[target]
         jump = HookKind.JUMP_IF if target == SRAM else HookKind.JUMP
         required = {(base.FIRMWARE[name], jump, base.layout.JUMP_GUARDS[name])}
         if target == POWF:

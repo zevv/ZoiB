@@ -334,8 +334,12 @@ zoib_result patch_guide(const struct editor *e, int n, char **args, const char *
         } else {
             show_type(edit.code, s, nullptr);
             print_layout(layout);
-            if (s->help) {
-                puts(s->help);
+            // Indent every line so module prose cannot close a framed response.
+            for (auto *line = s->help; line && *line;) {
+                size_t len = strcspn(line, "\n");
+                printf("  %.*s\n", (int)len, line);
+                line += len;
+                if (*line) ++line;
             }
         }
     }

@@ -4,7 +4,7 @@
 
 **Ugly** · `extras/sram.zpk`
 
-Increase fast memory heap size
+Performance tweak: Increase fast memory heap size
 
 This module patches the zoia firmware and adds two seemingly unused fast memory
 blocks to the heap pool. The result is that more modules are able to allocate

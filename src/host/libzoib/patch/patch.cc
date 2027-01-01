@@ -260,13 +260,22 @@ zoib_result patch_type_page(zoib_patch *patch, uint32_t previous, struct reply *
 
 zoib_result zoib_patch_params(zoib_patch *patch, zoib_param_fn visit, void *ctx)
 {
-    if (!patch || !visit) {
+    uint32_t ignored;
+    return zoib_patch_params_with_hash(patch, visit, ctx, &ignored);
+}
+
+zoib_result zoib_patch_params_with_hash(zoib_patch *patch, zoib_param_fn visit, void *ctx, uint32_t *hash)
+{
+    if (!patch || !visit || !hash) {
         return ZOIB_EINVAL;
     }
     struct reply records;
     zoib_result rc = patch_snapshot(patch, PatchOp::Params, &records);
-    if (rc != ZOIB_OK || !records.size) {
-        return rc;
+    if (rc != ZOIB_OK) return rc;
+    uint32_t fingerprint = ZPM_VALUES_SEED;
+    if (!records.size) {
+        *hash = fingerprint;
+        return ZOIB_OK;
     }
     /* Don't publish a partial snapshot if a later record is malformed or
      * duplicates an earlier address. The shortest valid record is 9 bytes. */
@@ -276,8 +285,10 @@ zoib_result zoib_patch_params(zoib_patch *patch, zoib_param_fn visit, void *ctx)
     }
     unsigned count = 0;
     while (records.size) {
-        rc = parameter(&records, &values[count]);
+        auto &p = values[count];
+        rc = parameter(&records, &p);
         if (rc != ZOIB_OK) return rc;
+        fingerprint = zpm_hash_value(fingerprint, p.value, p.address.cable);
         ++count;
     }
     std::span params(values.get(), count);
@@ -291,6 +302,7 @@ zoib_result zoib_patch_params(zoib_patch *patch, zoib_param_fn visit, void *ctx)
         rc = visit(ctx, &p);
         if (rc != ZOIB_OK) return rc;
     }
+    *hash = fingerprint;
     return ZOIB_OK;
 }
 

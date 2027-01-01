@@ -2,12 +2,21 @@
 
 ZoiB is an unofficial firmware extension for the Zoia, allowing full control
 over the box: custom modules, device control through MIDI, anything goes. DSP
-usage and memory is the only limit. It brings goodies like an [alternative pitch
-shifter](doc/packages/repitch.md), [NAM modeling](doc/packages/nam.md),
-[generic performance improvements](doc/performance.md), [full device control
-over MIDI](doc/zoib.md) and more.
+usage and memory is the only limit. It brings goodies like :
 
-[![Demo](doc/demo-2.4.0.jpg)](https://vimeo.com/1257819928)
+- Repitch, an alternative pitch shifter
+- Various optimizations, reducing DSP load up to 50% for stock patches.
+- Transport + Sync LFO + Sync Gate for precision time distribution
+- Delay Buffer and Head for building massive multi-head delay effects
+- NAM: Neural Amp Modeler v2 Lite amps/pedals/gear modeler module
+- Full device control over MIDI: live patching, display readout, etc
+
+Check out the list of [Packages](doc/packages/README.md) for a complete
+overview.
+
+[Quickstart and documentation](doc/README.md) -
+[Packages](doc/packages/README.md) -
+[Building](doc/BUILDING.md) 
 
 ## Disclaimer
 
@@ -25,6 +34,3 @@ requests on this repo for now. I'm happy to discuss bugs, features and ideas
 and answer questions through GH issues though, or find me on the ZOIA discord.
 
 
-[Quickstart and documentation](doc/README.md) -
-[Packages](doc/packages/README.md) -
-[Building](doc/BUILDING.md) 

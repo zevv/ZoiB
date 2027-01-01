@@ -46,8 +46,7 @@ def emit(ref: Reference, summary: str, description: str):
     yield f'{{ .name = {json.dumps(module.name)}, .count = {len(module.options)}, .group = zoibpatch_group({ref.group}),'
     lines = [summary, description]
     lines.extend(f'{item.name}: {item.help}' for item in (*module.options, *module.jacks) if item.help)
-    # Indent even multiline prose so it cannot close a framed help response.
-    text = '\n'.join('  ' + line for part in lines if part for line in part.splitlines())
+    text = '\n'.join(line for part in lines if part for line in part.splitlines())
     if module.options:
         yield '    .options = {'
         for o in module.options:
