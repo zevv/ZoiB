@@ -1,3 +1,4 @@
+# 2027-10-02: v2.6.0
 
 - new: split libzoib into libzoib and libzoibpatch
 - new: new 'plan' package perf optimizes patch graph traversal
