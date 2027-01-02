@@ -106,8 +106,9 @@ fw_patch_set_name              0x0007c770  void @(unsigned slot, int live, const
 fw_graph_busy                  0x0002c79c  int @(void)
 fw_clear_graph                 0x0002c580  void @(void (*done)(void))
 fw_modules                     0x0002c074  zlist_t *@(void)
-fw_connections                 0x0002d3d4  zlist_t *@(void)
+fw_cable_groups                0x0106b3a4  zlist_t **@
 fw_sorted                      0x0001a4f8  zlist_t *@(zlist_t *, int (*)(const void *, const void *))
+fw_list_insert                 0x0001a3d0  zlist_t *@(zlist_t **head, void *item, int (*before)(const void *, const void *))
 fw_free_nodes                  0x0001a55c  void @(zlist_t **)
 fw_module_before               0x0003fba8  int @(const void *, const void *)
 fw_connection_before           0x0007c7f0  int @(const void *, const void *)

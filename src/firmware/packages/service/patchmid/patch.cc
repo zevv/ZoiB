@@ -394,13 +394,15 @@ zoib_result patch_capture(word *image)
     graph_lists sorted;
     auto &[mods, wires] = sorted;
     mods = fw_sorted(fw_modules(), fw_module_before);
-    {
-        connections all;
-        fw_sort_index = mods; /* comparator 7c7f0 needs the canonical module order */
-        wires = fw_sorted(all.list.head, fw_connection_before);
-        fw_sort_index = nullptr;
-        if (fw_list_count(mods) != fw_list_count(fw_modules()) ||
-            fw_list_count(wires) != fw_list_count(all.list.head)) return ZOIB_ECAPTURE;
+    word count = 0;
+    fw_sort_index = mods; /* comparator 7c7f0 needs the canonical module order */
+    for (auto *wire : connections{}) {
+        fw_list_insert(&wires, wire, fw_connection_before);
+        ++count;
+    }
+    fw_sort_index = nullptr;
+    if (fw_list_count(mods) != fw_list_count(fw_modules()) || (word)fw_list_count(wires) != count) {
+        return ZOIB_ECAPTURE;
     }
 
     memset(image, 0, ZPATCH_WORDS * 4);

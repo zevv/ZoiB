@@ -15,13 +15,32 @@ struct items {
     iterator end() const { return {nullptr}; }
 };
 
-// fw_connections allocates new nodes, but the live cables still belong to stock.
+// The live cables, walked in place: destinations, then the sources of each.
+// Stock fw_connections (2d3d4) masks interrupts while it allocates a node for
+// each cable; that delays the audio ISR. Stock walks the same lists unmasked
+// in the main loop (2d568). Do not keep an iterator across a graph tick.
 struct connections {
-    items<cable> list;
-    connections() : list{fw_connections()} {}
-    connections(const connections &) = delete;
-    connections &operator=(const connections &) = delete;
-    ~connections() { fw_free_nodes(&list.head); }
-    items<cable>::iterator begin() const { return list.begin(); }
-    items<cable>::iterator end() const { return list.end(); }
+    struct group {
+        void *dest;
+        zlist_t *sources; /* +4 */
+    };
+    struct iterator {
+        zlist_t *dest, *wire;
+        void settle() {
+            while (dest && !wire) {
+                dest = dest->next;
+                wire = dest ? ((group *)dest->item)->sources : nullptr;
+            }
+        }
+        cable *operator*() const { return (cable *)wire->item; }
+        void operator++() { wire = wire->next; settle(); }
+        bool operator!=(iterator other) const { return wire != other.wire; }
+    };
+    iterator begin() const {
+        zlist_t *dest = fw_cable_groups ? *fw_cable_groups : nullptr;
+        iterator i{dest, dest ? ((group *)dest->item)->sources : nullptr};
+        i.settle();
+        return i;
+    }
+    iterator end() const { return {nullptr, nullptr}; }
 };
