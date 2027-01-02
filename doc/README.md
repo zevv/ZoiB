@@ -101,7 +101,7 @@ copy the ZoiB files on your SD card so the firmware can find them.
 - The first step works just the same as the stock firmware: copy the firmware
   image to the root of your SD card and reboot: the boot loader picks it up and
   flashes. Make sure to delete or remove the file when you are done (or do a
-  'hide firmware' in the settings menu) to prevent the ozia from flashing the
+  'hide firmware' in the settings menu) to prevent the zoia from flashing the
   same firmware every boot
 
 - Copy `sdcard/zoib/` to `/ZOIB/` on the card. Keep `boot.zbx` there:

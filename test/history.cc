@@ -10,7 +10,7 @@
 namespace {
 constexpr int B = ZOIA_BLOCK;
 enum BufferJack { Input };
-enum HeadJack { Time, Spread, Output, GainShape };
+enum HeadJack { Time, Spread, GainShape, Output };
 enum Mode { Delay, Sync };
 static zinst_t *writer, *second, *early, *late, *transport;
 static int32_t in[B], a[B], b[B];

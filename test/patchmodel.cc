@@ -36,10 +36,21 @@ TEST optional_inputs_match_module_defaults(void)
     ASSERT(l.cells == 1 && l.jacks[0].input && l.jacks[0].audio);
     auto *head = zoibpatch_reference(ZOIB_CUSTOM_TYPE | 18);
     ASSERT_RC(ZOIB_OK, zoibpatch_preview(head, nullptr, &l));
-    ASSERT(l.cells == 2 && l.jacks[0].initial == 16384 && l.jacks[1].index == 2);
-    l.options[1] = l.options[2] = 1;
-    ASSERT_RC(ZOIB_OK, zoibpatch_preview(head, l.options, &l));
-    ASSERT(l.cells == 3 && l.jacks[0].index == 1 && l.jacks[2].index == 3);
+    ASSERT(l.cells == 2 && l.jacks[0].initial == 16384 && l.jacks[1].index == 3);
+    for (unsigned sync = 0; sync < 2; ++sync) {
+        for (unsigned heads = 1; heads <= 8; ++heads) {
+            l.options[1] = sync;
+            l.options[2] = heads - 1;
+            ASSERT_RC(ZOIB_OK, zoibpatch_preview(head, l.options, &l));
+            ASSERT_EQ((heads == 1 ? 2u : 4u) - sync, l.cells);
+            if (heads > 1) {
+                ASSERT_EQ(1, l.jacks[1 - sync].index);
+                ASSERT_EQ(2, l.jacks[2 - sync].index);
+            }
+            const auto &out = l.jacks[l.cells - 1];
+            ASSERT(out.index == 3 && out.audio && !out.input);
+        }
+    }
     PASS();
 }
 

@@ -30,7 +30,7 @@ with the rest of your patch.
 
 - **time** (CV input; present when **mode** is delay)
 - **spread** (CV input; present when **heads** is 2 or 3 or 4 or 5 or 6 or 7 or 8)
-- **audio out** (audio output)
 - **gain shape** (CV input; present when **heads** is 2 or 3 or 4 or 5 or 6 or 7 or 8)
+- **audio out** (audio output)
 
 [Back to packages](README.md#the-ugly)

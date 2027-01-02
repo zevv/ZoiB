@@ -95,6 +95,14 @@ class Module:
     jacks: tuple[Jack, ...]
     category: int
 
+    def __post_init__(self):
+        seen_audio_out = False
+        for i, jack in enumerate(self.jacks):
+            if jack.kind == 'audio' and jack.direction == 'out':
+                seen_audio_out = True
+            elif seen_audio_out:
+                raise ValueError(f'{self.name}: jack[{i}] {jack.name!r} must precede audio outputs')
+
 
 def validate_module(pkg: Package) -> Module:
     """Check a selected module target's wire contract and linked Blackfin descriptor.

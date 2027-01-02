@@ -6,7 +6,7 @@
 namespace head_meta {
 enum class Option { Buffer, Mode, Count, Transport, Note, Mul, Div };
 enum class Mode { Delay, Sync };
-enum class Jack { Time, Spread, Out, GainShape };
+enum class Jack { Time, Spread, GainShape, Out };
 
 static constexpr zmod_opt options[] = {
     [(int)Option::Buffer] = ZHISTORY_OPTION,
@@ -21,8 +21,8 @@ static constexpr zmod_opt options[] = {
 static constexpr zmod_jackdef jacks[] = {
     [(int)Jack::Time] = ZMOD_CV_IN(.when = (int)Option::Mode, .mask = 1, .name = "time", .help = ""),
     [(int)Jack::Spread] = ZMOD_CV_IN(.when = (int)Option::Count, .mask = 0xfe, .name = "spread", .help = ""),
-    [(int)Jack::Out] = ZMOD_AUDIO_OUT(.name = "audio out", .help = ""),
     [(int)Jack::GainShape] = ZMOD_CV_IN(.when = (int)Option::Count, .mask = 0xfe, .name = "gain shape", .help = ""),
+    [(int)Jack::Out] = ZMOD_AUDIO_OUT(.name = "audio out", .help = ""),
 };
 
 static constexpr zmod_knob knobs[] = {
